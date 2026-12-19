@@ -80,7 +80,8 @@
         <div class="segmented lib-tabs" id="libTabs" role="tablist">
           <button data-tab="mine" class="active">Mes morceaux</button>
           <button data-tab="catalog">Catalogue</button>
-          <button data-tab="reading">Lire les notes</button>
+          <button data-tab="reading">Lecture</button>
+          <button data-tab="progress">Progrès</button>
         </div>
         <div class="lib-tools" id="libTools">
           <div class="search">
@@ -96,6 +97,7 @@
         <div class="lib-list" id="libList"></div>
         <div id="catalogView" hidden></div>
         <div id="readingSetup" class="reading-setup" hidden>
+          <h2 class="cat-level">Lire les notes</h2>
           <p class="cat-intro">Une note apparaît sur la portée : jouez-la sur le piano (à la bonne octave) ou touchez son nom.
             Les notes que vous ratez reviennent plus souvent.</p>
           <div class="lib-list setup-box">
@@ -123,8 +125,33 @@
             </div>
           </div>
           <p class="setup-best" id="readBest"></p>
-          <button class="btn primary big" id="btnReadingStart">Commencer</button>
+          <button class="btn primary big" id="btnReadingStart">Commencer la lecture de notes</button>
+
+          <h2 class="cat-level sight-title">Lecture à vue</h2>
+          <p class="cat-intro">Un court morceau inédit, écrit pour votre niveau : lisez la partition, puis jouez-le sans l'avoir
+            entendu. Un nouveau morceau à chaque fois.</p>
+          <div class="lib-list setup-box">
+            <div class="setup-row"><span>Niveau</span>
+              <div class="segmented" id="sightLevelSeg">
+                <button data-level="1" class="active">1</button>
+                <button data-level="2">2</button>
+                <button data-level="3">3</button>
+                <button data-level="4">4</button>
+                <button data-level="5">5</button>
+              </div>
+            </div>
+            <p class="setup-hint" id="sightLevelHint"></p>
+            <div class="setup-row"><span>Mode</span>
+              <div class="segmented" id="sightModeSeg">
+                <button data-mode="wait" class="active">Apprendre</button>
+                <button data-mode="rhythm">En rythme</button>
+              </div>
+            </div>
+          </div>
+          <p class="setup-best" id="sightBest"></p>
+          <button class="btn primary big" id="btnSightStart">Déchiffrer un morceau</button>
         </div>
+        <div id="progressView" class="progress-view" hidden></div>
         <p class="lib-foot" id="libFoot"></p>
         <p class="lib-foot">Sans piano : clavier de l'ordinateur
           (<span id="kbHelp">Q Z S E D F T G Y H U J K</span>) ou touches à l'écran.</p>
@@ -151,6 +178,7 @@
         <div class="row">
           <button class="btn" id="btnCloseEnd">Fermer</button>
           <button class="btn primary" id="btnAgain">Rejouer</button>
+          <button class="btn primary" id="btnNextSight" hidden>Morceau suivant</button>
         </div>
       </div>
     </div>
@@ -169,6 +197,10 @@
         </button>
       </div>
       <div class="top-actions">
+        <button class="chip goal-chip" id="goalChip" title="Objectif de pratique du jour">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="g-bg" cx="18" cy="18" r="14"/><circle class="g-fg" id="goalRing" cx="18" cy="18" r="14"/></svg>
+          <span class="label" id="goalLabel">0 min</span>
+        </button>
         <button class="chip" id="midiStatus" title="État de la connexion au piano">
           <span class="dot"></span><span class="label">Connexion MIDI…</span>
         </button>

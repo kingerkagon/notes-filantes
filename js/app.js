@@ -10,6 +10,8 @@ import { ScoreView } from './score-view.js';
 import { ReadingTrainer, READING_LEVELS, readingName } from './reading.js';
 import { ReadingView } from './reading-view.js';
 import { LETTERS } from './score.js';
+import { generateSight, SIGHT_LEVELS } from './sight.js';
+import { Progress, STREAK_MIN_SECONDS } from './progress.js';
 import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
@@ -66,7 +68,9 @@ const player = new Player({
 });
 
 // --- Notes jouées par l'utilisateur ---
+let lastInputAt = -Infinity; // dernière note jouée (pour compter le temps de pratique)
 function userNoteOn(midi, velocity, fromPiano) {
+  lastInputAt = performance.now();
   if (!fromPiano) synth.noteOn(midi, velocity);
   recorder.noteOn(midi, velocity);
   if (reading.trainer) {
@@ -75,7 +79,10 @@ function userNoteOn(midi, velocity, fromPiano) {
   }
   const result = player.userNoteOn(midi);
   pressed.set(midi, result);
-  if (result === 'good') onGoodNote(midi, player.lastHit);
+  if (result === 'good') {
+    progress.addNotes(1);
+    onGoodNote(midi, player.lastHit);
+  }
   else if (result === 'wrong') onWrongNote(midi);
   updateStats();
 }
@@ -270,6 +277,7 @@ const partsOf = (entry) => sourceOf(entry).parts;
 
 async function openEntry(entry) {
   try {
+    leaveSight();
     const { parts, meta } = sourceOf(entry);
     if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
     const song = buildSong(entry.title, parts, entry.assign);
@@ -449,7 +457,12 @@ function setLibTab(tab) {
   $('libFoot').hidden = tab !== 'mine';
   $('catalogView').hidden = tab !== 'catalog';
   $('readingSetup').hidden = tab !== 'reading';
-  if (tab === 'reading') renderReadingSetup();
+  $('progressView').hidden = tab !== 'progress';
+  if (tab === 'reading') {
+    renderReadingSetup();
+    renderSightSetup();
+  }
+  if (tab === 'progress') renderProgress();
   renderLibrary();
 }
 $('libTabs').addEventListener('click', (e) => {
@@ -909,6 +922,11 @@ function showEnd(s) {
   if (player.mode === 'listen') return;
   const total = s.correct + s.wrong + s.missed;
   const pct = total ? Math.round((s.correct / total) * 100) : 0;
+  if (total > 0) {
+    if (sight) progress.record({ kind: 'sight', level: sight.level, mode: player.mode, pct, title: player.song.name });
+    else progress.record({ kind: 'song', id: current?.id || null, title: player.song.name, mode: player.mode, pct, tempo: Math.round(player.speed * 100) });
+  }
+  $('btnNextSight').hidden = !sight;
 
   // Record : seulement quand le morceau est travaillé aux 2 mains
   let record = '';
@@ -1018,8 +1036,10 @@ const scoreView = new ScoreView($('scoreCanvas'));
 let view = 'notes'; // 'notes' | 'both' | 'score'
 let scoreFor = null; // morceau dont la partition est affichée
 
+let userView = 'notes'; // affichage choisi par l'utilisateur (la lecture à vue impose la partition seule)
 function setView(v, save = true) {
   view = v;
+  if (save) userView = v;
   setActive($('viewSeg'), $('viewSeg').querySelector(`[data-view="${v}"]`));
   syncLayout();
   if (save) savePrefs();
@@ -1230,6 +1250,7 @@ function readingAnswer(a) {
     reading.hint = false;
     reading.hintKeys = new Map();
     reading.prev = res.expected;
+    progress.addNotes(1);
     setReadingState('ok');
     resetAlter();
     if (fxOn()) {
@@ -1267,6 +1288,7 @@ function finishReading() {
   const prev = reading.saved.best[key];
   if (prev == null || r.accuracy > prev) reading.saved.best[key] = r.accuracy;
   saveReading();
+  progress.record({ kind: 'reading', clef: reading.clef, level: reading.level, pct: r.accuracy, avgTime: Math.round(r.avgTime * 10) / 10 });
   $('readingPlay').hidden = true;
   $('readingEnd').hidden = false;
   $('readingPct').textContent = r.accuracy;
@@ -1298,6 +1320,310 @@ $('btnCloseReading').onclick = () => closeReading(true);
 new ResizeObserver(() => readingView.resize()).observe($('readCanvas'));
 
 
+// --- Lecture à vue ---
+let sight = null; // { level, mode } pendant un exercice de lecture à vue
+const sightPrefs = { level: 1, mode: 'wait' };
+try {
+  Object.assign(sightPrefs, JSON.parse(localStorage.getItem('notes-filantes-sight') || '{}'));
+} catch {
+  /* préférences illisibles */
+}
+function saveSightPrefs() {
+  try {
+    localStorage.setItem('notes-filantes-sight', JSON.stringify(sightPrefs));
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
+function renderSightSetup() {
+  setActive($('sightLevelSeg'), $('sightLevelSeg').querySelector(`[data-level="${sightPrefs.level}"]`));
+  setActive($('sightModeSeg'), $('sightModeSeg').querySelector(`[data-mode="${sightPrefs.mode}"]`));
+  $('sightLevelHint').textContent = SIGHT_LEVELS[sightPrefs.level];
+  const stats = progress.byLevel('sight').find((x) => x.level === sightPrefs.level);
+  $('sightBest').textContent = stats
+    ? `Niveau ${sightPrefs.level} : ${stats.sessions} morceau${stats.sessions > 1 ? 'x' : ''} déchiffré${stats.sessions > 1 ? 's' : ''}, meilleur résultat ${stats.best} %.`
+    : '';
+}
+$('sightLevelSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  sightPrefs.level = +b.dataset.level;
+  saveSightPrefs();
+  renderSightSetup();
+});
+$('sightModeSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  sightPrefs.mode = b.dataset.mode;
+  saveSightPrefs();
+  renderSightSetup();
+});
+
+function startSight() {
+  synth.ensure();
+  const g = generateSight(sightPrefs.level, (Date.now() ^ (Math.random() * 1e9)) >>> 0);
+  const song = buildSong(g.title, g.parts, g.parts.map((_, i) => (i ? 'L' : 'R')));
+  song.meta = g.meta;
+  current = null; // pas enregistré dans la bibliothèque
+  sight = { level: sightPrefs.level };
+  if (reading.trainer) closeReading(false);
+  loadSong(song);
+  setMode(sightPrefs.mode);
+  setHands('RL');
+  setTempo(100);
+  showLibrary(false);
+  setView('score', false);
+  toast(`${g.info.key}, ${g.info.meter} : prenez le temps de lire la partition, puis lancez la lecture.`);
+}
+
+function leaveSight() {
+  if (!sight) return;
+  sight = null;
+  $('btnNextSight').hidden = true;
+  setView(userView, false);
+}
+
+$('btnSightStart').onclick = startSight;
+$('btnNextSight').onclick = () => {
+  $('endCard').hidden = true;
+  startSight();
+};
+
+// --- Suivi de progression ---
+const progress = new Progress(localStorage);
+let lastProgressSave = 0;
+let lastGoalChip = 0;
+
+// Le temps compte quand on joue vraiment : morceau en cours (hors écoute), entraînement, ou notes jouées récemment
+function trackPractice(now, dt) {
+  if (document.hidden) return;
+  const idleWait = player.waiting && player.waitedFor > 30;
+  const active =
+    (player.playing && player.mode !== 'listen' && !idleWait) ||
+    (reading.trainer && !reading.trainer.done && now - lastInputAt < 30000) ||
+    now - lastInputAt < 8000;
+  if (active && progress.addTime(dt)) onGoalReached();
+  if (now - lastProgressSave > 10000) {
+    lastProgressSave = now;
+    progress.save();
+  }
+  if (now - lastGoalChip > 1000) {
+    lastGoalChip = now;
+    updateGoalChip();
+  }
+}
+
+function onGoalReached() {
+  progress.save();
+  updateGoalChip();
+  toast(`Objectif du jour atteint : ${progress.goal} minutes de pratique ! Bravo 🎉`);
+  if (fxOn()) effects.celebrate(renderer.w, renderer.kbTop, CELEBRATION_COLORS);
+}
+
+const fmtMin = (sec) => {
+  const m = Math.floor(sec / 60);
+  return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
+};
+
+function updateGoalChip() {
+  const sec = progress.day().seconds;
+  const ratio = Math.min(1, sec / (progress.goal * 60));
+  $('goalRing').style.strokeDashoffset = 88 * (1 - ratio);
+  $('goalLabel').textContent = `${Math.floor(sec / 60)} / ${progress.goal} min`;
+  $('goalChip').classList.toggle('done', ratio >= 1);
+  $('goalChip').title = `Pratique aujourd’hui : ${fmtMin(sec)} sur un objectif de ${progress.goal} min`;
+}
+$('goalChip').onclick = () => {
+  showLibrary(true);
+  setLibTab('progress');
+};
+window.addEventListener('pagehide', () => progress.save());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) progress.save();
+});
+
+const dateFmt = new Intl.DateTimeFormat('fr', { weekday: 'short', day: 'numeric', month: 'short' });
+const narrowDay = new Intl.DateTimeFormat('fr', { weekday: 'narrow' });
+const shortDate = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short' });
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Mini-courbe (une seule série) cadrée sur l'écart des résultats, pour rendre la tendance visible
+function sparkline(values) {
+  const v = values.slice(-12);
+  if (v.length < 2) return v.length ? `<span class="pv-empty">${v[0]} %</span>` : '';
+  const w = 90;
+  const h = 26;
+  const lo = Math.max(0, Math.min(...v) - 5);
+  const hi = Math.min(100, Math.max(...v) + 5);
+  const span = Math.max(10, hi - lo);
+  const pts = v.map((x, i) => [2 + (i / (v.length - 1)) * (w - 6), 3 + (1 - (x - lo) / span) * (h - 6)]);
+  const [lx, ly] = pts[pts.length - 1];
+  return `<svg class="pv-spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="Évolution : ${v.join(', ')} %">
+    <polyline points="${pts.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="#0a84ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3" fill="#0a84ff" stroke="#1c1c1e" stroke-width="1.5"/></svg>`;
+}
+
+const KIND_LABEL = { song: 'Morceau', sight: 'Lecture à vue', reading: 'Lecture de notes' };
+const MODE_LABEL = { wait: 'Apprendre', rhythm: 'En rythme' };
+const CLEF_SHORT = { treble: 'Clé de sol', bass: 'Clé de fa', both: 'Les deux clés' };
+
+function renderProgress() {
+  const box = $('progressView');
+  const today = progress.day();
+  const goal = progress.goal;
+  const ratio = Math.min(1, today.seconds / (goal * 60));
+  const streak = progress.streak();
+  const best = progress.bestStreak();
+  const week = progress.lastDays(7);
+  const weekSec = week.reduce((a, d) => a + d.seconds, 0);
+  const totals = progress.totals();
+  const C = 2 * Math.PI * 23;
+
+  // Minutes par jour sur 14 jours, avec la ligne d'objectif
+  const days = progress.lastDays(14);
+  const maxMin = Math.max(goal * 1.25, ...days.map((d) => d.seconds / 60));
+  const bars = days.map((d, i) => {
+    const min = d.seconds / 60;
+    const pct = (min / maxMin) * 100;
+    const cls = ['pv-bar', min >= goal ? 'met' : '', d.seconds < 30 ? 'zero' : '', i === days.length - 1 ? 'today' : ''].join(' ');
+    const tip = `${dateFmt.format(d.date)} · ${fmtMin(d.seconds)}${d.notes ? ` · ${d.notes} notes justes` : ''}`;
+    return `<div class="${cls}" tabindex="0" data-tip="${esc(tip)}"><i style="height:${pct.toFixed(1)}%"></i></div>`;
+  }).join('');
+  const axis = days.map((d, i) => `<span>${i === days.length - 1 ? 'Auj.' : narrowDay.format(d.date)}</span>`).join('');
+
+  // Calendrier : 26 semaines, du lundi au dimanche
+  const todayDate = new Date();
+  const dow = (todayDate.getDay() + 6) % 7; // lundi = 0
+  const cells = progress.lastDays(26 * 7 - (6 - dow));
+  const calendar = [...cells, ...Array.from({ length: 6 - dow }, () => null)].map((d) => {
+    if (!d) return '<i class="future"></i>';
+    const min = d.seconds / 60;
+    const l = d.seconds < 30 ? 0 : min < 5 ? 1 : min < goal ? 2 : min < goal * 2 ? 3 : 4;
+    return `<i data-l="${l}" data-tip="${esc(`${dateFmt.format(d.date)} · ${fmtMin(d.seconds)}`)}"></i>`;
+  }).join('');
+
+  const songs = progress.songs().slice(0, 12);
+  const songRows = songs.map((s) => `<tr><td class="title">${esc(s.title)}</td><td class="num">${s.plays}</td><td class="num"><b>${s.best} %</b></td>
+      <td>${sparkline(s.series)}</td><td class="num">${shortDate.format(new Date(s.last))}</td></tr>`).join('');
+
+  const readingRows = progress.byLevel('reading').sort((a, b) => a.key.localeCompare(b.key)).map((r) => {
+    const t = r.times.length ? `${r.times[r.times.length - 1].toFixed(1).replace('.', ',')} s` : '–';
+    return `<tr><td>${CLEF_SHORT[r.clef] || ''} · niveau ${r.level}</td><td class="num">${r.sessions}</td><td class="num"><b>${r.best} %</b></td><td class="num">${t}</td><td>${sparkline(r.series)}</td></tr>`;
+  }).join('');
+
+  const sightRows = progress.byLevel('sight').sort((a, b) => a.level - b.level).map((r) => {
+    const avg = Math.round(r.series.reduce((a, b) => a + b, 0) / r.series.length);
+    return `<tr><td>Niveau ${r.level}</td><td class="num">${r.sessions}</td><td class="num"><b>${r.best} %</b></td><td class="num">${avg} %</td><td>${sparkline(r.series)}</td></tr>`;
+  }).join('');
+
+  const recent = progress.recent(8).map((h) => {
+    const what = h.kind === 'reading' ? `${CLEF_SHORT[h.clef]}, niveau ${h.level}` : h.title;
+    const mode = MODE_LABEL[h.mode] ? ` · ${MODE_LABEL[h.mode]}` : '';
+    return `<li><span>${KIND_LABEL[h.kind]} — ${esc(what)}${mode}</span><span>${h.pct} % · ${ago(h.t)}</span></li>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="pv-tiles">
+      <div class="pv-tile pv-goal">
+        <svg viewBox="0 0 54 54" aria-hidden="true"><circle class="g-bg" cx="27" cy="27" r="23"/>
+          <circle class="g-fg" cx="27" cy="27" r="23" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - ratio)).toFixed(1)}"/></svg>
+        <div><div class="k">Aujourd’hui</div><div class="v">${Math.floor(today.seconds / 60)}<small>/ ${goal} min</small></div>
+          <div class="s">${ratio >= 1 ? 'Objectif atteint ✓' : `Encore ${Math.max(1, Math.ceil(goal - today.seconds / 60))} min`}</div></div>
+      </div>
+      <div class="pv-tile"><div class="k">Série</div><div class="v">${streak}<small>jour${streak > 1 ? 's' : ''}</small></div>
+        <div class="s">Record : ${best} jour${best > 1 ? 's' : ''}</div></div>
+      <div class="pv-tile"><div class="k">7 derniers jours</div><div class="v">${fmtMin(weekSec).replace(' min', '')}<small>${weekSec >= 3600 ? '' : 'min'}</small></div>
+        <div class="s">${week.filter((d) => d.seconds >= STREAK_MIN_SECONDS).length} jour(s) de pratique</div></div>
+      <div class="pv-tile"><div class="k">Depuis le début</div><div class="v">${fmtMin(totals.seconds).replace(' min', '')}<small>${totals.seconds >= 3600 ? '' : 'min'}</small></div>
+        <div class="s">${totals.notes.toLocaleString('fr')} notes justes</div></div>
+    </div>
+
+    <section class="pv-section">
+      <div class="pv-head"><h3>Temps de pratique</h3>
+        <div class="pv-goal-pick">Objectif
+          <div class="segmented" id="goalSeg">${[10, 15, 20, 30, 45].map((m) => `<button data-goal="${m}" class="${m === goal ? 'active' : ''}">${m}</button>`).join('')}</div> min/jour
+        </div>
+      </div>
+      <p class="sub">Minutes par jour, sur les deux dernières semaines.</p>
+      <div class="pv-bars">${bars}<div class="pv-goal-line" style="bottom:${((goal / maxMin) * 100).toFixed(1)}%"><span>objectif</span></div></div>
+      <div class="pv-axis">${axis}</div>
+      <div class="pv-legend"><span><b style="background:#30d158"></b>Objectif atteint</span><span><b style="background:#0a84ff"></b>En dessous de l’objectif</span></div>
+    </section>
+
+    <section class="pv-section">
+      <h3>Régularité</h3>
+      <p class="sub">Les 6 derniers mois, une case par jour (lundi en haut).</p>
+      <div class="pv-cal">${calendar}</div>
+      <div class="pv-scale">Moins <i style="background:rgba(255,255,255,0.07)"></i><i style="background:#0b3a1a"></i><i style="background:#13682e"></i><i style="background:#1f9d4c"></i><i style="background:#4ee37f"></i> Plus</div>
+    </section>
+
+    <section class="pv-section">
+      <h3>Morceaux</h3>
+      <p class="sub">Précision à la fin de chaque séance (modes Apprendre et En rythme).</p>
+      ${songRows ? `<table class="pv-table"><thead><tr><th>Morceau</th><th>Séances</th><th>Meilleur</th><th>Évolution</th><th>Dernière</th></tr></thead><tbody>${songRows}</tbody></table>`
+        : '<p class="pv-empty">Jouez un morceau jusqu’au bout pour voir vos progrès ici.</p>'}
+    </section>
+
+    <section class="pv-section">
+      <h3>Lecture de notes</h3>
+      <p class="sub">Réussite du premier coup et temps moyen par note.</p>
+      ${readingRows ? `<table class="pv-table"><thead><tr><th>Exercice</th><th>Séances</th><th>Meilleur</th><th>Temps</th><th>Évolution</th></tr></thead><tbody>${readingRows}</tbody></table>`
+        : '<p class="pv-empty">Aucune séance pour l’instant (onglet Lecture).</p>'}
+    </section>
+
+    <section class="pv-section">
+      <h3>Lecture à vue</h3>
+      <p class="sub">Précision sur les morceaux déchiffrés.</p>
+      ${sightRows ? `<table class="pv-table"><thead><tr><th>Niveau</th><th>Morceaux</th><th>Meilleur</th><th>Moyenne</th><th>Évolution</th></tr></thead><tbody>${sightRows}</tbody></table>`
+        : '<p class="pv-empty">Aucun morceau déchiffré pour l’instant (onglet Lecture).</p>'}
+    </section>
+
+    <section class="pv-section">
+      <h3>Activité récente</h3>
+      ${recent ? `<ul class="pv-recent">${recent}</ul>` : '<p class="pv-empty">Rien pour l’instant : à vos claviers !</p>'}
+    </section>`;
+
+  // Calendrier : afficher les semaines les plus récentes sur petit écran
+  const cal = box.querySelector('.pv-cal');
+  cal.scrollLeft = cal.scrollWidth;
+  $('goalSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    progress.goal = +b.dataset.goal;
+    progress.save();
+    updateGoalChip();
+    renderProgress();
+  });
+}
+
+// Infobulle des graphiques (survol à la souris, appui sur écran tactile)
+const tip = document.createElement('div');
+tip.className = 'pv-tip';
+tip.hidden = true;
+document.body.append(tip);
+function showTip(el) {
+  tip.textContent = el.dataset.tip;
+  tip.hidden = false;
+  const r = el.getBoundingClientRect();
+  const w = tip.offsetWidth;
+  tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+  tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 8)}px`;
+}
+$('progressView').addEventListener('pointerover', (e) => {
+  const el = e.target.closest('[data-tip]');
+  if (el) showTip(el);
+});
+$('progressView').addEventListener('pointerout', (e) => {
+  if (e.target.closest('[data-tip]')) tip.hidden = true;
+});
+$('progressView').addEventListener('focusin', (e) => {
+  const el = e.target.closest('[data-tip]');
+  if (el) showTip(el);
+});
+$('progressView').addEventListener('focusout', () => (tip.hidden = true));
+$('library').addEventListener('scroll', () => (tip.hidden = true));
+
 // Étendue du clavier : les 88 touches, ou seulement celles utilisées par le morceau
 function applyKeyboardRange() {
   const song = player.song;
@@ -1317,7 +1643,10 @@ function loadPrefs() {
   } catch {
     /* réglages illisibles : valeurs par défaut */
   }
-  if (['notes', 'both', 'score'].includes(saved.view)) setView(saved.view, false);
+  if (['notes', 'both', 'score'].includes(saved.view)) {
+    setView(saved.view, false);
+    userView = saved.view;
+  }
   for (const id of PREFS) {
     if (!(id in saved)) continue;
     const el = $(id);
@@ -1329,7 +1658,7 @@ function loadPrefs() {
 function savePrefs() {
   const prefs = {};
   for (const id of PREFS) prefs[id] = $(id).type === 'checkbox' ? $(id).checked : +$(id).value;
-  prefs.view = view;
+  prefs.view = userView;
   try {
     localStorage.setItem('notes-filantes-prefs', JSON.stringify(prefs));
   } catch {
@@ -1449,6 +1778,7 @@ function frame(now) {
     paintRange($('seek'));
     $('timeLabel').textContent = fmt(player.time);
   }
+  trackPractice(now, dt);
   if (now - lastStatsUpdate > 250) {
     lastStatsUpdate = now;
     if (recorder.active) $('recTime').textContent = fmt(recorder.elapsed);
@@ -1468,7 +1798,7 @@ library
   });
 
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

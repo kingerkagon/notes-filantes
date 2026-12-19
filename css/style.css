@@ -876,3 +876,111 @@ body.in-reading .controls, body.in-reading .progress { display: none; }
   .reading-names button { height: 34px; }
   .reading-bar { margin: 8px 0 6px; }
 }
+
+/* ---------- Lecture à vue ---------- */
+.reading-setup .cat-level:first-child { margin-top: 18px; }
+.sight-title { margin-top: 34px !important; }
+
+/* ---------- Objectif du jour (barre du haut) ---------- */
+.goal-chip { gap: 6px; padding-left: 6px; }
+.goal-chip svg { width: 22px; height: 22px; transform: rotate(-90deg); }
+.goal-chip .g-bg { fill: none; stroke: rgba(255, 255, 255, 0.16); stroke-width: 4.5; }
+.goal-chip .g-fg {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-dasharray: 88;
+  stroke-dashoffset: 88;
+  transition: stroke-dashoffset 0.6s var(--ease);
+}
+.goal-chip.done .label { color: var(--green); }
+@media (max-width: 640px) { .goal-chip .label { display: none; } .goal-chip { padding: 0 4px; } }
+
+/* ---------- Progrès ---------- */
+.progress-view { padding-bottom: 12px; }
+.pv-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 18px; }
+.pv-tile {
+  padding: 14px 14px 12px;
+  border-radius: 16px;
+  background: var(--glass-2, rgba(44, 44, 46, 0.72));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.pv-tile .k { font-size: 12px; font-weight: 600; color: var(--label-2); letter-spacing: 0.02em; }
+.pv-tile .v { margin-top: 4px; font: 700 28px/1.1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pv-tile .v small { font-size: 15px; font-weight: 600; color: var(--label-2); margin-left: 2px; }
+.pv-tile .s { margin-top: 3px; font-size: 12px; color: var(--label-2); }
+.pv-goal { display: flex; align-items: center; gap: 12px; }
+.pv-goal svg { width: 54px; height: 54px; transform: rotate(-90deg); flex: none; }
+.pv-goal .g-bg { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 6; }
+.pv-goal .g-fg { fill: none; stroke: var(--green); stroke-width: 6; stroke-linecap: round; }
+.pv-section {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--glass-2, rgba(44, 44, 46, 0.72));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.pv-section h3 { margin: 0 0 2px; font: 700 16px var(--font); }
+.pv-section .sub { margin: 0 0 12px; font-size: 13px; color: var(--label-2); }
+.pv-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.pv-goal-pick { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--label-2); }
+.pv-goal-pick .segmented button { padding: 0 10px; height: 28px; font-size: 13px; }
+
+/* Barres : minutes par jour */
+.pv-bars { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 140px; padding-top: 6px; }
+.pv-bar { position: relative; flex: 1; height: 100%; display: flex; align-items: flex-end; justify-content: center; cursor: default; }
+.pv-bar i { display: block; width: 100%; max-width: 26px; min-height: 0; border-radius: 4px 4px 0 0; background: #0a84ff; transition: height 0.5s var(--ease); }
+.pv-bar.met i { background: #30d158; }
+.pv-bar.today i { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.pv-bar.zero i { height: 2px !important; background: rgba(255, 255, 255, 0.14); border-radius: 1px; }
+.pv-bar:hover i, .pv-bar:focus i { filter: brightness(1.25); }
+.pv-goal-line { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(255, 255, 255, 0.4); pointer-events: none; }
+.pv-goal-line span { position: absolute; right: 0; top: -17px; font-size: 11px; color: var(--label-2); }
+.pv-axis { display: flex; gap: 2px; margin-top: 6px; }
+.pv-axis span { flex: 1; text-align: center; font-size: 11px; color: var(--label-2); }
+.pv-legend { display: flex; gap: 14px; margin-top: 10px; font-size: 12px; color: var(--label-2); }
+.pv-legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.pv-tip {
+  position: fixed;
+  z-index: 50;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(58, 58, 60, 0.96);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.35;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+/* Calendrier d'activité */
+.pv-cal { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 15px); grid-auto-columns: 15px; gap: 4px; overflow-x: auto; padding-bottom: 2px; justify-content: start; }
+.pv-cal i { width: 15px; height: 15px; border-radius: 4px; background: rgba(255, 255, 255, 0.07); }
+.pv-cal i[data-l='1'] { background: #0b3a1a; }
+.pv-cal i[data-l='2'] { background: #13682e; }
+.pv-cal i[data-l='3'] { background: #1f9d4c; }
+.pv-cal i[data-l='4'] { background: #4ee37f; }
+.pv-cal i.future { visibility: hidden; }
+.pv-scale { display: flex; align-items: center; gap: 3px; margin-top: 8px; font-size: 11px; color: var(--label-2); }
+.pv-scale i { width: 11px; height: 11px; border-radius: 3px; }
+
+/* Tableaux de résultats */
+.pv-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pv-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--label-2); padding: 0 6px 6px 0; }
+.pv-table td { padding: 8px 6px 8px 0; border-top: 1px solid rgba(84, 84, 88, 0.4); vertical-align: middle; }
+.pv-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pv-table td.title { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-spark { display: block; width: 90px; height: 26px; }
+.pv-empty { font-size: 13px; color: var(--label-2); margin: 0; }
+.pv-recent { list-style: none; margin: 0; padding: 0; }
+.pv-recent li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(84, 84, 88, 0.4); font-size: 14px; }
+.pv-recent li:first-child { border-top: 0; }
+.pv-recent span:last-child { color: var(--label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+  .pv-tiles { grid-template-columns: repeat(2, 1fr); }
+  .pv-table td.title { max-width: 130px; }
+  .pv-spark { width: 60px; }
+}

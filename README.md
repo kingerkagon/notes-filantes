@@ -20,6 +20,10 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   toucher une mesure pour s'y rendre
 - **Lecture de notes** : entraînement par niveaux (dans la portée, lignes supplémentaires, altérations),
   en clé de sol, de fa ou les deux ; réponse au piano ou par le nom, révision adaptée aux erreurs
+- **Lecture à vue** : courts morceaux inédits générés à chaque fois, 5 niveaux (main droite seule en do majeur
+  jusqu'aux deux mains avec accompagnement, tonalités mineures, altérations et 6/8)
+- **Suivi de progression** : temps de pratique par jour, objectif quotidien, série de jours, calendrier
+  d'activité, évolution des résultats par morceau, en lecture de notes et en lecture à vue
 - Notes qui tombent sur un clavier adapté à l'étendue du morceau (bleu = main droite, orange = main gauche)
 - 3 modes : **Écouter**, **Apprendre** (le morceau attend que vous jouiez les bonnes notes), **En rythme**
 - Travail main gauche, main droite ou les deux : l'autre main est jouée par l'appli
@@ -79,6 +83,8 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/score.js` | Transformation des notes en partition (orthographe, rythme, mesures) |
 | `js/score-view.js`, `js/notation.js` | Dessin de la partition |
 | `js/reading.js`, `js/reading-view.js` | Entraînement à la lecture de notes |
+| `js/sight.js` | Génération des morceaux de lecture à vue |
+| `js/progress.js` | Suivi de progression (temps, séries, résultats) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |

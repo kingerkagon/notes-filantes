@@ -9,6 +9,8 @@ import { writeMidi } from '../js/midi-writer.js';
 import { Recorder } from '../js/recorder.js';
 import { spell, spelledName, buildScore, decompose, detectPickup, keySignatureSteps, estimateKey } from '../js/score.js';
 import { ReadingTrainer, notePool, readingName } from '../js/reading.js';
+import { generateSight, keyInfo } from '../js/sight.js';
+import { Progress, addDays } from '../js/progress.js';
 
 let failed = 0;
 function test(name, fn) {
@@ -385,6 +387,79 @@ test('lecture de notes : étendues et réponses', () => {
   assert.strictEqual(tr.results.accuracy, 67);
   assert.deepStrictEqual(tr.results.toReview.map(readingName), [readingName(n)]);
   assert.strictEqual(tr.stats[`treble:${n.step}:0`].wrong, 1);
+});
+
+
+// --- Lecture à vue ---
+test('lecture à vue : morceaux cohérents à tous les niveaux', () => {
+  for (let level = 1; level <= 5; level++) {
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = generateSight(level, seed * 7919);
+      const rh = g.parts[0].notes;
+      assert.ok(rh.length >= g.info.bars, `niveau ${level} : trop peu de notes`);
+      assert.strictEqual(g.parts.length, level >= 3 ? 2 : 1);
+      // Tessitures respectées
+      for (const n of rh) assert.ok(n.midi >= g.info.rhRange[0] && n.midi <= g.info.rhRange[1], `MD hors tessiture (${level}/${seed}) : ${n.midi}`);
+      if (g.parts[1]) for (const n of g.parts[1].notes) assert.ok(n.midi >= g.info.lhRange[0] - 1 && n.midi <= g.info.lhRange[1] + 7, `MG hors tessiture : ${n.midi}`);
+      // Notes de la gamme (sauf broderies chromatiques au niveau 5)
+      if (level < 5) for (const n of rh) assert.ok(g.info.inScale(n.midi), `note hors gamme au niveau ${level}`);
+      // Fin sur la tonique, au début de la dernière mesure
+      const spb = g.meta.tempo[0].spb;
+      const lastNote = rh[rh.length - 1];
+      assert.strictEqual(lastNote.midi % 12, g.info.tonic, `fin hors tonique (${level}/${seed})`);
+      assert.ok(Math.abs(lastNote.start / spb - (g.info.bars - 1) * g.info.barLen) < 1e-6);
+      // Partition : nombre de mesures attendu
+      const song = buildSong(g.title, g.parts, g.parts.map((_, i) => (i ? 'L' : 'R')));
+      const sc = buildScore(song, g.meta);
+      assert.strictEqual(sc.bars.length, g.info.bars, `mesures (${level}/${seed})`);
+      if (level < 4) assert.ok(sc.staffs.treble.filter((c) => c.kind === 'chord').every((c) => c.heads.every((h) => h.accidental === null)), 'pas d’altération accidentelle en majeur (niveaux 1 à 3)');
+    }
+  }
+  // Reproductible avec la même graine
+  const [g1, g2] = [generateSight(3, 42), generateSight(3, 42)];
+  assert.deepStrictEqual([g1.parts, g1.meta, g1.title], [g2.parts, g2.meta, g2.title]);
+  assert.strictEqual(keyInfo(1, true).name, 'Mi mineur');
+  assert.strictEqual(keyInfo(-2, false).name, 'Si♭ majeur');
+});
+
+// --- Suivi de progression ---
+test('progression : temps, série de jours, objectif, résultats', () => {
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  let now = new Date(2026, 11, 19, 18, 0);
+  const p = new Progress(storage, () => now);
+  p.goal = 10;
+  // 3 jours d'affilée, puis un trou
+  now = new Date(2026, 11, 14); p.addTime(300);
+  now = new Date(2026, 11, 16); p.addTime(120);
+  now = new Date(2026, 11, 17); p.addTime(90);
+  now = new Date(2026, 11, 18); p.addTime(30); // moins d'une minute : ne compte pas
+  now = new Date(2026, 11, 19, 9);
+  assert.strictEqual(p.streak(), 0);
+  now = new Date(2026, 11, 18); p.addTime(40);
+  now = new Date(2026, 11, 19, 9);
+  assert.strictEqual(p.streak(), 3); // 16, 17, 18 (aujourd'hui pas encore commencé)
+  assert.strictEqual(p.addTime(500), false);
+  assert.strictEqual(p.addTime(200), true); // objectif de 10 min franchi
+  assert.strictEqual(p.addTime(60), false); // une seule fois par jour
+  assert.strictEqual(p.streak(), 4);
+  assert.strictEqual(p.bestStreak(), 4);
+  assert.strictEqual(p.lastDays(7).length, 7);
+  assert.strictEqual(p.lastDays(7)[6].seconds, 760);
+  assert.strictEqual(addDays(new Date(2026, 11, 31), 1).getFullYear(), 2027);
+
+  p.record({ kind: 'song', id: 'a', title: 'Menuet', mode: 'wait', pct: 70 });
+  p.record({ kind: 'song', id: 'a', title: 'Menuet', mode: 'wait', pct: 85 });
+  p.record({ kind: 'reading', clef: 'treble', level: 2, pct: 90, avgTime: 1.4 });
+  p.record({ kind: 'sight', level: 3, pct: 75 });
+  assert.deepStrictEqual(p.songs().map((s) => [s.title, s.plays, s.best, s.series]), [['Menuet', 2, 85, [70, 85]]]);
+  assert.strictEqual(p.byLevel('reading')[0].key, 'treble-2');
+  assert.strictEqual(p.byLevel('sight')[0].best, 75);
+  // Rechargement depuis le stockage
+  const again = new Progress(storage, () => now);
+  assert.strictEqual(again.goal, 10);
+  assert.strictEqual(again.data.history.length, 4);
+  assert.strictEqual(again.streak(), 4);
 });
 
 // --- Écriture MIDI, pédale, enregistrement ---
