@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0f1e">
+  <meta name="description" content="Apprenez des morceaux au piano avec des notes qui tombent.">
+  <title>Notes Filantes</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="" width="28" height="28">
+      <span>Notes Filantes</span>
+    </div>
+    <div class="song-title" id="songTitle">Aucun morceau chargé</div>
+    <div class="top-actions">
+      <button class="btn" id="btnOpen" title="Ouvrir un fichier .mid">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span>Ouvrir</span>
+      </button>
+      <button class="btn" id="btnDemo" title="Charger le morceau de démonstration">Démo</button>
+      <button class="chip" id="midiStatus" title="État de la connexion au piano">
+        <span class="dot"></span><span class="label">Connexion MIDI…</span>
+      </button>
+      <button class="btn icon" id="btnSettings" title="Réglages" aria-label="Réglages">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.6 4.9-.1-2.8 2-1.6-2-3.4-2.4.8a8 8 0 0 0-2.4-1.4L15 2.5h-4l-.6 2.5A8 8 0 0 0 8 6.4l-2.4-.8-2 3.4 2 1.6v2.8l-2 1.6 2 3.4 2.4-.8a8 8 0 0 0 2.4 1.4l.6 2.5h4l.6-2.5a8 8 0 0 0 2.4-1.4l2.4.8 2-3.4z"/></svg>
+      </button>
+      <input type="file" id="fileInput" accept=".mid,.midi,.kar,audio/midi,audio/x-midi,audio/mid" hidden>
+    </div>
+  </header>
+
+  <section class="controls">
+    <div class="group">
+      <button class="btn round primary" id="btnPlay" aria-label="Lecture" disabled>
+        <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+      </button>
+      <button class="btn round" id="btnRestart" aria-label="Recommencer" title="Recommencer" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg>
+      </button>
+    </div>
+
+    <div class="segmented" id="modeSeg" role="radiogroup" aria-label="Mode">
+      <button data-mode="listen">Écouter</button>
+      <button data-mode="wait" class="active">Apprendre</button>
+      <button data-mode="rhythm">En rythme</button>
+    </div>
+
+    <div class="segmented" id="handSeg" role="radiogroup" aria-label="Mains">
+      <button data-hands="L"><span class="swatch left"></span>Gauche</button>
+      <button data-hands="R"><span class="swatch right"></span>Droite</button>
+      <button data-hands="RL" class="active">2 mains</button>
+    </div>
+
+    <label class="tempo">
+      <span>Tempo <b id="tempoLabel">100 %</b></span>
+      <input type="range" id="tempo" min="20" max="150" step="5" value="100">
+    </label>
+
+    <div class="stats" id="stats" aria-live="polite"></div>
+  </section>
+
+  <div class="progress">
+    <span id="timeLabel">0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0" disabled aria-label="Position dans le morceau">
+    <span id="durationLabel">0:00</span>
+  </div>
+
+  <main class="stage" id="stage">
+    <canvas id="canvas"></canvas>
+    <div class="banner" id="waitBanner" hidden>Jouez les notes en surbrillance</div>
+    <div class="overlay" id="welcome">
+      <div class="card">
+        <h1>Bienvenue 👋</h1>
+        <p>Ouvrez un fichier <b>.mid</b> ou lancez la <b>démo</b> pour commencer.</p>
+        <p class="muted">Pas encore de piano ? Jouez avec le clavier de l'ordinateur
+          (<span id="kbHelp">Q Z S E D F T G Y H U J K</span>) ou touchez les touches à l'écran.</p>
+        <div class="row">
+          <button class="btn primary" id="welcomeOpen">Ouvrir un morceau</button>
+          <button class="btn" id="welcomeDemo">Essayer la démo</button>
+        </div>
+      </div>
+    </div>
+    <div class="overlay" id="endCard" hidden>
+      <div class="card">
+        <h1>Morceau terminé ! 🎉</h1>
+        <p id="endStats"></p>
+        <div class="row">
+          <button class="btn primary" id="btnAgain">Rejouer</button>
+          <button class="btn" id="btnCloseEnd">Fermer</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="tracksDialog">
+    <form method="dialog" class="dialog">
+      <h2>Pistes du morceau</h2>
+      <p class="muted">Choisissez quelle piste correspond à chaque main. Les autres peuvent être jouées par l'appli.</p>
+      <div id="tracksList" class="tracks"></div>
+      <div class="row end">
+        <button class="btn" value="cancel">Annuler</button>
+        <button class="btn primary" value="ok" id="tracksOk">Commencer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settingsDialog">
+    <form method="dialog" class="dialog">
+      <h2>Réglages</h2>
+
+      <h3>Piano</h3>
+      <div id="midiInfo" class="midi-info"></div>
+      <button type="button" class="btn small" id="btnReconnect">Rechercher le piano</button>
+      <details class="help">
+        <summary>Comment connecter le Clavinova ?</summary>
+        <ul>
+          <li><b>Par câble (recommandé)</b> : câble USB A → B du piano vers un adaptateur USB-C (OTG) branché sur la tablette ou le téléphone.</li>
+          <li><b>En Bluetooth</b> : activez le Bluetooth du piano, connectez-le avec une appli comme « MIDI BLE Connect », puis revenez ici et touchez « Rechercher le piano ».</li>
+          <li>Utilisez <b>Chrome</b> : Samsung Internet ne gère pas le MIDI.</li>
+        </ul>
+      </details>
+
+      <h3>Son de l'accompagnement</h3>
+      <select id="outputSelect"></select>
+      <label class="slider">Volume du son intégré
+        <input type="range" id="volume" min="0" max="1" step="0.05" value="0.7">
+      </label>
+
+      <h3>Affichage</h3>
+      <label class="check"><input type="checkbox" id="showNames" checked> Afficher le nom des notes</label>
+      <label class="slider">Vitesse de défilement
+        <input type="range" id="lookahead" min="1.5" max="6" step="0.5" value="3" dir="rtl">
+      </label>
+
+      <h3>Clavier d'ordinateur</h3>
+      <p class="muted" id="kbHelpFull"></p>
+
+      <div class="row end">
+        <button class="btn primary" value="close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

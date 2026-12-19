@@ -1,0 +1,61 @@
+# Notes Filantes 🎹
+
+Application web installable (PWA) pour apprendre des morceaux au piano avec des notes qui tombent,
+connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
+
+## Fonctionnalités (version 0.1)
+
+- Import de fichiers MIDI standards (`.mid`, `.midi`, `.kar`), avec choix des pistes pour chaque main
+- Notes qui tombent sur un clavier adapté à l'étendue du morceau (bleu = main droite, orange = main gauche)
+- 3 modes : **Écouter**, **Apprendre** (le morceau attend que vous jouiez les bonnes notes), **En rythme**
+- Travail main gauche, main droite ou les deux : l'autre main est jouée par l'appli
+- Tempo de 20 % à 150 %, barre de progression pour se déplacer dans le morceau
+- Score : notes justes, fausses, ratées
+- Entrées : piano MIDI (USB ou Bluetooth), clavier d'ordinateur, écran tactile
+- Son de l'accompagnement : synthé intégré ou directement sur le piano
+- Fonctionne hors ligne une fois installée
+
+## Lancer en local (PC)
+
+Double-cliquez sur `lancer.bat`, ou :
+
+```
+python -m http.server 8080
+```
+
+puis ouvrez <http://localhost:8080> dans **Chrome** ou **Edge**.
+
+Clavier d'ordinateur : la rangée du milieu (Q S D F G H J K en AZERTY) donne les touches blanches,
+la rangée du dessus les noires, W / X changent d'octave, Espace lance ou met en pause la lecture.
+
+## Mettre en ligne et installer sur Android
+
+1. Créez un compte gratuit sur <https://app.netlify.com>, puis « Add new site » → « Deploy manually ».
+2. Glissez-déposez **le dossier du projet** : vous obtenez une adresse en `https://…netlify.app`.
+3. Sur la tablette ou le téléphone, ouvrez cette adresse dans **Chrome** → menu ⋮ → **Installer l'application**.
+
+Pour une mise à jour, déposez à nouveau le dossier sur Netlify (onglet « Deploys »).
+Si l'application installée ne se met pas à jour, fermez-la complètement puis rouvrez-la.
+
+## Connecter le Clavinova
+
+- **Câble (recommandé)** : câble USB A → B (port « USB TO HOST » du piano) + adaptateur USB-C OTG.
+- **Bluetooth** : activez le Bluetooth MIDI du piano, connectez-le avec l'appli « MIDI BLE Connect »,
+  puis dans Notes Filantes : Réglages → « Rechercher le piano ».
+- Utilisez Chrome : Samsung Internet ne prend pas en charge le MIDI.
+
+## Structure
+
+| Fichier | Rôle |
+|---|---|
+| `index.html`, `css/style.css` | Interface |
+| `js/app.js` | Assemble les modules, gère l'interface |
+| `js/midi-file.js` | Lecture des fichiers MIDI |
+| `js/song.js` | Attribution des mains, morceau de démo |
+| `js/player.js` | Lecture, mode attente, score |
+| `js/renderer.js` | Dessin des notes et du clavier |
+| `js/synth.js` | Synthé intégré (Web Audio) |
+| `js/inputs.js` | Piano MIDI et clavier d'ordinateur |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
+| `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
+| `tools/make_icons.py` | Génère les icônes |

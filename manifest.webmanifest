@@ -1,0 +1,17 @@
+{
+  "name": "Notes Filantes — Apprendre le piano",
+  "short_name": "Notes Filantes",
+  "description": "Apprenez des morceaux au piano avec des notes qui tombent, connecté à votre piano MIDI.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d0f1e",
+  "theme_color": "#0d0f1e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

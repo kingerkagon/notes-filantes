@@ -1,0 +1,11 @@
+{
+  "name": "notes-filantes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Application web (PWA) pour apprendre le piano avec des notes qui tombent.",
+  "scripts": {
+    "start": "python -m http.server 8080",
+    "test": "node tests/run-tests.js"
+  }
+}
