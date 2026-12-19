@@ -14,6 +14,11 @@ import { generateSight, SIGHT_LEVELS } from './sight.js';
 import { Progress, STREAK_MIN_SECONDS } from './progress.js';
 import { PulseGrid, TempoRamp } from './metronome.js';
 import { makeBackup, readBackup, mergeEntry, mergeLocal } from './backup.js';
+import { parseMusicXml, unzipMxl, isZip, isMidi, looksLikeMusicXml } from './musicxml.js';
+import { DYN, DYN_LEVELS, DynamicsTrainer, judgeDynamic, songHasDynamics, velocityLevel } from './dynamics.js';
+import { EarTrainer, EAR_LEVELS, EAR_MODES } from './ear.js';
+import { TheoryTrainer, THEORY_LEVELS } from './theory.js';
+import { COURSE, ALL_LESSONS, CourseState } from './course.js';
 import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
@@ -74,11 +79,16 @@ function userNoteOn(midi, velocity, fromPiano) {
     pressed.set(midi, reading.trainer.done ? 'free' : readingAnswer({ midi }) ? 'good' : 'wrong');
     return;
   }
+  if (drill.trainer) {
+    pressed.set(midi, drillNote(midi, velocity, fromPiano));
+    return;
+  }
   const result = player.userNoteOn(midi);
   pressed.set(midi, result);
   if (result === 'good') {
     progress.addNotes(1);
     onGoodNote(midi, player.lastHit);
+    if (fromPiano && player.lastHit) judgeSongDynamic(player.lastHit.note, velocity);
   }
   else if (result === 'wrong') onWrongNote(midi);
   updateStats();
@@ -148,6 +158,7 @@ function userNoteOff(midi, fromPiano) {
   if (!fromPiano) synth.noteOff(midi);
   recorder.noteOff(midi);
   pressed.delete(midi);
+  drill.trainer?.noteOff?.(midi);
 }
 
 const midi_ = new MidiConnection({
@@ -265,8 +276,10 @@ const library = new Library();
 let current = null; // entrée de la bibliothèque en cours de lecture
 
 // Parties et informations de partition (mesures, armure) d'un morceau
+const isMusicXml = (entry) => entry.format === 'musicxml' || (entry.data && !isMidi(entry.data));
 function sourceOf(entry) {
   if (entry.id === DEMO_ID) return { parts: demoParts(), meta: demoMeta() };
+  if (entry.data && isMusicXml(entry)) return parseMusicXml(new TextDecoder('utf-8').decode(entry.data));
   if (entry.data) return parseMidi(entry.data);
   return { parts: catalogParts(entry.catalog), meta: catalogMeta(entry.catalog) };
 }
@@ -274,6 +287,7 @@ const partsOf = (entry) => sourceOf(entry).parts;
 
 async function openEntry(entry) {
   try {
+    if (!launchingLesson) setLesson(null);
     leaveSight();
     const { parts, meta } = sourceOf(entry);
     if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
@@ -292,6 +306,25 @@ async function openEntry(entry) {
   }
 }
 
+// Fichier importé : MIDI tel quel ; partition MusicXML (.mxl décompressé) gardée en texte
+async function readEntry(file) {
+  const entry = await library.entryFromFile(file);
+  if (isMidi(entry.data)) {
+    entry.format = 'midi';
+    return entry;
+  }
+  let xml;
+  if (isZip(entry.data)) xml = await unzipMxl(entry.data);
+  else xml = new TextDecoder('utf-8').decode(entry.data);
+  if (!looksLikeMusicXml(xml)) throw new Error(`« ${file.name} » n’est ni un fichier MIDI ni une partition MusicXML.`);
+  const parsed = parseMusicXml(xml);
+  entry.data = new TextEncoder().encode(xml).buffer;
+  entry.size = entry.data.byteLength;
+  entry.format = 'musicxml';
+  if (parsed.title) entry.title = parsed.title;
+  return entry;
+}
+
 async function importFiles(files) {
   files = [...files];
   if (!files.length) return;
@@ -301,12 +334,12 @@ async function importFiles(files) {
   // Un seul fichier : on montre les pistes puis on l'ouvre directement
   if (files.length === 1) {
     try {
-      const entry = await library.entryFromFile(files[0]);
+      const entry = await readEntry(files[0]);
       if (existing.has(entry.id)) {
         toast('Ce morceau est déjà dans la bibliothèque.');
         return openEntry(await library.get(entry.id));
       }
-      const parts = parseMidi(entry.data).parts;
+      const parts = sourceOf(entry).parts;
       const assign = await chooseTracks(parts, guessAssignment(parts));
       if (!assign) return;
       entry.assign = assign;
@@ -324,12 +357,12 @@ async function importFiles(files) {
   const failed = [];
   for (const file of files) {
     try {
-      const entry = await library.entryFromFile(file);
+      const entry = await readEntry(file);
       if (existing.has(entry.id)) {
         dup++;
         continue;
       }
-      const parts = parseMidi(entry.data).parts;
+      const parts = sourceOf(entry).parts;
       entry.assign = guessAssignment(parts);
       const song = buildSong(entry.title, parts, entry.assign);
       entry.duration = song.duration;
@@ -422,7 +455,7 @@ async function renderLibrary() {
       <div class="lib-actions">
         <button data-act="rename" title="Renommer" aria-label="Renommer">${ICONS.pencil}</button>
         <button data-act="tracks" title="Choisir les pistes des mains" aria-label="Pistes">${ICONS.tracks}</button>
-        <button data-act="export" title="Exporter en fichier .mid" aria-label="Exporter">${ICONS.export}</button>
+        <button data-act="export" title="Exporter le fichier" aria-label="Exporter">${ICONS.export}</button>
         ${e.builtin ? '' : `<button data-act="delete" class="danger" title="Supprimer" aria-label="Supprimer">${ICONS.trash}</button>`}
       </div>`;
     item.querySelector('.lib-title').textContent = e.title;
@@ -438,7 +471,7 @@ async function renderLibrary() {
   const size = own.reduce((s, e) => s + (e.size || 0), 0);
   $('libFoot').textContent = own.length
     ? `${own.length} morceau${own.length > 1 ? 'x' : ''} · ${Math.max(1, Math.round(size / 1024))} Ko sur cet appareil`
-    : 'Importez vos fichiers .mid ou ajoutez des morceaux du catalogue.';
+    : 'Importez vos fichiers MIDI (.mid) ou partitions MusicXML (.musicxml, .mxl), ou ajoutez des morceaux du catalogue.';
   if (libTab === 'catalog') renderCatalog(entries);
 }
 
@@ -455,6 +488,10 @@ function setLibTab(tab) {
   $('catalogView').hidden = tab !== 'catalog';
   $('readingSetup').hidden = tab !== 'reading';
   $('progressView').hidden = tab !== 'progress';
+  $('courseView').hidden = tab !== 'course';
+  $('drillSetup').hidden = tab !== 'drills';
+  if (tab === 'course') renderCourse();
+  if (tab === 'drills') renderDrillSetup();
   if (tab === 'reading') {
     renderReadingSetup();
     renderSightSetup();
@@ -555,6 +592,18 @@ async function addFromCatalog(piece, open) {
 
 // --- Export en fichier .mid ---
 function exportEntry(e) {
+  if (e.data && isMusicXml(e)) {
+    // Partition MusicXML : on rend le fichier d'origine
+    const url = URL.createObjectURL(new Blob([e.data], { type: 'application/vnd.recordare.musicxml+xml' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${e.title.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'partition'}.musicxml`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return;
+  }
   try {
     const bytes = e.data
       ? new Uint8Array(e.data)
@@ -730,6 +779,8 @@ function loadSong(song) {
     player.seek(player.startTime);
   }
   scoreFor = null;
+  songDyn = songHasDynamics(song.notes, song.meta);
+  dynStats = { ok: 0, total: 0, ref: player.stats };
   applyKeyboardRange();
   $('songTitle').textContent = song.name;
   $('endCard').hidden = true;
@@ -795,7 +846,7 @@ $('btnAgain').onclick = () => {
 $('btnCloseEnd').onclick = () => ($('endCard').hidden = true);
 
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]') || !$('library').hidden || reading.trainer) return;
+  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]') || !$('library').hidden || reading.trainer || drill.trainer) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return;
   e.preventDefault();
   document.activeElement?.blur();
@@ -932,6 +983,9 @@ function showEnd(s) {
     else progress.record({ kind: 'song', id: current?.id || null, title: player.song.name, mode: player.mode, pct, tempo: Math.round(player.speed * 100) });
   }
   $('btnNextSight').hidden = !sight;
+  $('btnNextLesson').hidden = true;
+  if (total > 0) songLessonResult(pct);
+  const dynLine = dynStats.total >= 5 ? ` · Nuances justes : ${Math.round((dynStats.ok / dynStats.total) * 100)} %` : '';
   if (ramp.on && total > 0) rampStep(s.wrong + s.missed === 0 && s.correct > 0, 'morceau');
 
   // Record : seulement quand le morceau est travaillé aux 2 mains
@@ -956,7 +1010,7 @@ function showEnd(s) {
   const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
   const parts = [plural(s.correct, 'juste'), plural(s.wrong, 'fausse')];
   if (player.mode === 'rhythm') parts.push(plural(s.missed, 'ratée'));
-  $('endStats').innerHTML = `${parts.join(' · ')}<br>Meilleur combo : ${bestCombo}${record}`;
+  $('endStats').innerHTML = `${parts.join(' · ')}<br>Meilleur combo : ${bestCombo}${dynLine}${record}`;
   $('endCard').hidden = false;
 
   // Anneau de précision animé + compteur
@@ -1193,7 +1247,7 @@ function resetAlter() {
 function startReading() {
   synth.ensure();
   if (player.playing) togglePlay();
-  reading.trainer = new ReadingTrainer({ clef: reading.clef, level: reading.level, length: reading.length, stats: reading.saved.stats });
+  reading.trainer = new ReadingTrainer({ clef: reading.clef, level: reading.level, length: activeLesson?.type === 'reading' ? activeLesson.length : reading.length, stats: reading.saved.stats });
   showLibrary(false);
   document.body.classList.add('in-reading');
   $('reading').hidden = false;
@@ -1201,7 +1255,8 @@ function startReading() {
   $('readingEnd').hidden = true;
   $('readingAlter').hidden = reading.level < 3;
   $('readingConfig').textContent = `${CLEF_LABELS[reading.clef]} · Niveau ${reading.level}`;
-  $('readingTotal').textContent = reading.length;
+  $('readingTotal').textContent = reading.trainer.length;
+  if (activeLesson?.type === 'reading') $('readingConfig').textContent = lessonLabel(activeLesson);
   resetAlter();
   setReadingState('idle');
   setFeedback('Jouez cette note sur le piano, ou touchez son nom.', '');
@@ -1295,6 +1350,8 @@ function finishReading() {
   if (prev == null || r.accuracy > prev) reading.saved.best[key] = r.accuracy;
   saveReading();
   progress.record({ kind: 'reading', clef: reading.clef, level: reading.level, pct: r.accuracy, avgTime: Math.round(r.avgTime * 10) / 10 });
+  $('btnReadingLesson').hidden = true;
+  if (activeLesson?.type === 'reading' && activeLesson.clef === reading.clef && activeLesson.level === reading.level) lessonResult(r.accuracy, 'btnReadingLesson');
   $('readingPlay').hidden = true;
   $('readingEnd').hidden = false;
   $('readingPct').textContent = r.accuracy;
@@ -1319,7 +1376,10 @@ function drawReading(now) {
   readingView.draw({ note, clef: reading.clef, state, since: state === 'idle' && reading.state === 'ok' ? since - 0.35 : since, hint: reading.hint });
 }
 
-$('btnReadingStart').onclick = startReading;
+$('btnReadingStart').onclick = () => {
+  setLesson(null);
+  startReading();
+};
 $('btnReadingAgain').onclick = startReading;
 $('btnReadingOptions').onclick = () => closeReading(true);
 $('btnCloseReading').onclick = () => closeReading(true);
@@ -1390,7 +1450,10 @@ function leaveSight() {
   setView(userView, false);
 }
 
-$('btnSightStart').onclick = startSight;
+$('btnSightStart').onclick = () => {
+  setLesson(null);
+  startSight();
+};
 $('btnNextSight').onclick = () => {
   $('endCard').hidden = true;
   startSight();
@@ -1408,6 +1471,7 @@ function trackPractice(now, dt) {
   const active =
     (player.playing && player.mode !== 'listen' && !idleWait) ||
     (reading.trainer && !reading.trainer.done && now - lastInputAt < 30000) ||
+    (drill.trainer && !drill.trainer.done && now - lastInputAt < 30000) ||
     now - lastInputAt < 8000;
   if (active && progress.addTime(dt)) onGoalReached();
   if (now - lastProgressSave > 10000) {
@@ -1470,7 +1534,7 @@ function sparkline(values) {
     <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3" fill="#0a84ff" stroke="#1c1c1e" stroke-width="1.5"/></svg>`;
 }
 
-const KIND_LABEL = { song: 'Morceau', sight: 'Lecture à vue', reading: 'Lecture de notes' };
+const KIND_LABEL = { song: 'Morceau', sight: 'Lecture à vue', reading: 'Lecture de notes', ear: 'Exercice', theory: 'Exercice', dynamics: 'Exercice' };
 const MODE_LABEL = { wait: 'Apprendre', rhythm: 'En rythme' };
 const CLEF_SHORT = { treble: 'Clé de sol', bass: 'Clé de fa', both: 'Les deux clés' };
 
@@ -1523,8 +1587,14 @@ function renderProgress() {
     return `<tr><td>Niveau ${r.level}</td><td class="num">${r.sessions}</td><td class="num"><b>${r.best} %</b></td><td class="num">${avg} %</td><td>${sparkline(r.series)}</td></tr>`;
   }).join('');
 
+  const EX_NAME = (h) => h.kind === 'ear' ? `Oreille · ${EAR_MODES[h.mode]}` : h.kind === 'theory' ? THEORY_MODES[h.mode] : 'Nuances';
+  const drillRows = ['ear', 'theory', 'dynamics'].flatMap((kind) => progress.byLevel(kind).map((r) => ({ ...r, kind })))
+    .sort((a, b) => a.kind.localeCompare(b.kind) || String(a.mode).localeCompare(String(b.mode)) || a.level - b.level)
+    .map((r) => `<tr><td>${EX_NAME(r)} · niveau ${r.level}</td><td class="num">${r.sessions}</td><td class="num"><b>${r.best} %</b></td><td>${sparkline(r.series)}</td></tr>`).join('');
+  const course = courseState.count();
+
   const recent = progress.recent(8).map((h) => {
-    const what = h.kind === 'reading' ? `${CLEF_SHORT[h.clef]}, niveau ${h.level}` : h.title;
+    const what = h.kind === 'reading' ? `${CLEF_SHORT[h.clef]}, niveau ${h.level}` : ['ear', 'theory', 'dynamics'].includes(h.kind) ? `${EX_NAME(h)}, niveau ${h.level}` : h.title;
     const mode = MODE_LABEL[h.mode] ? ` · ${MODE_LABEL[h.mode]}` : '';
     return `<li><span>${KIND_LABEL[h.kind]} — ${esc(what)}${mode}</span><span>${h.pct} % · ${ago(h.t)}</span></li>`;
   }).join('');
@@ -1583,6 +1653,19 @@ function renderProgress() {
       <p class="sub">Précision sur les morceaux déchiffrés.</p>
       ${sightRows ? `<table class="pv-table"><thead><tr><th>Niveau</th><th>Morceaux</th><th>Meilleur</th><th>Moyenne</th><th>Évolution</th></tr></thead><tbody>${sightRows}</tbody></table>`
         : '<p class="pv-empty">Aucun morceau déchiffré pour l’instant (onglet Lecture).</p>'}
+    </section>
+
+    <section class="pv-section">
+      <h3>Exercices</h3>
+      <p class="sub">Oreille musicale, accords et gammes, nuances : réussite du premier coup.</p>
+      ${drillRows ? `<table class="pv-table"><thead><tr><th>Exercice</th><th>Séances</th><th>Meilleur</th><th>Évolution</th></tr></thead><tbody>${drillRows}</tbody></table>`
+        : '<p class="pv-empty">Aucun exercice pour l’instant (onglet Exercices).</p>'}
+    </section>
+
+    <section class="pv-section">
+      <h3>Parcours</h3>
+      <p class="sub">${course.done} leçon${course.done > 1 ? 's' : ''} réussie${course.done > 1 ? 's' : ''} sur ${course.total}.</p>
+      <div class="course-top" style="margin:0"><div class="bar"><i style="width:${(course.done / course.total) * 100}%"></i></div><b>${Math.round((course.done / course.total) * 100)} %</b></div>
     </section>
 
     <section class="pv-section">
@@ -1841,6 +1924,449 @@ async function importBackup(text) {
   toast(parts.length ? `Sauvegarde importée : ${parts.join(', ')}.` : 'Sauvegarde importée : rien de nouveau, tout était déjà là.');
 }
 
+// --- Nuances pendant un morceau ---
+let songDyn = false; // le morceau a de vraies nuances
+let dynStats = { ok: 0, total: 0, ref: null };
+let dynHudTimer = 0;
+// Position sur la jauge : six cases égales, de pp à ff
+function gaugePct(v) {
+  const i = velocityLevel(v);
+  const lo = DYN[i].min;
+  const hi = DYN[i + 1]?.min ?? 128;
+  return ((i + Math.max(0, Math.min(1, (v - lo) / (hi - lo)))) / DYN.length) * 100;
+}
+const zoneOf = (from, to) => ({ left: `${(from / DYN.length) * 100}%`, width: `${((to - from + 1) / DYN.length) * 100}%` });
+
+function judgeSongDynamic(note, velocity) {
+  if (!songDyn || !$('dynFeedback').checked || !note?.velocity) return;
+  if (dynStats.ref !== player.stats) dynStats = { ok: 0, total: 0, ref: player.stats };
+  const j = judgeDynamic(note.velocity, velocity);
+  dynStats.total++;
+  if (j.ok) dynStats.ok++;
+  const t = DYN[j.target];
+  $('dynTarget').textContent = t.mark;
+  Object.assign($('dynZone').style, zoneOf(Math.max(0, j.target - 1), Math.min(DYN.length - 1, j.target + 1)));
+  $('dynMark').style.left = `${gaugePct(velocity)}%`;
+  $('dynVerdict').textContent = j.verdict === 'juste' ? 'Nuance juste' : j.verdict === 'trop fort' ? 'Trop fort' : 'Trop doux';
+  $('dynVerdict').className = `dyn-verdict ${j.ok ? 'ok' : 'bad'}`;
+  $('dynHud').hidden = false;
+  $('dynHud').classList.remove('fade');
+  clearTimeout(dynHudTimer);
+  dynHudTimer = setTimeout(() => $('dynHud').classList.add('fade'), 1600);
+}
+
+// --- Exercices : oreille musicale, accords et gammes, nuances ---
+const drill = { trainer: null, kind: null, mode: null, level: 1, hintKeys: new Map(), busy: false, timers: [], nextTimer: 0 };
+const drillPrefs = { earMode: 'intervals', earLevel: 1, theoryMode: 'chords', theoryLevel: 1, dynLevel: 1 };
+try {
+  Object.assign(drillPrefs, JSON.parse(localStorage.getItem('notes-filantes-drills') || '{}'));
+} catch {
+  /* préférences illisibles */
+}
+const saveDrillPrefs = () => {
+  try {
+    localStorage.setItem('notes-filantes-drills', JSON.stringify(drillPrefs));
+  } catch {
+    /* stockage indisponible */
+  }
+};
+const DRILL_TITLES = { ear: 'Oreille musicale', theory: 'Accords et gammes', dynamics: 'Nuances' };
+const THEORY_MODES = { chords: 'Accords', scales: 'Gammes' };
+
+function drillBest(kind, mode, level) {
+  const x = progress.byLevel(kind).find((r) => r.level === level && (r.mode || null) === (mode || null));
+  return x ? `Niveau ${level} : ${x.sessions} séance${x.sessions > 1 ? 's' : ''}, meilleur résultat ${x.best} %.` : '';
+}
+
+function renderDrillSetup() {
+  const pick = (seg, attr, value) => setActive($(seg), $(seg).querySelector(`[data-${attr}="${value}"]`));
+  pick('earModeSeg', 'mode', drillPrefs.earMode);
+  pick('earLevelSeg', 'level', drillPrefs.earLevel);
+  pick('theoryModeSeg', 'mode', drillPrefs.theoryMode);
+  pick('theoryLevelSeg', 'level', drillPrefs.theoryLevel);
+  pick('dynLevelSeg', 'level', drillPrefs.dynLevel);
+  $('earLevelHint').textContent = EAR_LEVELS[drillPrefs.earMode][drillPrefs.earLevel];
+  $('theoryLevelHint').textContent = THEORY_LEVELS[drillPrefs.theoryMode][drillPrefs.theoryLevel];
+  $('dynLevelHint').textContent = DYN_LEVELS[drillPrefs.dynLevel];
+  $('earBest').textContent = drillBest('ear', drillPrefs.earMode, drillPrefs.earLevel);
+  $('theoryBest').textContent = drillBest('theory', drillPrefs.theoryMode, drillPrefs.theoryLevel);
+  $('dynBest').textContent = drillBest('dynamics', null, drillPrefs.dynLevel);
+}
+for (const [seg, key, attr, num] of [
+  ['earModeSeg', 'earMode', 'mode', false], ['earLevelSeg', 'earLevel', 'level', true],
+  ['theoryModeSeg', 'theoryMode', 'mode', false], ['theoryLevelSeg', 'theoryLevel', 'level', true],
+  ['dynLevelSeg', 'dynLevel', 'level', true],
+]) {
+  $(seg).addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    drillPrefs[key] = num ? +b.dataset[attr] : b.dataset[attr];
+    saveDrillPrefs();
+    renderDrillSetup();
+  });
+}
+$('btnEarStart').onclick = () => {
+  setLesson(null);
+  startDrill('ear', drillPrefs.earMode, drillPrefs.earLevel);
+};
+$('btnTheoryStart').onclick = () => {
+  setLesson(null);
+  startDrill('theory', drillPrefs.theoryMode, drillPrefs.theoryLevel);
+};
+$('btnDynStart').onclick = () => {
+  setLesson(null);
+  startDrill('dynamics', null, drillPrefs.dynLevel);
+};
+
+function makeTrainer(kind, mode, level, length) {
+  if (kind === 'ear') return new EarTrainer({ mode, level, length: length || (mode === 'melody' ? 8 : 10) });
+  if (kind === 'theory') return new TheoryTrainer({ mode, level, length: length || (mode === 'scales' ? 6 : 8) });
+  return new DynamicsTrainer({ level, length: length || (level === 1 ? 9 : 12) });
+}
+
+function startDrill(kind, mode, level, length) {
+  if (!launchingLesson) setLesson(null);
+  synth.ensure();
+  if (player.playing) togglePlay();
+  if (reading.trainer) closeReading(false);
+  Object.assign(drill, { kind, mode, level, length, trainer: makeTrainer(kind, mode, level, length) });
+  showLibrary(false);
+  document.body.classList.add('in-reading');
+  $('drill').hidden = false;
+  $('drillPlay').hidden = false;
+  $('drillEnd').hidden = true;
+  $('drillTitle').textContent = DRILL_TITLES[kind];
+  $('drillConfig').textContent = activeLesson
+    ? lessonLabel(activeLesson)
+    : `${kind === 'ear' ? EAR_MODES[mode] : kind === 'theory' ? THEORY_MODES[mode] : 'Nuances'} · Niveau ${level}`;
+  $('drillTotal').textContent = drill.trainer.length;
+  renderer.kbFrac = 0.26;
+  renderer.layout();
+  if (!$('fullKeyboard').checked) renderer.setRange(kind === 'ear' && mode === 'melody' ? 50 : 48, 84);
+  syncLayout();
+  renderDrillQuestion();
+}
+
+function stopDrillSound() {
+  for (const t of drill.timers) clearTimeout(t);
+  drill.timers = [];
+}
+
+function playDrill(list) {
+  stopDrillSound();
+  synth.ensure();
+  for (const n of list) {
+    drill.timers.push(setTimeout(() => soundOn(n.midi, 84), 250 + n.t * 1000));
+    drill.timers.push(setTimeout(() => soundOff(n.midi), 250 + (n.t + n.d) * 1000));
+  }
+}
+
+function renderDrillQuestion() {
+  const t = drill.trainer;
+  const q = t.q;
+  drill.busy = false;
+  drill.hintKeys = new Map();
+  $('drillCount').textContent = t.index;
+  $('drillBar').style.width = `${(t.index / t.length) * 100}%`;
+  const prompt = $('drillPrompt');
+  prompt.className = `drill-prompt ${q.promptClass || ''}`;
+  prompt.innerHTML = '';
+  prompt.append(q.prompt);
+  if (q.symbol) {
+    const small = document.createElement('small');
+    small.textContent = `Symbole : ${q.symbol}`;
+    prompt.append(small);
+  }
+  let sub = q.sub;
+  if (drill.kind === 'dynamics' && !midi_.inputs.length) sub += ' (piano non détecté : branchez-le ou connectez-le pour cet exercice)';
+  $('drillSub').textContent = sub;
+  renderDrillSteps();
+  $('drillMeter').hidden = !q.meter;
+  if (q.meter) {
+    Object.assign($('drillMeterTarget').style, zoneOf(Math.min(...q.levels), Math.max(...q.levels)));
+    $('drillMeterMark').style.left = '-10px';
+  }
+  const box = $('drillChoices');
+  box.innerHTML = '';
+  for (const c of q.choices || []) {
+    const b = document.createElement('button');
+    b.textContent = c.label;
+    if (c.title) b.title = c.title;
+    b.dataset.id = c.id;
+    box.append(b);
+  }
+  box.hidden = !q.choices;
+  $('btnDrillReplay').hidden = !q.play;
+  $('btnDrillHint').hidden = drill.kind === 'dynamics' || q.input === 'choice';
+  $('btnDrillNext').hidden = true;
+  setDrillFeedback(q.input === 'choice' ? 'Écoutez, puis choisissez la réponse.' : q.kind === 'melody' ? 'Écoutez, puis rejouez la mélodie au piano.' : '', '');
+  updateDrillStats();
+  if (q.play) playDrill(q.play);
+}
+
+function renderDrillSteps() {
+  const q = drill.trainer.q;
+  const box = $('drillSteps');
+  box.innerHTML = '';
+  if (!q.steps) return;
+  const t = drill.trainer;
+  const pos = q.kind === 'scale' ? (t.base === null ? 0 : t.pos) : t.pos;
+  q.steps.forEach((label, i) => {
+    const el = document.createElement('span');
+    el.textContent = label;
+    if (i < pos) el.className = 'done';
+    else if (i === pos) el.className = 'next';
+    box.append(el);
+  });
+}
+
+function setDrillFeedback(text, cls) {
+  $('drillFeedback').textContent = text;
+  $('drillFeedback').className = `reading-feedback ${cls}`;
+}
+
+function updateDrillStats() {
+  const t = drill.trainer;
+  $('drillStats').textContent = t.index ? `${t.firstTry} / ${t.index} du premier coup · série ${t.streak}` : '';
+}
+
+function drillAfterAnswer(r) {
+  updateDrillStats();
+  $('drillCount').textContent = drill.trainer.index;
+  $('drillBar').style.width = `${(drill.trainer.index / drill.trainer.length) * 100}%`;
+  if (!r.final) return;
+  drill.busy = true;
+  if (r.correct && fxOn()) {
+    const x = renderer.w / 2;
+    effects.burst(x, renderer.kbTop, QUALITY.perfect.color, { count: 28, power: 1 });
+  }
+  const go = () => {
+    clearTimeout(drill.nextTimer);
+    if (!drill.trainer) return;
+    if (drill.trainer.done) finishDrill();
+    else {
+      drill.trainer.next();
+      renderDrillQuestion();
+    }
+  };
+  // Après une erreur d'écoute, on laisse le temps de réécouter avant de passer à la suite
+  if (!r.correct && drill.trainer.q.input === 'choice') {
+    $('btnDrillNext').hidden = false;
+    $('btnDrillNext').onclick = go;
+  } else drill.nextTimer = setTimeout(go, r.correct ? 900 : 1500);
+}
+
+$('drillChoices').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || drill.busy || !drill.trainer) return;
+  lastInputAt = performance.now();
+  const r = drill.trainer.choose(b.dataset.id);
+  if (!r) return;
+  for (const x of $('drillChoices').querySelectorAll('button')) {
+    x.disabled = true;
+    if (x.dataset.id === String(drill.trainer.q.answer)) x.classList.add('ok');
+  }
+  if (!r.correct) {
+    b.classList.add('bad');
+    playDrill(drill.trainer.q.play);
+  }
+  setDrillFeedback(r.message, r.correct ? 'ok' : 'bad');
+  drillAfterAnswer(r);
+});
+
+// Note jouée pendant un exercice : renvoie l'état de la touche
+function drillNote(midi, velocity) {
+  const t = drill.trainer;
+  if (t.done || drill.busy || !t.noteOn || t.q.input !== 'piano') return 'free';
+  const r = t.noteOn(midi, velocity);
+  if (r.state === 'ignore') return 'free';
+  if (t.q.meter) $('drillMeterMark').style.left = `${gaugePct(velocity)}%`;
+  if (r.step !== undefined || t.q.steps) renderDrillSteps();
+  if (r.message) setDrillFeedback(r.message, r.state === 'wrong' ? 'bad' : 'ok');
+  if (r.state === 'good' || r.state === 'progress') drill.hintKeys = new Map();
+  if (r.state === 'wrong') onWrongNote(midi);
+  drillAfterAnswer(r);
+  return r.state === 'wrong' ? 'wrong' : 'good';
+}
+
+$('btnDrillReplay').onclick = () => drill.trainer && playDrill(drill.trainer.q.play);
+$('btnDrillHint').onclick = () => {
+  const t = drill.trainer;
+  if (!t || drill.busy) return;
+  t.mistakes++; // l'aide compte comme une erreur
+  drill.hintKeys = new Map(t.hintKeys().map((m) => [m, 'R']));
+  if (t.q.kind === 'chord' && t.q.tones) setDrillFeedback(`Notes de l’accord : ${t.q.tones.map((x) => x.label).join(', ')}`, '');
+  else if (t.q.kind === 'melody') {
+    playDrill(t.q.play);
+    setDrillFeedback('Prochaine note allumée sur le clavier.', '');
+  } else setDrillFeedback('Prochaine note allumée sur le clavier.', '');
+};
+
+function finishDrill() {
+  const t = drill.trainer;
+  const r = t.results();
+  progress.record({ kind: drill.kind, mode: drill.mode, level: drill.level, pct: r.accuracy });
+  $('drillPlay').hidden = true;
+  $('drillEnd').hidden = false;
+  $('drillPct').textContent = r.accuracy;
+  $('drillEndTitle').textContent = r.accuracy >= 95 ? 'Parfait !' : r.accuracy >= 80 ? 'Très bien !' : r.accuracy >= 60 ? 'Bien, continuez !' : 'Ça viendra avec la pratique';
+  $('drillEndStats').textContent = `${r.firstTry} / ${r.total} du premier coup · meilleure série : ${r.bestStreak}`;
+  $('drillReview').textContent = r.review.length ? `À revoir : ${r.review.slice(0, 8).join(', ')}.` : 'Aucune erreur !';
+  $('btnDrillLesson').hidden = true;
+  if (activeLesson && activeLesson.type === drill.kind && (activeLesson.mode ?? null) === (drill.mode ?? null) && activeLesson.level === drill.level) {
+    lessonResult(r.accuracy, 'btnDrillLesson');
+  }
+  if (r.accuracy >= 90 && fxOn()) effects.celebrate(renderer.w, renderer.kbTop, CELEBRATION_COLORS);
+}
+
+function closeDrill(backToLibrary = true) {
+  stopDrillSound();
+  clearTimeout(drill.nextTimer);
+  drill.trainer = null;
+  drill.hintKeys = new Map();
+  $('drill').hidden = true;
+  document.body.classList.remove('in-reading');
+  renderer.kbFrac = 0.3;
+  applyKeyboardRange();
+  if (backToLibrary) {
+    showLibrary(true);
+    setLibTab(activeLesson ? 'course' : 'drills');
+  }
+}
+$('btnCloseDrill').onclick = () => closeDrill(true);
+$('btnDrillOptions').onclick = () => closeDrill(true);
+$('btnDrillAgain').onclick = () => startDrillAgain();
+function startDrillAgain() {
+  launchingLesson = !!activeLesson;
+  startDrill(drill.kind, drill.mode, drill.level, drill.length);
+  launchingLesson = false;
+}
+
+// --- Parcours guidé ---
+const courseState = new CourseState(localStorage);
+let activeLesson = null;
+let launchingLesson = false;
+const LESSON_ICONS = { song: '♪', reading: '𝄞', sight: '👁', ear: '👂', theory: '♯', dynamics: 'f' };
+const MODE_FR = { wait: 'Apprendre', rhythm: 'En rythme' };
+const HANDS_FR = { R: 'main droite', L: 'main gauche', RL: 'deux mains' };
+
+function lessonLabel(l) {
+  return `Leçon ${ALL_LESSONS.findIndex((x) => x.id === l.id) + 1} · objectif ${l.pass} %`;
+}
+
+function lessonDetail(l) {
+  if (l.type === 'song') return `Morceau · ${MODE_FR[l.mode]} · ${HANDS_FR[l.hands]}${l.tempo !== 100 ? ` · tempo ${l.tempo} %` : ''}`;
+  if (l.type === 'reading') return `Lecture de notes · ${l.length} notes`;
+  if (l.type === 'sight') return `Lecture à vue · niveau ${l.level}`;
+  if (l.type === 'ear') return `Oreille · ${EAR_MODES[l.mode]} · niveau ${l.level}`;
+  if (l.type === 'theory') return `${THEORY_MODES[l.mode]} · niveau ${l.level}`;
+  return `Nuances · niveau ${l.level} · avec le piano`;
+}
+
+function setLesson(l) {
+  activeLesson = l;
+  const banner = $('lessonBanner');
+  banner.hidden = !l || !['song', 'sight'].includes(l.type);
+  if (l) banner.textContent = `${lessonLabel(l)} · ${l.title}`;
+}
+
+function renderCourse() {
+  const box = $('courseView');
+  const { done, total } = courseState.count();
+  const cur = courseState.current();
+  let html = `<div class="course-top"><div class="bar"><i style="width:${(done / total) * 100}%"></i></div><b>${done} / ${total} leçons</b></div>`;
+  if (cur) html += `<button class="btn primary big course-next" data-lesson="${cur.id}">${done ? 'Continuer' : 'Commencer'} : ${esc(cur.title)}</button>`;
+  else html += '<p class="cat-intro">Bravo, vous avez terminé tout le parcours ! Vous pouvez refaire chaque leçon pour améliorer vos scores.</p>';
+  COURSE.forEach((ch, ci) => {
+    html += `<section class="course-chapter"><h3>Chapitre ${ci + 1} · ${esc(ch.title)}</h3><p>${esc(ch.intro)}</p><div class="lib-list">`;
+    for (const l of ALL_LESSONS.filter((x) => x.chapter === ci)) {
+      const passed = courseState.passed(l);
+      const open = courseState.unlocked(l);
+      const isCur = cur && cur.id === l.id;
+      const best = courseState.best[l.id];
+      const st = passed ? `✓ ${best} %` : isCur ? (best != null ? `${best} % / ${l.pass} %` : 'À faire') : open ? `${best ?? 0} %` : '🔒';
+      html += `<button class="lesson ${passed ? 'passed' : ''} ${isCur ? 'current' : ''}" data-lesson="${l.id}" ${open ? '' : 'disabled'}>
+        <span class="ic">${passed ? '✓' : LESSON_ICONS[l.type]}</span>
+        <span class="tx"><b>${esc(l.title)}</b><span>${lessonDetail(l)} · réussite à ${l.pass} %</span></span>
+        <span class="st">${st}</span></button>`;
+    }
+    html += '</div></section>';
+  });
+  box.innerHTML = html;
+}
+$('courseView').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-lesson]');
+  if (!b || b.disabled) return;
+  const l = ALL_LESSONS.find((x) => x.id === b.dataset.lesson);
+  if (l) startLesson(l);
+});
+
+async function startLesson(l) {
+  $('endCard').hidden = true;
+  if (reading.trainer) closeReading(false);
+  if (drill.trainer) closeDrill(false);
+  launchingLesson = true;
+  setLesson(l);
+  try {
+    if (l.type === 'song') {
+      const piece = CATALOG.find((p) => p.id === l.piece);
+      await addFromCatalog(piece, true);
+      if (player.song?.name !== piece.title) return;
+      setMode(l.mode);
+      setHands(l.hands);
+      setTempo(l.tempo);
+      player.restart();
+      updateStats();
+      saveSettings();
+      showLibrary(false);
+      toast(`${l.title} : jouez le morceau jusqu’au bout avec au moins ${l.pass} % de notes justes.`);
+    } else if (l.type === 'reading') {
+      reading.clef = l.clef;
+      reading.level = l.level;
+      startReading();
+    } else if (l.type === 'sight') {
+      sightPrefs.level = l.level;
+      sightPrefs.mode = l.mode;
+      startSight();
+    } else startDrill(l.type, l.mode ?? null, l.level, l.length);
+  } finally {
+    launchingLesson = false;
+  }
+}
+
+function songLessonResult(pct) {
+  const l = activeLesson;
+  if (!l) return;
+  if (l.type === 'sight') {
+    if (sight && sight.level === l.level) lessonResult(pct, 'btnNextLesson');
+    return;
+  }
+  if (l.type !== 'song' || current?.catalog !== l.piece) return;
+  const handsOk = l.hands === 'RL' ? player.hands.R && player.hands.L : player.hands[l.hands];
+  if (player.mode !== l.mode || !handsOk || Math.round(player.speed * 100) < l.tempo) {
+    toast(`Pour valider la leçon : mode ${MODE_FR[l.mode]}, ${HANDS_FR[l.hands]}, tempo ${l.tempo} % au moins.`);
+    return;
+  }
+  lessonResult(pct, 'btnNextLesson');
+}
+
+function lessonResult(pct, buttonId) {
+  const l = activeLesson;
+  const r = courseState.record(l, pct);
+  const next = courseState.next(l);
+  if (r.passed) {
+    toast(r.firstPass ? `Leçon réussie (${pct} %) !${next ? ` Leçon suivante débloquée : ${next.title}.` : ' Parcours terminé, bravo !'}` : `Leçon réussie (${pct} %).`);
+    if (r.firstPass && fxOn()) effects.celebrate(renderer.w, renderer.kbTop, CELEBRATION_COLORS);
+    if (next && buttonId) $(buttonId).hidden = false;
+  } else toast(`Il faut ${l.pass} % pour valider cette leçon (vous : ${pct} %). Réessayez !`);
+}
+
+function startNextLesson() {
+  const next = activeLesson && courseState.next(activeLesson);
+  if (next) startLesson(next);
+}
+for (const id of ['btnNextLesson', 'btnReadingLesson', 'btnDrillLesson']) $(id).onclick = startNextLesson;
+
 // Étendue du clavier : les 88 touches, ou seulement celles utilisées par le morceau
 function applyKeyboardRange() {
   const song = player.song;
@@ -1967,10 +2493,10 @@ function frame(now) {
     updateCombo(false);
   }
 
-  const expected = reading.trainer ? reading.hintKeys : player.expected();
+  const expected = reading.trainer ? reading.hintKeys : drill.trainer ? drill.hintKeys : player.expected();
   renderer.draw({
     time: player.time,
-    notes: reading.trainer || view === 'score' ? null : player.song?.notes,
+    notes: reading.trainer || drill.trainer || view === 'score' ? null : player.song?.notes,
     // En mode écoute, toutes les notes sont affichées pleinement
     isPracticed: (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A'),
     pressed,
@@ -2018,7 +2544,7 @@ library
   });
 
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }) };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

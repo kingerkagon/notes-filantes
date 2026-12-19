@@ -25,6 +25,12 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Métronome** : clics calés sur la mesure du morceau (temps fort marqué, anacrouses, changements de tempo),
   décompte d'une mesure avant de commencer
 - **Tempo progressif** : un passage en boucle démarre lentement et accélère à chaque tour sans faute
+- **Partitions MusicXML** (.musicxml, .xml, .mxl) : import avec l'orthographe exacte des notes, les portées,
+  les doigtés et les nuances écrites
+- **Nuances** : évaluation de la force de frappe pendant les morceaux nuancés, et exercice de pianissimo à fortissimo
+- **Oreille musicale** : intervalles, accords, mélodies à rejouer au piano (3 niveaux)
+- **Accords et gammes** : jouer un accord ou une gamme demandés, avec aide sur le clavier
+- **Parcours guidé** : 37 leçons en 6 chapitres qui se débloquent l'une après l'autre
 - **Sauvegarde** : export de toutes les données dans un fichier, import par fusion sur un autre appareil
 - **Suivi de progression** : temps de pratique par jour, objectif quotidien, série de jours, calendrier
   d'activité, évolution des résultats par morceau, en lecture de notes et en lecture à vue
@@ -91,6 +97,11 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/progress.js` | Suivi de progression (temps, séries, résultats) |
 | `js/metronome.js` | Pulsations du métronome et tempo progressif |
 | `js/backup.js` | Sauvegarde et restauration des données |
+| `js/musicxml.js` | Lecture des partitions MusicXML (et archives .mxl) |
+| `js/dynamics.js` | Nuances : niveaux, jugement, exercice |
+| `js/ear.js` | Oreille musicale |
+| `js/theory.js` | Accords et gammes |
+| `js/course.js` | Parcours guidé |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |

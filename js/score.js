@@ -222,6 +222,7 @@ const TREBLE_MIDDLE = 34; // Si4, ligne du milieu de la clé de sol
 const BASS_MIDDLE = 22; // Ré3, ligne du milieu de la clé de fa
 
 export function staffOf(n) {
+  if (n.clefStaff && (n.hand === 'R' || n.hand === 'L')) return n.clefStaff; // portée indiquée par la partition MusicXML
   if (n.hand === 'R') return 'treble';
   if (n.hand === 'L') return 'bass';
   return n.midi >= 60 ? 'treble' : 'bass';
@@ -339,7 +340,9 @@ export function buildScore(song, metaIn) {
       }
       const alt = keyAlterations(sf);
       c.heads = c.segs.map((s) => {
-        const sp = spell(s.note.midi, sf, directionOf(ci, s.note.midi));
+        // Orthographe de la partition d'origine (MusicXML) si elle est connue
+        const given = s.note.spell;
+        const sp = given ? { ...given, step: given.octave * 7 + given.letter } : spell(s.note.midi, sf, directionOf(ci, s.note.midi));
         const current = state.has(sp.step) ? state.get(sp.step) : alt[sp.letter];
         const continued = !s.first; // suite liée : pas de nouvelle altération
         let accidental = null;

@@ -14,16 +14,17 @@ import { Progress, addDays } from '../js/progress.js';
 import { PulseGrid, TempoRamp, pulseUnit } from '../js/metronome.js';
 import { makeBackup, readBackup, mergeEntry, mergeLocal } from '../js/backup.js';
 import { defaultMeta } from '../js/score.js';
+import { parseMusicXml, parseXml, unzipMxl, isZip } from '../js/musicxml.js';
+import { velocityLevel, judgeDynamic, songHasDynamics, DynamicsTrainer } from '../js/dynamics.js';
+import { chordInfo, scaleInfo, TheoryTrainer } from '../js/theory.js';
+import { EarTrainer, INTERVALS } from '../js/ear.js';
+import { COURSE, ALL_LESSONS, CourseState } from '../js/course.js';
+import zlib from 'zlib';
 
 let failed = 0;
+const queue = [];
 function test(name, fn) {
-  try {
-    fn();
-    console.log('  ok  ', name);
-  } catch (e) {
-    failed++;
-    console.log('  ÉCHEC', name, '\n       ', e.message);
-  }
+  queue.push([name, fn]);
 }
 
 // --- Construction d'un petit fichier MIDI de test (format 1, PPQ 480) ---
@@ -551,6 +552,209 @@ test('sauvegarde : export, relecture et fusion sans perte', () => {
   assert.throws(() => readBackup('{"hello":1}'), /pas une sauvegarde/);
 });
 
+
+// --- MusicXML ---
+const SAMPLE_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <work><work-title>Petit essai &amp; test</work-title></work>
+  <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes">
+      <attributes><divisions>2</divisions><key><fifths>-1</fifths><mode>minor</mode></key>
+        <time><beats>3</beats><beat-type>4</beat-type></time><staves>2</staves>
+        <clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>120</per-minute></metronome></direction-type></direction>
+      <direction><direction-type><dynamics><p/></dynamics></direction-type><staff>1</staff></direction>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><staff>1</staff>
+        <notations><technical><fingering>3</fingering></technical></notations></note>
+    </measure>
+    <measure number="1">
+      <direction><direction-type><dynamics><f/></dynamics></direction-type><staff>1</staff></direction>
+      <note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>4</duration><voice>1</voice><staff>1</staff><tie type="start"/></note>
+      <note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>2</duration><voice>1</voice><staff>1</staff><tie type="stop"/></note>
+      <backup><duration>6</duration></backup>
+      <note><pitch><step>D</step><octave>3</octave></pitch><duration>6</duration><voice>5</voice><staff>2</staff></note>
+      <note><chord/><pitch><step>F</step><octave>3</octave></pitch><duration>6</duration><voice>5</voice><staff>2</staff></note>
+    </measure>
+    <measure number="2">
+      <note><grace/><pitch><step>E</step><octave>5</octave></pitch><voice>1</voice><staff>1</staff></note>
+      <note><pitch><step>C</step><alter>1</alter><octave>5</octave></pitch><duration>2</duration><voice>1</voice><staff>1</staff></note>
+      <note><rest/><duration>4</duration><voice>1</voice><staff>1</staff></note>
+      <backup><duration>6</duration></backup>
+      <note><rest measure="yes"/><duration>6</duration><voice>5</voice><staff>2</staff></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+test('MusicXML : notes, portées, liaisons, anacrouse, nuances, doigtés', () => {
+  assert.strictEqual(parseXml('<a x="1 &gt; 0"><b>t&amp;t</b><c/></a>').children[0].attrs.x, '1 > 0');
+  const { parts, meta, title } = parseMusicXml(SAMPLE_XML);
+  assert.strictEqual(title, 'Petit essai & test');
+  assert.deepStrictEqual(parts.map((p) => [p.hint, p.notes.length]), [['R', 3], ['L', 2]]);
+  assert.deepStrictEqual(meta.key, [{ beat: 0, sf: -1, minor: true }]);
+  assert.deepStrictEqual(meta.time, [{ beat: 0, num: 3, den: 4 }]);
+  assert.strictEqual(meta.pickup, 1);
+  assert.strictEqual(meta.tempo[0].spb, 0.5);
+  assert.deepStrictEqual(meta.dynamics.map((d) => [d.beat, d.mark]), [[0, 'p'], [1, 'f']]);
+  const [a, bb, cs] = parts[0].notes;
+  assert.deepStrictEqual([a.midi, a.start, a.finger, a.velocity, a.clefStaff], [69, 0, 3, 48, 'treble']);
+  // Si♭ lié : une seule note de 3 temps (mesure 1, au temps 1 après l'anacrouse)
+  assert.strictEqual(bb.midi, 70);
+  assert.deepStrictEqual(bb.spell, { letter: 6, alter: -1, octave: 4 });
+  assert.strictEqual(bb.start, 0.5);
+  assert.ok(Math.abs(bb.end - 2.0) < 0.05);
+  assert.strictEqual(bb.velocity, 92);
+  // Do♯ (sensible de ré mineur) en mesure 2, la petite note ignorée
+  assert.deepStrictEqual([cs.midi, cs.start, cs.spell.alter], [73, 2, 1]);
+  assert.deepStrictEqual(parts[1].notes.map((n) => [n.midi, n.start, n.clefStaff]), [[50, 0.5, 'bass'], [53, 0.5, 'bass']]);
+  // La partition reprend l'orthographe et les portées du fichier
+  const song = buildSong('x', parts, parts.map((p) => p.hint));
+  const sc = buildScore(song, meta);
+  const heads = sc.staffs.treble.filter((c) => c.kind === 'chord').flatMap((c) => c.heads.map((h) => h.accidental));
+  assert.deepStrictEqual(heads, [null, null, 1]);
+  // Orthographe imposée par le fichier : un La♯ reste un La♯ (et non un Si♭)
+  const sharp = buildSong('x', parts, ['R', 'L']);
+  sharp.notes.find((n) => n.midi === 70).spell = { letter: 5, alter: 1, octave: 4 };
+  const h = buildScore(sharp, meta).staffs.treble.filter((c) => c.kind === 'chord')[1].heads[0];
+  assert.deepStrictEqual([h.spelling.letter, h.accidental], [5, 1]);
+  assert.throws(() => parseMusicXml('<score-timewise/>'), /timewise/);
+});
+
+test('MusicXML : archive .mxl', async () => {
+  const enc = (t) => Buffer.from(t, 'utf8');
+  const files = [
+    ['META-INF/container.xml', enc('<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>'), 0],
+    ['score.xml', enc(SAMPLE_XML), 8],
+  ];
+  const locals = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, raw, method] of files) {
+    const data = method === 8 ? zlib.deflateRawSync(raw) : raw;
+    const nm = enc(name);
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(method, 8); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(nm.length, 26);
+    locals.push(h, nm, data);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(method, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(nm.length, 28); c.writeUInt32LE(offset, 42);
+    central.push(c, nm);
+    offset += 30 + nm.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  const zip = Buffer.concat([...locals, cd, end]);
+  const buf = zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.length);
+  assert.ok(isZip(buf));
+  const xml = await unzipMxl(buf, async (b) => new Uint8Array(zlib.inflateRawSync(Buffer.from(b))));
+  assert.strictEqual(parseMusicXml(xml).title, 'Petit essai & test');
+});
+
+// --- Nuances ---
+test('nuances : niveaux, jugement, morceaux nuancés, exercice', () => {
+  assert.deepStrictEqual([20, 45, 60, 75, 90, 120].map(velocityLevel), [0, 1, 2, 3, 4, 5]);
+  assert.strictEqual(judgeDynamic(92, 80).ok, true);
+  assert.strictEqual(judgeDynamic(92, 50).verdict, 'trop doux');
+  assert.strictEqual(judgeDynamic(48, 110).verdict, 'trop fort');
+  const flat = Array.from({ length: 20 }, (_, i) => ({ hand: 'R', velocity: 90 + (i % 2) }));
+  assert.strictEqual(songHasDynamics(flat, {}), false);
+  assert.strictEqual(songHasDynamics(flat.map((n, i) => ({ ...n, velocity: i < 10 ? 45 : 95 })), {}), true);
+  assert.strictEqual(songHasDynamics(flat, { dynamics: [{ beat: 0, mark: 'p' }] }), true);
+  let r = 0.1;
+  const t = new DynamicsTrainer({ level: 1, length: 3, random: () => (r = (r + 0.37) % 1) });
+  const target = t.q.levels;
+  const wrongVel = target.includes(5) ? 30 : 120;
+  assert.strictEqual(t.noteOn(60, wrongVel).state, 'wrong');
+  const res = t.noteOn(60, [33, 48, 62, 77, 92, 110][target[0]]);
+  assert.deepStrictEqual([res.state, res.correct], ['good', false]);
+});
+
+// --- Accords, gammes ---
+test('théorie : orthographe des accords et des gammes, exercice au piano', () => {
+  assert.deepStrictEqual(chordInfo(1, -1, 'maj').tones.map((t) => t.label), ['Ré♭', 'Fa', 'La♭']);
+  assert.deepStrictEqual(chordInfo(4, 1, 'min').tones.map((t) => t.label), ['Sol♯', 'Si', 'Ré♯']);
+  assert.deepStrictEqual(chordInfo(6, 0, 'dim').tones.map((t) => t.label), ['Si', 'Ré', 'Fa']);
+  assert.deepStrictEqual(chordInfo(4, 0, 'dom7').tones.map((t) => t.label), ['Sol', 'Si', 'Ré', 'Fa']);
+  assert.strictEqual(chordInfo(5, 0, 'min7').symbol, 'Am7');
+  assert.deepStrictEqual(scaleInfo(2, -1, false).tones.map((t) => t.label).join(' '), 'Mi♭ Fa Sol La♭ Si♭ Do Ré Mi♭');
+  assert.deepStrictEqual(scaleInfo(5, 0, true).tones.map((t) => t.label).join(' '), 'La Si Do Ré Mi Fa Sol♯ La');
+
+  // Accord : n'importe quel renversement, une fausse note compte comme erreur
+  const t = new TheoryTrainer({ mode: 'chords', level: 1, length: 2, random: () => 0 }); // Do majeur
+  assert.strictEqual(t.q.name, 'Do majeur');
+  assert.strictEqual(t.noteOn(64).state, 'progress');
+  assert.strictEqual(t.noteOn(67).state, 'progress');
+  assert.deepStrictEqual([t.noteOn(72).state, t.index], ['good', 1]);
+  assert.strictEqual(t.firstTry, 1);
+  for (const m of [64, 67, 72]) t.noteOff(m);
+  // Gamme : départ sur la tonique, une erreur puis la suite
+  const g = new TheoryTrainer({ mode: 'scales', level: 1, length: 1, random: () => 0 }); // Do majeur
+  assert.strictEqual(g.noteOn(62).state, 'wrong');
+  for (const m of [48, 50, 52, 53, 55, 57]) assert.strictEqual(g.noteOn(m).state, 'progress');
+  assert.strictEqual(g.noteOn(58).state, 'wrong');
+  assert.strictEqual(g.noteOn(59).state, 'progress');
+  const end = g.noteOn(60);
+  assert.deepStrictEqual([end.state, end.correct, g.done], ['good', false, true]);
+});
+
+// --- Oreille ---
+test('oreille : intervalles, accords, mélodies', () => {
+  let x = 0.3;
+  const random = () => (x = (x * 9301 + 0.49297) % 1);
+  const iv = new EarTrainer({ mode: 'intervals', level: 3, length: 30, random });
+  for (let i = 0; i < 30; i++) {
+    const q = iv.q;
+    assert.strictEqual(Math.abs(q.notes[1] - q.notes[0]), q.answer);
+    assert.ok(q.choices.some((c) => c.id === q.answer));
+    const r = iv.choose(i % 3 ? q.answer : (q.answer % 12) + 1);
+    assert.strictEqual(r.correct, i % 3 !== 0);
+    if (!iv.done) iv.next();
+  }
+  assert.strictEqual(iv.results().accuracy, 67);
+  assert.strictEqual(INTERVALS.length, 12);
+
+  const ch = new EarTrainer({ mode: 'chords', level: 3, length: 5, random });
+  assert.ok(['maj', 'min', 'dim', 'aug', 'dom7', 'maj7', 'min7'].includes(ch.q.answer));
+
+  for (let level = 1; level <= 3; level++) {
+    const m = new EarTrainer({ mode: 'melody', level, length: 1, random });
+    const notes = m.q.notes;
+    assert.strictEqual(notes.length, level + 2);
+    assert.strictEqual(m.noteOn(notes[0] + 1).state, 'wrong');
+    for (let i = 0; i < notes.length - 1; i++) assert.strictEqual(m.noteOn(notes[i]).state, 'progress');
+    const r = m.noteOn(notes[notes.length - 1]);
+    assert.deepStrictEqual([r.state, r.correct, m.q.steps.includes('?')], ['good', false, false]);
+  }
+});
+
+// --- Parcours ---
+test('parcours : leçons valides et déblocage dans l’ordre', () => {
+  const ids = new Set();
+  const pieces = new Set(CATALOG.map((p) => p.id));
+  for (const l of ALL_LESSONS) {
+    assert.ok(!ids.has(l.id), `leçon en double : ${l.id}`);
+    ids.add(l.id);
+    if (l.type === 'song') assert.ok(pieces.has(l.piece), `morceau inconnu : ${l.piece}`);
+    assert.ok(l.pass > 0 && l.pass <= 100);
+  }
+  assert.ok(COURSE.length >= 5 && ALL_LESSONS.length >= 30);
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const c = new CourseState(storage);
+  const [l1, l2, l3] = ALL_LESSONS;
+  assert.strictEqual(c.unlocked(l1), true);
+  assert.strictEqual(c.unlocked(l2), false);
+  assert.deepStrictEqual(c.record(l1, 70), { passed: false, firstPass: false, best: 70 });
+  assert.deepStrictEqual(c.record(l1, 90), { passed: true, firstPass: true, best: 90 });
+  assert.deepStrictEqual(c.record(l1, 95).firstPass, false);
+  assert.strictEqual(c.unlocked(l2), true);
+  assert.strictEqual(c.unlocked(l3), false);
+  assert.strictEqual(c.current().id, l2.id);
+  assert.strictEqual(new CourseState(storage).passed(l1), true);
+  assert.deepStrictEqual(c.count(), { done: 1, total: ALL_LESSONS.length });
+});
+
 // --- Écriture MIDI, pédale, enregistrement ---
 test('écriture MIDI puis relecture : mêmes notes', () => {
   const notes = [
@@ -596,5 +800,14 @@ test('enregistreur : notes, pédale et silence du début retiré', () => {
   assert.strictEqual(new Recorder(() => 0).stop(), null);
 });
 
+for (const [name, fn] of queue) {
+  try {
+    await fn();
+    console.log('  ok  ', name);
+  } catch (e) {
+    failed++;
+    console.log('  ÉCHEC', name, '\n       ', e.message);
+  }
+}
 console.log(failed ? `\n${failed} test(s) en échec` : '\nTous les tests passent ✔');
 process.exit(failed ? 1 : 0);

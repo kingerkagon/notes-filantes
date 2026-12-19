@@ -207,6 +207,20 @@ export class ScoreView {
       }
     }
     for (const id of visibleBeams) this.drawBeamGroup(this.beams.get(id), X, s);
+
+    // Nuances écrites (partitions MusicXML), entre les deux portées comme au piano
+    const marks = score.meta.dynamics || [];
+    if (marks.length) {
+      ctx.fillStyle = INK;
+      ctx.font = `italic 700 ${sp * 1.9}px Georgia, "Times New Roman", serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const y = (this.trebleTop + sp * 4 + this.bassTop) / 2 + sp * 0.3;
+      for (const d of marks) {
+        if (d.beat < from - 2 || d.beat > to) continue;
+        ctx.fillText(d.mark, X(d.beat) - sp * 0.8, y);
+      }
+    }
     ctx.restore();
 
     // Curseur de lecture

@@ -21,7 +21,7 @@ async function sha256(buffer) {
 
 export function cleanTitle(fileName) {
   return fileName
-    .replace(/\.(mid|midi|kar)$/i, '')
+    .replace(/\.(mid|midi|kar|musicxml|mxl|xml)$/i, '')
     .replace(/[_]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim() || 'Sans titre';

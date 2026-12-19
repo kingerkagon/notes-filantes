@@ -156,8 +156,9 @@ export class Progress {
     const map = new Map();
     for (const h of this.data.history) {
       if (h.kind !== kind) continue;
-      const key = kind === 'reading' ? `${h.clef}-${h.level}` : String(h.level);
-      if (!map.has(key)) map.set(key, { key, clef: h.clef, level: h.level, sessions: 0, best: 0, series: [], times: [] });
+      // Lecture : par clé et niveau ; lecture à vue : par niveau ; exercices : par type d'exercice et niveau
+      const key = kind === 'reading' ? `${h.clef}-${h.level}` : kind === 'sight' ? String(h.level) : `${h.mode ?? ''}-${h.level}`;
+      if (!map.has(key)) map.set(key, { key, clef: h.clef, mode: h.mode ?? null, level: h.level, sessions: 0, best: 0, series: [], times: [] });
       const s = map.get(key);
       s.sessions++;
       s.best = Math.max(s.best, h.pct);

@@ -3,7 +3,7 @@
 
 export const BACKUP_APP = 'notes-filantes';
 export const BACKUP_VERSION = 1;
-export const LOCAL_KEYS = ['notes-filantes-prefs', 'notes-filantes-reading', 'notes-filantes-progress', 'notes-filantes-sight'];
+export const LOCAL_KEYS = ['notes-filantes-prefs', 'notes-filantes-reading', 'notes-filantes-progress', 'notes-filantes-sight', 'notes-filantes-course', 'notes-filantes-drills'];
 const MAX_HISTORY = 600;
 
 export function toBase64(buffer) {
@@ -104,6 +104,13 @@ export function mergeReading(mineText, theirsText) {
   return JSON.stringify({ ...b, ...a, stats, best: maxMap(a.best, b.best) });
 }
 
+// Parcours : meilleur score de chaque leçon des deux côtés
+export function mergeCourse(mineText, theirsText) {
+  const a = parse(mineText) || {};
+  const b = parse(theirsText) || {};
+  return JSON.stringify({ ...b, ...a, best: maxMap(a.best, b.best) });
+}
+
 // Fusionne le stockage local ; renvoie les clés modifiées
 export function mergeLocal(storage, local) {
   const changed = [];
@@ -119,6 +126,9 @@ export function mergeLocal(storage, local) {
     } else if (k === 'notes-filantes-reading') {
       next = mergeReading(mine, theirs);
       base = mergeReading(mine, null);
+    } else if (k === 'notes-filantes-course') {
+      next = mergeCourse(mine, theirs);
+      base = mergeCourse(mine, null);
     } else next = mine ?? theirs; // réglages : on garde ceux de cet appareil s'il en a
     if (next !== base) {
       storage.setItem(k, next);

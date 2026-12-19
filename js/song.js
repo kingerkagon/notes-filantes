@@ -14,6 +14,8 @@ export const ASSIGN_LABELS = {
 const avgPitch = (part) => part.notes.reduce((s, n) => s + n.midi, 0) / part.notes.length;
 
 export function guessAssignment(parts) {
+  // Partition MusicXML : chaque portée du piano indique déjà sa main
+  if (parts.length && parts.every((p) => p.hint)) return parts.map((p) => p.hint);
   const assign = parts.map(() => 'A');
   if (parts.length === 1) {
     assign[0] = 'S';

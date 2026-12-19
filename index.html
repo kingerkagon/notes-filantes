@@ -49,10 +49,62 @@
           <div class="row center">
             <button class="btn" id="btnReadingOptions">Changer de niveau</button>
             <button class="btn primary" id="btnReadingAgain">Recommencer</button>
+            <button class="btn primary" id="btnReadingLesson" hidden>Leçon suivante</button>
           </div>
         </div>
       </div>
     </section>
+
+    <section class="reading drill" id="drill" hidden>
+      <div class="reading-card">
+        <div class="reading-head">
+          <div>
+            <p class="eyebrow" id="drillConfig"></p>
+            <h2 id="drillTitle">Exercice</h2>
+          </div>
+          <div class="reading-progress"><b id="drillCount">0</b> / <span id="drillTotal">10</span></div>
+          <button class="btn icon" id="btnCloseDrill" title="Quitter l'exercice" aria-label="Quitter l'exercice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 6.3a1 1 0 0 1 1.4 0L12 10.6l4.3-4.3a1 1 0 1 1 1.4 1.4L13.4 12l4.3 4.3a1 1 0 0 1-1.4 1.4L12 13.4l-4.3 4.3a1 1 0 0 1-1.4-1.4l4.3-4.3-4.3-4.3a1 1 0 0 1 0-1.4z"/></svg></button>
+        </div>
+        <div class="reading-bar"><div id="drillBar"></div></div>
+        <div class="reading-play drill-play" id="drillPlay">
+          <div class="drill-prompt" id="drillPrompt"></div>
+          <p class="drill-sub" id="drillSub"></p>
+          <div class="drill-steps" id="drillSteps"></div>
+          <div class="drill-meter" id="drillMeter" hidden>
+            <div class="dm-zones"><span>pp</span><span>p</span><span>mp</span><span>mf</span><span>f</span><span>ff</span></div>
+            <div class="dm-track"><i id="drillMeterTarget"></i><b id="drillMeterMark"></b></div>
+          </div>
+          <p class="reading-feedback" id="drillFeedback"></p>
+          <div class="drill-choices" id="drillChoices"></div>
+          <div class="row center drill-actions">
+            <button class="btn small" id="btnDrillReplay">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5.2a1 1 0 0 1 1.6.8v12a1 1 0 0 1-1.6.8L6.7 15.6H4a1 1 0 0 1-1-1V9.4a1 1 0 0 1 1-1h2.7zM15.5 8.5a1 1 0 0 1 1.4 0 5 5 0 0 1 0 7 1 1 0 0 1-1.4-1.4 3 3 0 0 0 0-4.2 1 1 0 0 1 0-1.4z"/></svg>
+              Réécouter</button>
+            <button class="btn small" id="btnDrillHint">Aide</button>
+            <button class="btn small primary" id="btnDrillNext" hidden>Suivant</button>
+          </div>
+          <div class="reading-stats" id="drillStats"></div>
+        </div>
+        <div class="reading-end" id="drillEnd" hidden>
+          <div class="reading-score"><b id="drillPct">0</b><span>%</span></div>
+          <h3 id="drillEndTitle"></h3>
+          <p class="muted" id="drillEndStats"></p>
+          <p class="muted" id="drillReview"></p>
+          <div class="row center">
+            <button class="btn" id="btnDrillOptions">Autres exercices</button>
+            <button class="btn" id="btnDrillAgain">Recommencer</button>
+            <button class="btn primary" id="btnDrillLesson" hidden>Leçon suivante</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="lesson-banner" id="lessonBanner" hidden></div>
+    <div class="dyn-hud" id="dynHud" hidden>
+      <span class="dyn-target" id="dynTarget">mf</span>
+      <div class="dyn-gauge"><i id="dynZone"></i><b id="dynMark"></b></div>
+      <span class="dyn-verdict" id="dynVerdict"></span>
+    </div>
 
     <div class="combo" id="combo" aria-live="polite">
       <span class="combo-n" id="comboN">0</span>
@@ -78,9 +130,11 @@
           </div>
         </div>
         <div class="segmented lib-tabs" id="libTabs" role="tablist">
-          <button data-tab="mine" class="active">Mes morceaux</button>
+          <button data-tab="mine" class="active">Morceaux</button>
+          <button data-tab="course">Parcours</button>
           <button data-tab="catalog">Catalogue</button>
           <button data-tab="reading">Lecture</button>
+          <button data-tab="drills">Exercices</button>
           <button data-tab="progress">Progrès</button>
         </div>
         <div class="lib-tools" id="libTools">
@@ -152,6 +206,63 @@
           <button class="btn primary big" id="btnSightStart">Déchiffrer un morceau</button>
         </div>
         <div id="progressView" class="progress-view" hidden></div>
+        <div id="courseView" class="course-view" hidden></div>
+        <div id="drillSetup" class="reading-setup" hidden>
+          <h2 class="cat-level">Oreille musicale</h2>
+          <p class="cat-intro">L'appli joue des notes : reconnaissez l'intervalle ou l'accord, ou rejouez la mélodie au piano.
+            Montez le son de la tablette, ou choisissez le piano comme sortie dans les Réglages.</p>
+          <div class="lib-list setup-box">
+            <div class="setup-row"><span>Exercice</span>
+              <div class="segmented" id="earModeSeg">
+                <button data-mode="intervals" class="active">Intervalles</button>
+                <button data-mode="chords">Accords</button>
+                <button data-mode="melody">Mélodies</button>
+              </div>
+            </div>
+            <div class="setup-row"><span>Niveau</span>
+              <div class="segmented" id="earLevelSeg">
+                <button data-level="1" class="active">1</button><button data-level="2">2</button><button data-level="3">3</button>
+              </div>
+            </div>
+            <p class="setup-hint" id="earLevelHint"></p>
+          </div>
+          <p class="setup-best" id="earBest"></p>
+          <button class="btn primary big" id="btnEarStart">Commencer</button>
+
+          <h2 class="cat-level sight-title">Accords et gammes</h2>
+          <p class="cat-intro">L'appli vous donne un nom d'accord ou de gamme : jouez-le au piano. Le bouton « Aide » montre les
+            touches.</p>
+          <div class="lib-list setup-box">
+            <div class="setup-row"><span>Exercice</span>
+              <div class="segmented" id="theoryModeSeg">
+                <button data-mode="chords" class="active">Accords</button>
+                <button data-mode="scales">Gammes</button>
+              </div>
+            </div>
+            <div class="setup-row"><span>Niveau</span>
+              <div class="segmented" id="theoryLevelSeg">
+                <button data-level="1" class="active">1</button><button data-level="2">2</button><button data-level="3">3</button>
+              </div>
+            </div>
+            <p class="setup-hint" id="theoryLevelHint"></p>
+          </div>
+          <p class="setup-best" id="theoryBest"></p>
+          <button class="btn primary big" id="btnTheoryStart">Commencer</button>
+
+          <h2 class="cat-level sight-title">Nuances</h2>
+          <p class="cat-intro">Jouez une note à la nuance demandée, de pianissimo à fortissimo : l'appli mesure la force de votre
+            frappe. Cet exercice se fait sur le piano connecté (l'écran et le clavier d'ordinateur jouent toujours à la même force).</p>
+          <div class="lib-list setup-box">
+            <div class="setup-row"><span>Niveau</span>
+              <div class="segmented" id="dynLevelSeg">
+                <button data-level="1" class="active">1</button><button data-level="2">2</button>
+              </div>
+            </div>
+            <p class="setup-hint" id="dynLevelHint"></p>
+          </div>
+          <p class="setup-best" id="dynBest"></p>
+          <button class="btn primary big" id="btnDynStart">Commencer</button>
+        </div>
         <p class="lib-foot" id="libFoot"></p>
         <p class="lib-foot">Sans piano : clavier de l'ordinateur
           (<span id="kbHelp">Q Z S E D F T G Y H U J K</span>) ou touches à l'écran.</p>
@@ -179,6 +290,7 @@
           <button class="btn" id="btnCloseEnd">Fermer</button>
           <button class="btn primary" id="btnAgain">Rejouer</button>
           <button class="btn primary" id="btnNextSight" hidden>Morceau suivant</button>
+          <button class="btn primary" id="btnNextLesson" hidden>Leçon suivante</button>
         </div>
       </div>
     </div>
@@ -207,7 +319,7 @@
         <button class="btn icon ghost" id="btnSettings" title="Réglages" aria-label="Réglages">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 7h9.2a3 3 0 0 1 5.6 0H20a1 1 0 1 1 0 2h-1.2a3 3 0 0 1-5.6 0H4a1 1 0 0 1 0-2zm12 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM4 15h1.2a3 3 0 0 1 5.6 0H20a1 1 0 1 1 0 2h-9.2a3 3 0 0 1-5.6 0H4a1 1 0 1 1 0-2zm4 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>
         </button>
-        <input type="file" id="fileInput" accept=".mid,.midi,.kar,audio/midi,audio/x-midi,audio/mid" multiple hidden>
+        <input type="file" id="fileInput" accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,audio/midi,audio/x-midi,audio/mid,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" multiple hidden>
       </div>
     </header>
 
@@ -334,6 +446,9 @@
       <div class="group-box">
         <label class="switch-row">Effets spéciaux
           <input type="checkbox" class="switch" id="fxToggle" checked>
+        </label>
+        <label class="switch-row">Évaluer les nuances (avec le piano, sur les morceaux nuancés)
+          <input type="checkbox" class="switch" id="dynFeedback" checked>
         </label>
         <label class="switch-row">Afficher les 88 touches du piano
           <input type="checkbox" class="switch" id="fullKeyboard">
