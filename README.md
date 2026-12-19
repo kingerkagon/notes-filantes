@@ -27,6 +27,8 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Tempo progressif** : un passage en boucle démarre lentement et accélère à chaque tour sans faute
 - **Partitions MusicXML** (.musicxml, .xml, .mxl) : import avec l'orthographe exacte des notes, les portées,
   les doigtés et les nuances écrites
+- **Enregistrements audio** (.mp3, .wav, .m4a…) : transcription automatique en notes sur l'appareil, avec le moteur
+  libre Basic Pitch de Spotify (chargé depuis jsDelivr à la première utilisation, puis gardé en cache) ; résultat approximatif
 - **Nuances** : évaluation de la force de frappe pendant les morceaux nuancés, et exercice de pianissimo à fortissimo
 - **Oreille musicale** : intervalles, accords, mélodies à rejouer au piano (3 niveaux)
 - **Accords et gammes** : jouer un accord ou une gamme demandés, avec aide sur le clavier
@@ -102,6 +104,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/ear.js` | Oreille musicale |
 | `js/theory.js` | Accords et gammes |
 | `js/course.js` | Parcours guidé |
+| `js/transcribe.js` | Transcription audio → notes (Basic Pitch) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |

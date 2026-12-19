@@ -19,6 +19,7 @@ import { DYN, DYN_LEVELS, DynamicsTrainer, judgeDynamic, songHasDynamics, veloci
 import { EarTrainer, EAR_LEVELS, EAR_MODES } from './ear.js';
 import { TheoryTrainer, THEORY_LEVELS } from './theory.js';
 import { COURSE, ALL_LESSONS, CourseState } from './course.js';
+import { transcribe, isAudioFile } from './transcribe.js';
 import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
@@ -325,9 +326,82 @@ async function readEntry(file) {
   return entry;
 }
 
+// --- Import d'un enregistrement audio : transcription en notes ---
+let trCancelled = false;
+$('btnTrCancel').onclick = () => {
+  trCancelled = true;
+  $('trStatus').textContent = 'Annulation…';
+};
+$('transcribeDialog').addEventListener('cancel', (e) => {
+  e.preventDefault(); // la touche Retour ne ferme pas la fenêtre pendant le calcul
+  trCancelled = true;
+});
+
+async function importAudio(file) {
+  const entry = await library.entryFromFile(file);
+  const existing = await library.get(entry.id);
+  if (existing) {
+    toast('Cet enregistrement a déjà été transcrit.');
+    return openEntry(existing);
+  }
+  trCancelled = false;
+  $('trFile').textContent = file.name;
+  $('trBar').style.width = '0%';
+  $('trStatus').textContent = 'Lecture du fichier audio…';
+  $('transcribeDialog').showModal();
+  requestWakeLock();
+  const STEPS = { decode: 'Lecture du fichier audio…', engine: 'Chargement du moteur de transcription…', notes: 'Recherche des notes…' };
+  try {
+    const { notes, duration } = await transcribe(entry.data, {
+      isCancelled: () => trCancelled,
+      onProgress: (step, p) => {
+        if (step === 'analyse') {
+          $('trBar').style.width = `${Math.round(p * 100)}%`;
+          $('trStatus').textContent = `Écoute de l’enregistrement : ${Math.round(p * 100)} %`;
+        } else $('trStatus').textContent = STEPS[step];
+      },
+    });
+    if (notes.length < 4) throw new Error('Presque aucune note détectée : l’enregistrement est-il bien du piano, assez fort ?');
+    const parts = [{ name: 'Piano (transcription)', program: 0, instrument: 'Piano', notes }];
+    const title = `${entry.title} (transcription)`;
+    const bytes = writeMidi([{ name: parts[0].name, notes }], { title });
+    Object.assign(entry, {
+      title,
+      data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      size: bytes.byteLength,
+      format: 'midi',
+      transcribed: true,
+      assign: ['S'],
+      duration,
+      noteCount: notes.length,
+    });
+    await library.put(entry);
+    $('transcribeDialog').close();
+    toast(`${notes.length} notes trouvées. La transcription est approximative : la partition peut être imprécise.`);
+    await openEntry(entry);
+  } catch (err) {
+    $('transcribeDialog').close();
+    if (err?.name === 'AbortError') toast('Transcription annulée.');
+    else {
+      console.error(err);
+      toast(err.message || 'La transcription a échoué.');
+    }
+  } finally {
+    if (!player.playing) releaseWakeLock();
+  }
+}
+
 async function importFiles(files) {
   files = [...files];
   if (!files.length) return;
+  // Enregistrements audio : transcrits un par un
+  const audio = files.filter(isAudioFile);
+  if (audio.length) {
+    files = files.filter((f) => !isAudioFile(f));
+    if (files.length) await importFiles(files);
+    for (const f of audio) await importAudio(f);
+    return;
+  }
   library.persist();
   const existing = new Set((await library.all()).map((e) => e.id));
 
@@ -471,7 +545,7 @@ async function renderLibrary() {
   const size = own.reduce((s, e) => s + (e.size || 0), 0);
   $('libFoot').textContent = own.length
     ? `${own.length} morceau${own.length > 1 ? 'x' : ''} · ${Math.max(1, Math.round(size / 1024))} Ko sur cet appareil`
-    : 'Importez vos fichiers MIDI (.mid) ou partitions MusicXML (.musicxml, .mxl), ou ajoutez des morceaux du catalogue.';
+    : 'Importez vos fichiers MIDI (.mid), partitions MusicXML (.musicxml, .mxl) ou enregistrements audio de piano (.mp3, .wav…), ou ajoutez des morceaux du catalogue.';
   if (libTab === 'catalog') renderCatalog(entries);
 }
 

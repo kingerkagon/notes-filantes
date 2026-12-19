@@ -319,7 +319,7 @@
         <button class="btn icon ghost" id="btnSettings" title="Réglages" aria-label="Réglages">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 7h9.2a3 3 0 0 1 5.6 0H20a1 1 0 1 1 0 2h-1.2a3 3 0 0 1-5.6 0H4a1 1 0 0 1 0-2zm12 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM4 15h1.2a3 3 0 0 1 5.6 0H20a1 1 0 1 1 0 2h-9.2a3 3 0 0 1-5.6 0H4a1 1 0 1 1 0-2zm4 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>
         </button>
-        <input type="file" id="fileInput" accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,audio/midi,audio/x-midi,audio/mid,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" multiple hidden>
+        <input type="file" id="fileInput" accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,audio/*,audio/midi,audio/x-midi,audio/mid,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" multiple hidden>
       </div>
     </header>
 
@@ -505,6 +505,20 @@
 
       <h3>Clavier d'ordinateur</h3>
       <div class="group-box"><p class="muted" id="kbHelpFull"></p></div>
+    </form>
+  </dialog>
+
+  <dialog id="transcribeDialog">
+    <form method="dialog" class="dialog small">
+      <h2>Transcription audio</h2>
+      <p class="muted" id="trFile"></p>
+      <div class="reading-bar"><div id="trBar"></div></div>
+      <p id="trStatus">Préparation…</p>
+      <p class="muted small">L'appli écoute l'enregistrement et en déduit les notes, directement sur l'appareil (rien n'est envoyé).
+        Comptez environ 30 secondes à 2 minutes par minute de musique ; gardez l'écran allumé.</p>
+      <div class="row end">
+        <button type="button" class="btn" id="btnTrCancel">Annuler</button>
+      </div>
     </form>
   </dialog>
 

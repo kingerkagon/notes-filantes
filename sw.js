@@ -2,7 +2,8 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v12';
+const CACHE = 'notes-filantes-v13';
+const LIBS = 'notes-filantes-libs-v1'; // bibliothèques externes (moteur de transcription)
 const ASSETS = [
   './',
   'index.html',
@@ -33,6 +34,7 @@ const ASSETS = [
   'js/theory.js',
   'js/ear.js',
   'js/course.js',
+  'js/transcribe.js',
   'songs/bach-invention-01.mid',
   'songs/gymnopedie_1.mid',
   'songs/Chop-28-4.mid',
@@ -53,14 +55,27 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== LIBS).map((k) => caches.delete(k))))
   );
   self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.method !== 'GET') return;
+  // Moteur de transcription audio (CDN, versions figées) : gardé en cache pour fonctionner hors ligne
+  if (new URL(req.url).hostname === 'cdn.jsdelivr.net') {
+    event.respondWith(
+      caches.open(LIBS).then((cache) =>
+        cache.match(req).then((hit) => hit || fetch(req).then((res) => {
+          if (res.ok) cache.put(req, res.clone());
+          return res;
+        })),
+      ),
+    );
+    return;
+  }
+  if (new URL(req.url).origin !== location.origin) return;
   event.respondWith(
     // « no-cache » : revérifie auprès du serveur pour ne jamais servir une version périmée
     fetch(req, { cache: 'no-cache' })

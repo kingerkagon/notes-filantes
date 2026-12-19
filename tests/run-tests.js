@@ -20,6 +20,7 @@ import { chordInfo, scaleInfo, TheoryTrainer } from '../js/theory.js';
 import { EarTrainer, INTERVALS } from '../js/ear.js';
 import { COURSE, ALL_LESSONS, CourseState } from '../js/course.js';
 import zlib from 'zlib';
+import { notesFromEvents, isAudioFile } from '../js/transcribe.js';
 
 let failed = 0;
 const queue = [];
@@ -753,6 +754,19 @@ test('parcours : leçons valides et déblocage dans l’ordre', () => {
   assert.strictEqual(c.current().id, l2.id);
   assert.strictEqual(new CourseState(storage).passed(l1), true);
   assert.deepStrictEqual(c.count(), { done: 1, total: ALL_LESSONS.length });
+});
+
+
+test('transcription audio : notes détectées → notes de l’appli', () => {
+  const ev = (pitchMidi, startTimeSeconds, durationSeconds, amplitude) => ({ pitchMidi, startTimeSeconds, durationSeconds, amplitude });
+  const notes = notesFromEvents([ev(64, 0.5, 0.4, 0.6), ev(60, 0.5, 0.4, 0.9), ev(72, 1, 0.02, 0.8), ev(40, 1, 0.5, 0.05), ev(110, 1, 1, 1)]);
+  assert.deepStrictEqual(notes.map((n) => [n.midi, n.start, n.end, n.velocity]), [[60, 0.5, 0.9, 115], [64, 0.5, 0.9, 85]]);
+  // Harmonique fantôme (octave plus faible pendant un do tenu) écartée ; une vraie octave jouée fort est gardée
+  const oct = notesFromEvents([ev(48, 0, 1, 0.9), ev(60, 0.3, 0.2, 0.4), ev(50, 2, 1, 0.8), ev(62, 2, 1, 0.75)]);
+  assert.deepStrictEqual(oct.map((n) => n.midi), [48, 50, 62]);
+  assert.strictEqual(isAudioFile({ name: 'river.MP3', type: '' }), true);
+  assert.strictEqual(isAudioFile({ name: 'x.bin', type: 'audio/wav' }), true);
+  assert.strictEqual(isAudioFile({ name: 'x.mid', type: 'audio/midi' }), false);
 });
 
 // --- Écriture MIDI, pédale, enregistrement ---
