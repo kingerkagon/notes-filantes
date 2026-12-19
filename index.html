@@ -39,7 +39,11 @@
             </button>
           </div>
         </div>
-        <div class="lib-tools">
+        <div class="segmented lib-tabs" id="libTabs" role="tablist">
+          <button data-tab="mine" class="active">Mes morceaux</button>
+          <button data-tab="catalog">Catalogue</button>
+        </div>
+        <div class="lib-tools" id="libTools">
           <div class="search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 5.9 12.1l4.3 4.2a1 1 0 0 1-1.4 1.5l-4.3-4.3A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>
             <input type="search" id="libSearch" placeholder="Rechercher" aria-label="Rechercher un morceau">
@@ -51,6 +55,7 @@
           </select>
         </div>
         <div class="lib-list" id="libList"></div>
+        <div id="catalogView" hidden></div>
         <p class="lib-foot" id="libFoot"></p>
         <p class="lib-foot">Sans piano : clavier de l'ordinateur
           (<span id="kbHelp">Q Z S E D F T G Y H U J K</span>) ou touches à l'écran.</p>
@@ -88,7 +93,12 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3h2A1.5 1.5 0 0 1 9 4.5v15A1.5 1.5 0 0 1 7.5 21h-2A1.5 1.5 0 0 1 4 19.5zm6.5 0A1.5 1.5 0 0 1 12 3h2a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 14 21h-2a1.5 1.5 0 0 1-1.5-1.5zm6.3 1.3a1.5 1.5 0 0 1 1.8-1.1l1.9.5a1.5 1.5 0 0 1 1.1 1.8l-3.6 13.9a1.5 1.5 0 0 1-1.8 1.1l-1.9-.5a1.5 1.5 0 0 1-1.1-1.8z"/></svg>
         <span>Bibliothèque</span>
       </button>
-      <div class="song-title" id="songTitle">Aucun morceau</div>
+      <div class="title-slot">
+        <div class="song-title" id="songTitle">Aucun morceau</div>
+        <button class="rec-badge" id="recBadge" hidden title="Arrêter l'enregistrement">
+          <span class="rec-dot"></span><span id="recTime">0:00</span><span class="rec-stop">Arrêter</span>
+        </button>
+      </div>
       <div class="top-actions">
         <button class="chip" id="midiStatus" title="État de la connexion au piano">
           <span class="dot"></span><span class="label">Connexion MIDI…</span>
@@ -104,6 +114,9 @@
       <div class="transport">
         <button class="btn round" id="btnRestart" aria-label="Recommencer" title="Recommencer" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.7 10.1 1 1 0 1 1 1.9-.5A6 6 0 1 0 8 7.6V9a1 1 0 1 1-2 0V5a1 1 0 0 1 1-1h4a1 1 0 1 1 0 2H9.3A8 8 0 0 1 12 4z"/></svg>
+        </button>
+        <button class="btn round rec" id="btnRecord" aria-label="Enregistrer" title="Enregistrer ce que vous jouez">
+          <span class="rec-dot"></span>
         </button>
         <button class="btn round play" id="btnPlay" aria-label="Lecture" disabled>
           <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1a1 1 0 0 1 1.5-.9l10 6.4a1.6 1.6 0 0 1 0 2.8l-10 6.4A1 1 0 0 1 8 18.9z"/></svg>

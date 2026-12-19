@@ -4,6 +4,9 @@ import { buildSong, guessAssignment, demoParts, ASSIGN_LABELS } from './song.js'
 import { Player } from './player.js';
 import { Renderer, noteName, HAND_COLORS } from './renderer.js';
 import { Effects } from './effects.js';
+import { CATALOG, LEVELS, catalogParts } from './catalog.js';
+import { writeMidi } from './midi-writer.js';
+import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
 
@@ -60,6 +63,7 @@ const player = new Player({
 // --- Notes jouées par l'utilisateur ---
 function userNoteOn(midi, velocity, fromPiano) {
   if (!fromPiano) synth.noteOn(midi, velocity);
+  recorder.noteOn(midi, velocity);
   const result = player.userNoteOn(midi);
   pressed.set(midi, result);
   if (result === 'good') onGoodNote(midi, player.lastHit);
@@ -129,12 +133,14 @@ function resetCombo() {
 }
 function userNoteOff(midi, fromPiano) {
   if (!fromPiano) synth.noteOff(midi);
+  recorder.noteOff(midi);
   pressed.delete(midi);
 }
 
 const midi_ = new MidiConnection({
   onNoteOn: (m, v) => userNoteOn(m, v, true),
   onNoteOff: (m) => userNoteOff(m, true),
+  onPedal: (down) => recorder.pedal(down),
   onChange: updateMidiStatus,
 });
 
@@ -246,7 +252,9 @@ const library = new Library();
 let current = null; // entrée de la bibliothèque en cours de lecture
 
 function partsOf(entry) {
-  return entry.id === DEMO_ID ? demoParts() : parseMidi(entry.data).parts;
+  if (entry.id === DEMO_ID) return demoParts();
+  if (entry.catalog) return catalogParts(entry.catalog);
+  return parseMidi(entry.data).parts;
 }
 
 async function openEntry(entry) {
@@ -344,7 +352,11 @@ const ICONS = {
   pencil: stroke('M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3zM13.5 8.5l2 2'),
   tracks: stroke('M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01'),
   trash: stroke('M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'),
+  export: stroke('M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14'),
 };
+const NOTE_SVG = '<svg class="note-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.3a1 1 0 0 1 .78-.98l10-2.2A1 1 0 0 1 19 4.1v11.4a2.5 2.5 0 1 1-2-2.45V7.3l-8 1.76z"/></svg>';
+const MIC_SVG = '<svg class="note-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zm-6 9a1 1 0 0 1 2 0 4 4 0 0 0 8 0 1 1 0 1 1 2 0 6 6 0 0 1-5 5.9V20h2a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2h2v-2.1A6 6 0 0 1 6 12z"/></svg>';
+const PLAY_SVG = '<svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1a1 1 0 0 1 1.5-.9l10 6.4a1.6 1.6 0 0 1 0 2.8l-10 6.4A1 1 0 0 1 8 18.9z"/></svg>';
 
 // Pochette colorée propre à chaque titre, façon Apple Music
 const ART = [
@@ -380,12 +392,10 @@ async function renderLibrary() {
     const meta = [fmt(e.duration || 0), `${e.noteCount || '?'} notes`, e.lastPlayed ? `joué ${ago(e.lastPlayed)}` : 'jamais joué'];
     const [ca, cb] = artColors(e.title);
     const best = bestText(e.best);
+    const isRec = e.kind === 'recording';
     item.innerHTML = `
-      <button class="lib-open" title="Jouer ce morceau">
-        <span class="art" style="--a:${ca};--b:${cb}">
-          <svg class="note-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.3a1 1 0 0 1 .78-.98l10-2.2A1 1 0 0 1 19 4.1v11.4a2.5 2.5 0 1 1-2-2.45V7.3l-8 1.76z"/></svg>
-          <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1a1 1 0 0 1 1.5-.9l10 6.4a1.6 1.6 0 0 1 0 2.8l-10 6.4A1 1 0 0 1 8 18.9z"/></svg>
-        </span>
+      <button class="lib-open" title="${isRec ? 'Réécouter cet enregistrement' : 'Jouer ce morceau'}">
+        <span class="art${isRec ? ' rec-art' : ''}" style="--a:${ca};--b:${cb}">${isRec ? MIC_SVG : NOTE_SVG}${PLAY_SVG}</span>
         <span class="lib-text">
           <div class="lib-title"></div>
           <div class="lib-meta">${meta.join(' · ')}</div>
@@ -395,12 +405,14 @@ async function renderLibrary() {
       <div class="lib-actions">
         <button data-act="rename" title="Renommer" aria-label="Renommer">${ICONS.pencil}</button>
         <button data-act="tracks" title="Choisir les pistes des mains" aria-label="Pistes">${ICONS.tracks}</button>
+        <button data-act="export" title="Exporter en fichier .mid" aria-label="Exporter">${ICONS.export}</button>
         ${e.builtin ? '' : `<button data-act="delete" class="danger" title="Supprimer" aria-label="Supprimer">${ICONS.trash}</button>`}
       </div>`;
     item.querySelector('.lib-title').textContent = e.title;
     item.querySelector('.lib-open').onclick = () => openEntry(e);
     item.querySelector('[data-act=rename]').onclick = () => renameEntry(e);
     item.querySelector('[data-act=tracks]').onclick = () => editTracks(e);
+    item.querySelector('[data-act=export]').onclick = () => exportEntry(e);
     item.querySelector('[data-act=delete]')?.addEventListener('click', () => deleteEntry(e));
     box.append(item);
   });
@@ -408,9 +420,171 @@ async function renderLibrary() {
   const own = entries.filter((e) => !e.builtin);
   const size = own.reduce((s, e) => s + (e.size || 0), 0);
   $('libFoot').textContent = own.length
-    ? `${own.length} morceau${own.length > 1 ? 'x' : ''} importé${own.length > 1 ? 's' : ''} · ${Math.max(1, Math.round(size / 1024))} Ko sur cet appareil`
-    : 'Importez vos fichiers .mid : ils resteront enregistrés sur cet appareil.';
+    ? `${own.length} morceau${own.length > 1 ? 'x' : ''} · ${Math.max(1, Math.round(size / 1024))} Ko sur cet appareil`
+    : 'Importez vos fichiers .mid ou ajoutez des morceaux du catalogue.';
+  if (libTab === 'catalog') renderCatalog(entries);
 }
+
+// --- Catalogue intégré ---
+let libTab = 'mine';
+const catalogId = (id) => `cat-${id}`;
+
+function setLibTab(tab) {
+  libTab = tab;
+  for (const b of $('libTabs').querySelectorAll('button')) b.classList.toggle('active', b.dataset.tab === tab);
+  $('libList').hidden = tab !== 'mine';
+  $('libTools').hidden = tab !== 'mine';
+  $('libFoot').hidden = tab !== 'mine';
+  $('catalogView').hidden = tab !== 'catalog';
+  renderLibrary();
+}
+$('libTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setLibTab(b.dataset.tab);
+});
+
+function renderCatalog(entries) {
+  const inLibrary = new Set(entries.map((e) => e.id));
+  const view = $('catalogView');
+  view.innerHTML = '<p class="cat-intro">Œuvres du domaine public, transcrites pour Notes Filantes. Touchez « Ajouter » pour les mettre dans votre bibliothèque.</p>';
+  for (const level of Object.keys(LEVELS)) {
+    const pieces = CATALOG.filter((p) => String(p.level) === level);
+    if (!pieces.length) continue;
+    const h = document.createElement('h2');
+    h.className = 'cat-level';
+    h.textContent = LEVELS[level];
+    const list = document.createElement('div');
+    list.className = 'lib-list';
+    pieces.forEach((p, i) => {
+      const added = inLibrary.has(catalogId(p.id));
+      const [ca, cb] = artColors(p.title);
+      const song = buildSong(p.title, catalogParts(p.id), ['R', 'L']);
+      const item = document.createElement('div');
+      item.className = 'lib-item';
+      item.style.animationDelay = `${i * 25}ms`;
+      item.innerHTML = `
+        <button class="lib-open" title="Jouer ce morceau">
+          <span class="art" style="--a:${ca};--b:${cb}">${NOTE_SVG}${PLAY_SVG}</span>
+          <span class="lib-text">
+            <div class="lib-title"></div>
+            <div class="lib-meta"></div>
+          </span>
+        </button>
+        <button class="cat-add${added ? ' added' : ''}">${added ? 'Ajouté' : 'Ajouter'}</button>`;
+      item.querySelector('.lib-title').textContent = p.title;
+      item.querySelector('.lib-meta').textContent = [p.composer, p.note, fmt(song.duration)].filter(Boolean).join(' · ');
+      item.querySelector('.lib-open').onclick = () => addFromCatalog(p, true);
+      item.querySelector('.cat-add').onclick = () => (added ? addFromCatalog(p, true) : addFromCatalog(p, false));
+      list.append(item);
+    });
+    view.append(h, list);
+  }
+}
+
+async function addFromCatalog(piece, open) {
+  const id = catalogId(piece.id);
+  let entry = await library.get(id);
+  if (!entry) {
+    const song = buildSong(piece.title, catalogParts(piece.id), ['R', 'L']);
+    entry = {
+      id,
+      catalog: piece.id,
+      builtin: false,
+      title: piece.title,
+      data: null,
+      size: 0,
+      addedAt: Date.now(),
+      lastPlayed: null,
+      assign: ['R', 'L'],
+      settings: null,
+      best: {},
+      duration: song.duration,
+      noteCount: song.notes.length,
+    };
+    await library.put(entry);
+    if (!open) toast(`« ${piece.title} » ajouté à votre bibliothèque.`);
+  }
+  if (open) await openEntry(entry);
+  else renderLibrary();
+}
+
+// --- Export en fichier .mid ---
+function exportEntry(e) {
+  try {
+    const bytes = e.data
+      ? new Uint8Array(e.data)
+      : writeMidi(partsOf(e).map((p) => ({ name: p.name, notes: p.notes })), { title: e.title });
+    const name = `${e.title.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'morceau'}.mid`;
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/midi' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast(`Fichier « ${name} » enregistré dans vos téléchargements.`);
+  } catch (err) {
+    toast(err.message || 'Export impossible.');
+  }
+}
+
+// --- Enregistrement de votre jeu ---
+const recorder = new Recorder();
+const recDate = new Intl.DateTimeFormat('fr', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+function toggleRecording() {
+  if (!recorder.active) {
+    synth.ensure();
+    recorder.start();
+    document.body.classList.add('recording');
+    $('btnRecord').classList.add('recording');
+    $('recBadge').hidden = false;
+    $('btnRecord').setAttribute('aria-label', 'Arrêter l’enregistrement');
+    toast('Enregistrement en cours : jouez !');
+    return;
+  }
+  const take = recorder.stop();
+  document.body.classList.remove('recording');
+  $('btnRecord').classList.remove('recording');
+  $('recBadge').hidden = true;
+  $('btnRecord').setAttribute('aria-label', 'Enregistrer');
+  if (!take.notes.length) {
+    toast('Aucune note jouée : rien n’a été enregistré.');
+    return;
+  }
+  saveRecording(take);
+}
+
+async function saveRecording(take) {
+  const title = `Enregistrement du ${recDate.format(new Date())}`;
+  const bytes = writeMidi([{ name: 'Piano', notes: take.notes, controls: take.controls }], { title });
+  const entry = {
+    id: `rec-${Date.now()}`,
+    kind: 'recording',
+    builtin: false,
+    title,
+    data: bytes.buffer,
+    size: bytes.byteLength,
+    addedAt: Date.now(),
+    lastPlayed: null,
+    assign: ['S'],
+    settings: { mode: 'listen', hands: 'RL', tempo: 100, loop: { a: null, b: null, on: false } },
+    best: {},
+    duration: take.duration,
+    noteCount: take.notes.length,
+  };
+  try {
+    await library.put(entry);
+    toast(`Enregistré : ${take.notes.length} notes. Retrouvez-le dans la bibliothèque.`);
+    if (!$('library').hidden) renderLibrary();
+  } catch {
+    toast('Impossible d’enregistrer sur cet appareil.');
+  }
+}
+
+$('btnRecord').onclick = toggleRecording;
+$('recBadge').onclick = toggleRecording;
 
 async function renameEntry(e) {
   const title = await ask({ title: 'Renommer le morceau', input: e.title, okLabel: 'Renommer' });
@@ -458,7 +632,9 @@ function showLibrary(show = true) {
   document.body.classList.toggle('in-library', show);
   if (show) {
     if (player.playing) togglePlay();
-    $('btnCloseLibrary').hidden = !player.song;
+    $('btnCloseLibrary').hidden = false; // sans morceau : jeu libre sur le clavier (pour s'enregistrer)
+    $('btnCloseLibrary').title = player.song ? 'Retour au morceau' : 'Jouer librement';
+    $('btnCloseLibrary').setAttribute('aria-label', $('btnCloseLibrary').title);
     renderLibrary();
   }
 }
@@ -932,6 +1108,7 @@ function frame(now) {
   }
   if (now - lastStatsUpdate > 250) {
     lastStatsUpdate = now;
+    if (recorder.active) $('recTime').textContent = fmt(recorder.elapsed);
     if (player.playing) updateStats();
   }
   requestAnimationFrame(frame);

@@ -1,9 +1,10 @@
 // Entrées : piano via Web MIDI (USB ou Bluetooth) et clavier d'ordinateur.
 
 export class MidiConnection {
-  constructor({ onNoteOn, onNoteOff, onChange }) {
+  constructor({ onNoteOn, onNoteOff, onPedal, onChange }) {
     this.onNoteOn = onNoteOn;
     this.onNoteOff = onNoteOff;
+    this.onPedal = onPedal;
     this.onChange = onChange;
     this.access = null;
     this.error = null;
@@ -44,6 +45,7 @@ export class MidiConnection {
     const type = data[0] & 0xf0;
     if (type === 0x90 && data[2] > 0) this.onNoteOn(data[1], data[2]);
     else if (type === 0x80 || type === 0x90) this.onNoteOff(data[1]);
+    else if (type === 0xb0 && data[1] === 64) this.onPedal?.(data[2] >= 64); // pédale forte
   }
 
   get inputs() {

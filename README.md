@@ -9,6 +9,11 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Bibliothèque** enregistrée sur l'appareil (IndexedDB) : import de plusieurs fichiers à la fois,
   recherche, tri, renommage, suppression ; chaque morceau retient ses pistes, son mode, ses mains,
   son tempo, sa boucle et son record de précision
+- **Catalogue intégré** d'œuvres du domaine public classées par niveau (Au clair de la lune,
+  Frère Jacques, Menuet en sol, Lettre à Élise, Prélude en do de Bach…), ajoutées en un clic
+- **Enregistrement** de votre jeu (notes et pédale forte), réécoute avec les notes qui tombent,
+  sur l'appareil ou sur le piano
+- **Export `.mid`** de n'importe quel morceau ou enregistrement
 - Notes qui tombent sur un clavier adapté à l'étendue du morceau (bleu = main droite, orange = main gauche)
 - 3 modes : **Écouter**, **Apprendre** (le morceau attend que vous jouiez les bonnes notes), **En rythme**
 - Travail main gauche, main droite ou les deux : l'autre main est jouée par l'appli
@@ -62,6 +67,9 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/synth.js` | Synthé intégré (Web Audio) |
 | `js/inputs.js` | Piano MIDI et clavier d'ordinateur |
 | `js/library.js` | Bibliothèque de morceaux (IndexedDB) |
+| `js/catalog.js` | Catalogue de morceaux du domaine public |
+| `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
+| `js/effects.js` | Effets visuels |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |

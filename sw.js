@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v5';
+const CACHE = 'notes-filantes-v6';
 const ASSETS = [
   './',
   'index.html',
@@ -16,6 +16,9 @@ const ASSETS = [
   'js/inputs.js',
   'js/library.js',
   'js/effects.js',
+  'js/catalog.js',
+  'js/midi-writer.js',
+  'js/recorder.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',

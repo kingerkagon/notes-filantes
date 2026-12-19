@@ -3,6 +3,9 @@ import assert from 'assert';
 import { parseMidi } from '../js/midi-file.js';
 import { buildSong, guessAssignment, demoParts } from '../js/song.js';
 import { Player } from '../js/player.js';
+import { CATALOG, _PIECES, catalogParts, catalogBeats, noteToMidi } from '../js/catalog.js';
+import { writeMidi } from '../js/midi-writer.js';
+import { Recorder } from '../js/recorder.js';
 
 let failed = 0;
 function test(name, fn) {
@@ -227,6 +230,85 @@ test('boucle : B avant A refusé, effacement', () => {
   assert.strictEqual(p.setLoopB(3), false);
   p.clearLoop();
   assert.strictEqual(p.loop.a, null);
+});
+
+// --- Catalogue ---
+test('catalogue : chaque mesure a la bonne durée, aux deux mains', () => {
+  for (const p of _PIECES) {
+    if (p.generate) continue;
+    for (const hand of ['right', 'left']) {
+      let dur = 1;
+      p[hand].split('|').forEach((bar, i) => {
+        let sum = 0;
+        for (const tok of bar.trim().split(/\s+/)) {
+          const d = tok.split(':')[1];
+          if (d !== undefined) dur = parseFloat(d);
+          sum += dur;
+        }
+        const expected = i === 0 && p.pickup ? p.pickup : p.meter;
+        assert.ok(Math.abs(sum - expected) < 1e-9, `${p.id} ${hand} mesure ${i + 1} : ${sum} temps au lieu de ${expected}`);
+      });
+    }
+    const b = catalogBeats(p.id);
+    assert.strictEqual(b.right, b.left, `${p.id} : mains de longueurs différentes`);
+  }
+});
+
+test('catalogue : tous les morceaux se construisent avec deux mains', () => {
+  for (const { id } of CATALOG) {
+    const song = buildSong(id, catalogParts(id), ['R', 'L']);
+    assert.ok(song.notes.some((n) => n.hand === 'R') && song.notes.some((n) => n.hand === 'L'), id);
+    assert.ok(song.minMidi >= 21 && song.maxMidi <= 108, id);
+  }
+  assert.strictEqual(noteToMidi('C4'), 60);
+  assert.strictEqual(noteToMidi('F#4'), 66);
+  assert.strictEqual(noteToMidi('Bb3'), 58);
+  assert.strictEqual(noteToMidi('A0'), 21);
+});
+
+// --- Écriture MIDI, pédale, enregistrement ---
+test('écriture MIDI puis relecture : mêmes notes', () => {
+  const notes = [
+    { midi: 60, velocity: 90, start: 0, end: 0.5 },
+    { midi: 64, velocity: 70, start: 0.5, end: 1.25 },
+    { midi: 67, velocity: 80, start: 0.5, end: 2 },
+  ];
+  const bytes = writeMidi([{ name: 'Main droite', notes }], { title: 'Test é' });
+  const { parts } = parseMidi(bytes.buffer);
+  assert.strictEqual(parts.length, 1);
+  assert.strictEqual(parts[0].name, 'Main droite');
+  parts[0].notes.forEach((n, i) => {
+    assert.strictEqual(n.midi, notes[i].midi);
+    assert.ok(Math.abs(n.start - notes[i].start) < 0.002 && Math.abs(n.end - notes[i].end) < 0.002);
+  });
+});
+
+test('pédale forte : la note continue jusqu’au relâchement', () => {
+  const bytes = writeMidi([{
+    notes: [{ midi: 60, start: 0, end: 0.5 }, { midi: 62, start: 1, end: 1.2 }, { midi: 62, start: 1.5, end: 1.7 }],
+    controls: [{ time: 0.25, controller: 64, value: 127 }, { time: 3, controller: 64, value: 0 }],
+  }]);
+  const [c, d1, d2] = parseMidi(bytes.buffer).parts[0].notes;
+  assert.ok(Math.abs(c.end - 3) < 0.002, `do tenu par la pédale (${c.end})`);
+  assert.ok(Math.abs(d1.end - 1.5) < 0.002, `ré coupé quand il est rejoué (${d1.end})`);
+  assert.ok(Math.abs(d2.end - 3) < 0.002);
+});
+
+test('enregistreur : notes, pédale et silence du début retiré', () => {
+  let t = 10;
+  const rec = new Recorder(() => t);
+  rec.start();
+  t = 13; rec.noteOn(60, 100);
+  t = 13.5; rec.pedal(true);
+  t = 14; rec.noteOff(60); rec.noteOn(64, 80);
+  t = 15; const out = rec.stop(); // le mi est encore enfoncé
+  assert.strictEqual(out.notes.length, 2);
+  assert.ok(Math.abs(out.notes[0].start - 0.5) < 1e-9, 'commence 0,5 s avant la 1re note');
+  assert.ok(Math.abs(out.notes[1].end - 2.5) < 1e-9, 'note encore enfoncée fermée à la fin');
+  assert.deepStrictEqual(out.controls.map((c) => c.value), [127, 0], 'pédale relâchée à la fin');
+  const { parts } = parseMidi(writeMidi([{ notes: out.notes, controls: out.controls }]).buffer);
+  assert.ok(Math.abs(parts[0].notes[0].end - 2.5) < 0.002, 'do prolongé par la pédale');
+  assert.strictEqual(new Recorder(() => 0).stop(), null);
 });
 
 console.log(failed ? `\n${failed} test(s) en échec` : '\nTous les tests passent ✔');

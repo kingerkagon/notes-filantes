@@ -69,6 +69,16 @@ function parseTrack(view, start, end, tempos) {
   const notes = [];
   const open = new Map(); // (canal*128 + note) -> [notes ouvertes]
   const programs = {};
+  // Pédale forte (CC64) : une note relâchée pédale enfoncée continue jusqu'au relâchement de la pédale
+  const pedalDown = new Array(16).fill(false);
+  const sustained = Array.from({ length: 16 }, () => []);
+  const endSustained = (channel, midi = null) => {
+    sustained[channel] = sustained[channel].filter((n) => {
+      if (midi !== null && n.midi !== midi) return true;
+      n.endTick = tick;
+      return false;
+    });
+  };
 
   const vlq = () => {
     let value = 0;
@@ -114,6 +124,7 @@ function parseTrack(view, start, end, tempos) {
       const d2 = type === 0xc0 || type === 0xd0 ? 0 : view.getUint8(pos++);
 
       if (type === 0x90 && d2 > 0) {
+        endSustained(channel, d1); // la même note rejouée coupe la précédente
         const key = channel * 128 + d1;
         const note = { midi: d1, channel, velocity: d2, startTick: tick, endTick: null };
         if (!open.has(key)) open.set(key, []);
@@ -121,7 +132,15 @@ function parseTrack(view, start, end, tempos) {
         notes.push(note);
       } else if (type === 0x80 || type === 0x90) {
         const stack = open.get(channel * 128 + d1);
-        if (stack && stack.length) stack.shift().endTick = tick;
+        if (stack && stack.length) {
+          const note = stack.shift();
+          if (pedalDown[channel]) sustained[channel].push(note);
+          else note.endTick = tick;
+        }
+      } else if (type === 0xb0 && d1 === 64) {
+        const down = d2 >= 64;
+        if (pedalDown[channel] && !down) endSustained(channel);
+        pedalDown[channel] = down;
       } else if (type === 0xc0 && programs[channel] === undefined) {
         programs[channel] = d1;
       }

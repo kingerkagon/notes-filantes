@@ -1,0 +1,240 @@
+// Catalogue de morceaux intégré : œuvres du domaine public, transcrites ici à la main.
+//
+// Notation d'une voix : suite de jetons séparés par des espaces.
+//   NOTE:durée   ex. « C5:1 » (do, octave 5, 1 temps), « F#4:0.5 », « Bb3:2 »
+//   N1+N2:durée  accord, ex. « G3+B3:3 »
+//   R:durée      silence
+//   |            barre de mesure (ignorée, pour la lisibilité)
+// La durée est facultative : sans « :durée », la note reprend la durée précédente.
+// Octaves en notation internationale : C4 = do central (Do3 en notation française).
+
+const SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+export function noteToMidi(token) {
+  const m = /^([A-G])(#|b)?(-?\d)$/.exec(token);
+  if (!m) throw new Error(`Note invalide : ${token}`);
+  const acc = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0;
+  return 12 * (Number(m[3]) + 1) + SEMITONES[m[1]] + acc;
+}
+
+// Convertit une voix en notes (temps en secondes). Renvoie aussi la longueur en temps.
+export function voice(text, beat, velocity = 80) {
+  const notes = [];
+  let t = 0;
+  let dur = 1;
+  for (const token of text.trim().split(/\s+/)) {
+    if (!token || token === '|') continue;
+    const [name, d] = token.split(':');
+    if (d !== undefined) dur = parseFloat(d);
+    if (!(dur > 0)) throw new Error(`Durée invalide : ${token}`);
+    if (name !== 'R') {
+      for (const n of name.split('+')) {
+        const start = t * beat;
+        const length = dur * beat;
+        notes.push({ midi: noteToMidi(n), velocity, start, end: start + length - Math.min(0.04, length * 0.15) });
+      }
+    }
+    t += dur;
+  }
+  return { notes, beats: t };
+}
+
+const rep = (s, n) => Array(n).fill(s).join(' | ');
+
+// --- Morceaux ---
+
+const PIECES = [
+  {
+    id: 'gamme-do',
+    title: 'Gamme de do majeur',
+    composer: 'Exercice',
+    level: 1,
+    beat: 0.6,
+    meter: 8,
+    right: 'C4:1 D4 E4 F4 G4 A4 B4 C5 | B4 A4 G4 F4 E4 D4 C4:2',
+    left: 'C3:1 D3 E3 F3 G3 A3 B3 C4 | B3 A3 G3 F3 E3 D3 C3:2',
+  },
+  {
+    id: 'clair-de-lune',
+    title: 'Au clair de la lune',
+    composer: 'Traditionnel',
+    level: 1,
+    beat: 0.55,
+    meter: 4,
+    right: [
+      'C5:1 C5 C5 D5 | E5:2 D5:2 | C5:1 E5 D5 D5 | C5:4',
+      'C5:1 C5 C5 D5 | E5:2 D5:2 | C5:1 E5 D5 D5 | C5:4',
+      'D5:1 D5 D5 D5 | A4:2 A4:2 | D5:1 C5 B4 A4 | G4:4',
+      'C5:1 C5 C5 D5 | E5:2 D5:2 | C5:1 E5 D5 D5 | C5:4',
+    ].join(' | '),
+    left: [
+      'C3:4 | C3:2 G2:2 | C3:2 G2:2 | C3:4',
+      'C3:4 | C3:2 G2:2 | C3:2 G2:2 | C3:4',
+      'G2:4 | D3:4 | G2:2 D3:2 | G2:4',
+      'C3:4 | C3:2 G2:2 | C3:2 G2:2 | C3:4',
+    ].join(' | '),
+  },
+  {
+    id: 'frere-jacques',
+    title: 'Frère Jacques',
+    composer: 'Traditionnel',
+    level: 1,
+    beat: 0.5,
+    meter: 4,
+    right: [
+      'C5:1 D5 E5 C5 | C5 D5 E5 C5 | E5 F5 G5:2 | E5:1 F5 G5:2',
+      'G5:0.5 A5 G5 F5 E5:1 C5 | G5:0.5 A5 G5 F5 E5:1 C5 | C5 G4 C5:2 | C5:1 G4 C5:2',
+    ].join(' | '),
+    left: `${rep('C3:2 G3:2', 6)} | C3:2 G2:2 | C3:4`,
+  },
+  {
+    id: 'ah-vous-dirai-je',
+    title: 'Ah ! vous dirai-je, maman',
+    composer: 'Traditionnel',
+    level: 1,
+    beat: 0.5,
+    meter: 4,
+    right: [
+      'C4:1 C4 G4 G4 | A4 A4 G4:2 | F4:1 F4 E4 E4 | D4 D4 C4:2',
+      'G4:1 G4 F4 F4 | E4 E4 D4:2 | G4:1 G4 F4 F4 | E4 E4 D4:2',
+      'C4:1 C4 G4 G4 | A4 A4 G4:2 | F4:1 F4 E4 E4 | D4 D4 C4:2',
+    ].join(' | '),
+    left: [
+      'C3:4 | F3:2 C3:2 | F3:2 C3:2 | G2:2 C3:2',
+      'C3:2 G2:2 | C3:2 G2:2 | C3:2 G2:2 | C3:2 G2:2',
+      'C3:4 | F3:2 C3:2 | F3:2 C3:2 | G2:2 C3:2',
+    ].join(' | '),
+  },
+  {
+    id: 'menuet-sol',
+    title: 'Menuet en sol majeur',
+    composer: 'C. Petzold (attribué à J.-S. Bach)',
+    note: 'Première partie, main gauche simplifiée',
+    level: 2,
+    beat: 0.45,
+    meter: 3,
+    right: [
+      'D5:1 G4:0.5 A4 B4 C5 | D5:1 G4 G4 | E5:1 C5:0.5 D5 E5 F#5 | G5:1 G4 G4',
+      'C5:1 D5:0.5 C5 B4 A4 | B4:1 C5:0.5 B4 A4 G4 | F#4:1 G4:0.5 A4 B4 G4 | A4:3',
+      'D5:1 G4:0.5 A4 B4 C5 | D5:1 G4 G4 | E5:1 C5:0.5 D5 E5 F#5 | G5:1 G4 G4',
+      'C5:1 D5:0.5 C5 B4 A4 | B4:1 C5:0.5 B4 A4 G4 | A4:1 B4:0.5 A4 G4 F#4 | G4:3',
+    ].join(' | '),
+    left: [
+      'G3+B3:3 | B3:3 | C4:3 | B3:3 | A3:3 | G3:3 | D3:3 | D3+F#3:3',
+      'G3+B3:3 | B3:3 | C4:3 | B3:3 | A3:3 | G3:3 | D3:3 | G2:3',
+    ].join(' | '),
+  },
+  {
+    id: 'lettre-a-elise',
+    title: 'Lettre à Élise',
+    composer: 'L. van Beethoven',
+    note: 'Thème principal',
+    level: 2,
+    beat: 0.6,
+    meter: 1.5,
+    pickup: 0.5,
+    right: (() => {
+      const phrase = [
+        'E5:0.25 D#5 E5 B4 D5 C5',
+        'A4:0.5 R:0.25 C4:0.25 E4 A4',
+        'B4:0.5 R:0.25 E4:0.25 G#4 B4',
+        'C5:0.5 R:0.25 E4:0.25 E5 D#5',
+        'E5:0.25 D#5 E5 B4 D5 C5',
+        'A4:0.5 R:0.25 C4:0.25 E4 A4',
+        'B4:0.5 R:0.25 E4:0.25 C5 B4',
+      ].join(' | ');
+      return `E5:0.25 D#5 | ${phrase} | A4:0.5 R:0.5 E5:0.25 D#5 | ${phrase} | A4:1.5`;
+    })(),
+    left: (() => {
+      const phrase = [
+        'R:1.5',
+        'A2:0.25 E3 A3 R:0.75',
+        'E2:0.25 E3 G#3 R:0.75',
+        'A2:0.25 E3 A3 R:0.75',
+        'R:1.5',
+        'A2:0.25 E3 A3 R:0.75',
+        'E2:0.25 E3 G#3 R:0.75',
+      ].join(' | ');
+      return `R:0.5 | ${phrase} | A2:0.25 E3 A3 R:0.75 | ${phrase} | A2:0.25 E3 A3:1`;
+    })(),
+  },
+  {
+    id: 'prelude-do',
+    title: 'Prélude en do majeur (BWV 846)',
+    composer: 'J.-S. Bach',
+    note: 'Mesures 1 à 19 et accord final',
+    level: 2,
+    beat: 0.7,
+    generate: preludeVoices,
+  },
+];
+
+// Prélude BWV 846 : chaque mesure est un accord de 5 notes joué en arpège,
+// deux fois par mesure. Main gauche : les 2 notes graves tenues. Main droite : les 3 aiguës.
+const PRELUDE_BARS = [
+  'C4 E4 G4 C5 E5', 'C4 D4 A4 D5 F5', 'B3 D4 G4 D5 F5', 'C4 E4 G4 C5 E5',
+  'C4 E4 A4 E5 A5', 'C4 D4 F#4 A4 D5', 'B3 D4 G4 D5 G5', 'B3 C4 E4 G4 C5',
+  'A3 C4 E4 G4 C5', 'D3 A3 D4 F#4 C5', 'G3 B3 D4 G4 B4', 'G3 Bb3 E4 G4 C#5',
+  'F3 A3 D4 A4 D5', 'F3 Ab3 D4 F4 B4', 'E3 G3 C4 G4 C5', 'E3 F3 A3 C4 F4',
+  'D3 F3 A3 C4 F4', 'G2 D3 G3 B3 F4', 'C3 E3 G3 C4 E4',
+];
+
+function preludeVoices(beat) {
+  const right = [];
+  const left = [];
+  const add = (list, midi, startBeats, lenBeats, velocity) => {
+    const start = startBeats * beat;
+    const length = lenBeats * beat;
+    list.push({ midi, velocity, start, end: start + length - Math.min(0.04, length * 0.15) });
+  };
+  PRELUDE_BARS.forEach((bar, i) => {
+    const [n1, n2, n3, n4, n5] = bar.split(' ').map(noteToMidi);
+    for (const half of [0, 1]) {
+      const b = i * 4 + half * 2;
+      add(left, n1, b, 2, 70);
+      add(left, n2, b + 0.25, 1.75, 65);
+      [n3, n4, n5, n3, n4, n5].forEach((n, k) => add(right, n, b + 0.5 + k * 0.25, 0.25, 75));
+    }
+  });
+  const end = PRELUDE_BARS.length * 4;
+  add(left, noteToMidi('C3'), end, 4, 70);
+  for (const n of ['E4', 'G4', 'C5']) add(right, noteToMidi(n), end, 4, 70);
+  return { right, left, beats: end + 4 };
+}
+
+export const _PIECES = PIECES; // pour les tests
+
+export const LEVELS = { 1: 'Débutant', 2: 'Intermédiaire', 3: 'Avancé' };
+
+export const CATALOG = PIECES.map(({ id, title, composer, note, level }) => ({ id, title, composer, note, level }));
+
+export function catalogPiece(id) {
+  return PIECES.find((p) => p.id === id) || null;
+}
+
+// Parties (main droite / main gauche) prêtes pour buildSong()
+export function catalogParts(id) {
+  const p = catalogPiece(id);
+  if (!p) throw new Error('Morceau introuvable dans le catalogue.');
+  let right;
+  let left;
+  if (p.generate) ({ right, left } = p.generate(p.beat));
+  else {
+    right = voice(p.right, p.beat, 85).notes;
+    left = voice(p.left, p.beat, 68).notes;
+  }
+  return [
+    { name: 'Main droite', program: 0, instrument: 'Piano', notes: right },
+    { name: 'Main gauche', program: 0, instrument: 'Piano', notes: left },
+  ];
+}
+
+// Longueur en temps des deux mains (pour les tests de cohérence des transcriptions)
+export function catalogBeats(id) {
+  const p = catalogPiece(id);
+  if (p.generate) {
+    const g = p.generate(p.beat);
+    return { right: g.beats, left: g.beats };
+  }
+  return { right: voice(p.right, 1).beats, left: voice(p.left, 1).beats };
+}
