@@ -12,6 +12,8 @@ import { ReadingView } from './reading-view.js';
 import { LETTERS } from './score.js';
 import { generateSight, SIGHT_LEVELS } from './sight.js';
 import { Progress, STREAK_MIN_SECONDS } from './progress.js';
+import { PulseGrid, TempoRamp } from './metronome.js';
+import { makeBackup, readBackup, mergeEntry, mergeLocal } from './backup.js';
 import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
@@ -57,13 +59,8 @@ const player = new Player({
   },
   onLoop(pass) {
     updateStats();
-    if (pass.clean && $('loopSpeedUp').checked && player.speed < 1) {
-      const pct = Math.min(100, Math.round(player.speed * 100) + 5);
-      setTempo(pct);
-      toast(`Tour sans faute ! Tempo augmenté à ${pct} %`);
-    } else if (pass.clean) {
-      toast('Tour sans faute ! 👏');
-    }
+    if (ramp.on && player.mode !== 'listen') rampStep(pass.clean, 'tour');
+    else if (pass.clean) toast('Tour sans faute ! 👏');
   },
 });
 
@@ -726,7 +723,12 @@ function saveSettings() {
 }
 
 function loadSong(song) {
+  if (ramp.on) stopRamp();
   player.load(song);
+  if (metro.on) {
+    applyLeadIn();
+    player.seek(player.startTime);
+  }
   scoreFor = null;
   applyKeyboardRange();
   $('songTitle').textContent = song.name;
@@ -810,6 +812,8 @@ function setMode(mode) {
   setActive($('modeSeg'), btn);
   player.setMode(mode);
   for (const b of $('handSeg').querySelectorAll('button')) b.disabled = mode === 'listen';
+  $('btnRamp').disabled = !player.song || mode === 'listen';
+  if (mode === 'listen' && ramp.on) stopRamp('Tempo progressif arrêté (mode Écouter).');
   updateStats();
   updateCombo(false);
 }
@@ -854,6 +858,7 @@ function updateLoopUI() {
   $('btnLoop').disabled = !(hasA && hasB);
   $('btnLoop').classList.toggle('active', player.loopActive);
   $('btnLoopClear').hidden = !hasA && !hasB;
+  $('btnRamp').disabled = !player.song || player.mode === 'listen';
 
   const band = $('loopBand');
   band.hidden = !player.song || !hasA;
@@ -927,6 +932,7 @@ function showEnd(s) {
     else progress.record({ kind: 'song', id: current?.id || null, title: player.song.name, mode: player.mode, pct, tempo: Math.round(player.speed * 100) });
   }
   $('btnNextSight').hidden = !sight;
+  if (ramp.on && total > 0) rampStep(s.wrong + s.missed === 0 && s.correct > 0, 'morceau');
 
   // Record : seulement quand le morceau est travaillé aux 2 mains
   let record = '';
@@ -1624,6 +1630,217 @@ $('progressView').addEventListener('focusin', (e) => {
 $('progressView').addEventListener('focusout', () => (tip.hidden = true));
 $('library').addEventListener('scroll', () => (tip.hidden = true));
 
+// --- Métronome ---
+const metro = { on: false, grid: null, gridFor: null, last: null, lastT: 0, flashes: [] };
+
+function metroGrid() {
+  const song = player.song;
+  if (!song) return null;
+  if (metro.gridFor !== song) {
+    let pickup = 0;
+    try {
+      pickup = buildScore(song, song.meta).pickup || 0;
+    } catch {
+      /* partition impossible : pas d'anacrouse */
+    }
+    metro.grid = new PulseGrid(song.meta, song.duration + 2, pickup);
+    metro.gridFor = song;
+  }
+  return metro.grid;
+}
+
+// Décompte : une mesure complète avant la première note quand le métronome est actif
+function applyLeadIn() {
+  const grid = metro.on && $('metroCountIn').checked ? metroGrid() : null;
+  const bar = grid ? grid.barSeconds() : 0;
+  player.leadIn = grid ? Math.max(2.5, bar + 0.05) : 2.5;
+}
+
+function setMetronome(on, save = true) {
+  metro.on = on;
+  metro.last = null;
+  $('btnMetro').setAttribute('aria-pressed', on);
+  if (on) synth.ensure();
+  const wasAtStart = player.song && !player.playing && player.time <= player.startTime + 0.01;
+  applyLeadIn();
+  if (wasAtStart) player.seek(player.startTime);
+  if (save) savePrefs();
+}
+$('btnMetro').onclick = () => {
+  setMetronome(!metro.on);
+  toast(metro.on ? 'Métronome activé' : 'Métronome désactivé');
+};
+$('metroCountIn').addEventListener('change', () => setMetronome(metro.on, false));
+
+// Programme les clics des 120 prochaines millisecondes sur l'horloge audio (plus précis que l'image)
+function tickMetronome(now) {
+  if (!metro.on || !player.playing || !player.song || reading.trainer) {
+    metro.last = null;
+    return;
+  }
+  const grid = metroGrid();
+  const t = player.time;
+  // Saut dans le morceau (retour au début, boucle, curseur) : on repart de la position actuelle
+  if (metro.last === null || t < metro.lastT - 0.01 || t > metro.lastT + 1) metro.last = t - 1e-4;
+  metro.lastT = t;
+  let horizon = t + 0.12 * player.speed;
+  if (player.mode === 'wait') {
+    const g = player.groups[player.groupIdx];
+    if (g) horizon = Math.min(horizon, Math.max(t, g.time));
+  }
+  if (horizon <= metro.last) return;
+  const ctx = synth.ensure();
+  for (const p of grid.between(metro.last, horizon)) {
+    const delay = Math.max(0, (p.sec - t) / player.speed);
+    synth.click(ctx.currentTime + delay, p.accent, +$('metroVolume').value);
+    metro.flashes.push({ at: now + delay * 1000, accent: p.accent });
+  }
+  metro.last = horizon;
+  // Voyant du métronome
+  const dot = $('metroDot');
+  while (metro.flashes.length && metro.flashes[0].at <= now) {
+    const f = metro.flashes.shift();
+    dot.className = `metro-dot ${f.accent ? 'accent' : 'beat'}`;
+    clearTimeout(metro.flashTimer);
+    metro.flashTimer = setTimeout(() => (dot.className = 'metro-dot'), 110);
+  }
+}
+
+// --- Tempo progressif ---
+const ramp = new TempoRamp();
+function rampOptions() {
+  return { start: +$('rampStart').value, step: +$('rampStep').value, target: +$('rampTarget').value };
+}
+function updateRampUI() {
+  $('btnRamp').classList.toggle('active', ramp.on);
+  $('rampLabel').textContent = ramp.on ? `${ramp.pct} → ${ramp.target} %` : 'Progressif';
+}
+function startRamp() {
+  const pct = ramp.begin(rampOptions());
+  setTempo(pct);
+  if (player.mode === 'listen') setMode('wait');
+  if (player.loopActive) player.jumpToLoopStart();
+  else player.restart();
+  updateRampUI();
+  updateStats();
+  const what = player.loopActive ? 'chaque tour de boucle' : 'chaque morceau joué';
+  toast(`Tempo progressif : départ à ${pct} %, +${ramp.step} % après ${what} sans faute, jusqu’à ${ramp.target} %.`);
+}
+function stopRamp(message) {
+  ramp.stop();
+  updateRampUI();
+  if (message) toast(message);
+}
+function rampStep(clean, unit) {
+  const r = ramp.pass(clean);
+  if (r.change === 'up') {
+    setTempo(r.pct);
+    toast(`${unit === 'tour' ? 'Tour' : 'Morceau'} sans faute ! Tempo ${r.pct} %${r.pct >= ramp.target ? ' : dernier palier, encore un sans faute !' : ''}`);
+  } else if (r.change === 'down') {
+    setTempo(r.pct);
+    toast(`On ralentit un peu pour consolider : tempo ${r.pct} %`);
+  } else if (r.change === 'done') {
+    toast(`Bravo, ${unit === 'tour' ? 'passage maîtrisé' : 'morceau maîtrisé'} à ${r.pct} % ! 🎉`);
+    if (fxOn()) effects.celebrate(renderer.w, renderer.kbTop, CELEBRATION_COLORS);
+  }
+  updateRampUI();
+}
+$('btnRamp').onclick = () => {
+  if (ramp.on) stopRamp('Tempo progressif arrêté.');
+  else startRamp();
+};
+$('tempo').addEventListener('input', () => {
+  if (ramp.on) stopRamp('Tempo progressif arrêté (tempo réglé à la main).');
+});
+for (const id of ['rampStart', 'rampStep', 'rampTarget']) $(id).addEventListener('change', () => {
+  if (ramp.on) Object.assign(ramp, rampOptions());
+  updateRampUI();
+});
+
+// --- Sauvegarde ---
+const backupDate = new Intl.DateTimeFormat('fr', { dateStyle: 'long', timeStyle: 'short' });
+function showBackupInfo() {
+  const t = localStorage.getItem('notes-filantes-last-backup');
+  $('backupInfo').textContent = t ? `Dernière sauvegarde exportée le ${backupDate.format(new Date(+t))}.` : 'Aucune sauvegarde exportée depuis cet appareil.';
+}
+showBackupInfo();
+
+$('btnBackupExport').onclick = async () => {
+  try {
+    progress.save();
+    const backup = makeBackup(await library.all(), localStorage);
+    const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+    const d = new Date();
+    const name = `notes-filantes-sauvegarde-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    localStorage.setItem('notes-filantes-last-backup', String(Date.now()));
+    showBackupInfo();
+    toast(`Sauvegarde créée : ${name} (${backup.library.length} morceau${backup.library.length > 1 ? 'x' : ''}). Elle se trouve dans vos téléchargements.`);
+  } catch (err) {
+    console.error(err);
+    toast('Impossible de créer la sauvegarde.');
+  }
+};
+$('btnBackupImport').onclick = () => $('backupInput').click();
+$('backupInput').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    await importBackup(await file.text());
+  } catch (err) {
+    console.error(err);
+    toast(err.message || 'Impossible de lire cette sauvegarde.');
+  }
+});
+
+async function importBackup(text) {
+  const b = readBackup(text);
+  let added = 0;
+  let merged = 0;
+  for (const theirs of b.library) {
+    const mine = await library.get(theirs.id);
+    if (!mine) {
+      await library.put(theirs);
+      added++;
+    } else {
+      const next = mergeEntry(mine, theirs);
+      const sig = (e) => JSON.stringify({ ...e, data: null });
+      if (sig(next) !== sig(mine)) {
+        await library.put(next);
+        merged++;
+      }
+    }
+  }
+  progress.save();
+  const changed = mergeLocal(localStorage, b.local);
+  if (changed.includes('notes-filantes-progress')) {
+    progress.data = new Progress(localStorage).data;
+    progress.dirty = false;
+    updateGoalChip();
+  }
+  if (changed.includes('notes-filantes-reading')) {
+    try {
+      Object.assign(reading.saved, JSON.parse(localStorage.getItem(READ_KEY) || '{}'));
+    } catch {
+      /* ignoré */
+    }
+  }
+  await renderLibrary();
+  if (!$('progressView').hidden) renderProgress();
+  const parts = [];
+  if (added) parts.push(`${added} morceau${added > 1 ? 'x' : ''} ajouté${added > 1 ? 's' : ''}`);
+  if (merged) parts.push(`${merged} mis à jour`);
+  if (changed.length) parts.push('progression fusionnée');
+  toast(parts.length ? `Sauvegarde importée : ${parts.join(', ')}.` : 'Sauvegarde importée : rien de nouveau, tout était déjà là.');
+}
+
 // Étendue du clavier : les 88 touches, ou seulement celles utilisées par le morceau
 function applyKeyboardRange() {
   const song = player.song;
@@ -1635,7 +1852,7 @@ function applyKeyboardRange() {
 $('fullKeyboard').addEventListener('change', applyKeyboardRange);
 
 // Réglages généraux mémorisés sur l'appareil d'une session à l'autre
-const PREFS = ['fullKeyboard', 'showNames', 'scoreNames', 'fxToggle', 'loopSpeedUp', 'volume', 'lookahead'];
+const PREFS = ['fullKeyboard', 'showNames', 'scoreNames', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {
@@ -1652,20 +1869,22 @@ function loadPrefs() {
     const el = $(id);
     if (el.type === 'checkbox') el.checked = !!saved[id];
     else el.value = saved[id];
-    el.dispatchEvent(new Event(el.type === 'checkbox' ? 'change' : 'input'));
+    el.dispatchEvent(new Event(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input'));
   }
+  if (saved.metronome) setMetronome(true, false);
 }
 function savePrefs() {
   const prefs = {};
   for (const id of PREFS) prefs[id] = $(id).type === 'checkbox' ? $(id).checked : +$(id).value;
   prefs.view = userView;
+  prefs.metronome = metro.on;
   try {
     localStorage.setItem('notes-filantes-prefs', JSON.stringify(prefs));
   } catch {
     /* stockage indisponible */
   }
 }
-for (const id of PREFS) $(id).addEventListener($(id).type === 'checkbox' ? 'change' : 'input', savePrefs);
+for (const id of PREFS) $(id).addEventListener($(id).type === 'checkbox' || $(id).tagName === 'SELECT' ? 'change' : 'input', savePrefs);
 loadPrefs();
 applyKeyboardRange();
 
@@ -1734,6 +1953,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   player.update(dt);
+  tickMetronome(now);
   effects.update(dt);
 
   // Combo : remis à zéro au redémarrage et quand une note est ratée
@@ -1798,7 +2018,7 @@ library
   });
 
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

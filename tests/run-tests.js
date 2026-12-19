@@ -11,6 +11,9 @@ import { spell, spelledName, buildScore, decompose, detectPickup, keySignatureSt
 import { ReadingTrainer, notePool, readingName } from '../js/reading.js';
 import { generateSight, keyInfo } from '../js/sight.js';
 import { Progress, addDays } from '../js/progress.js';
+import { PulseGrid, TempoRamp, pulseUnit } from '../js/metronome.js';
+import { makeBackup, readBackup, mergeEntry, mergeLocal } from '../js/backup.js';
+import { defaultMeta } from '../js/score.js';
 
 let failed = 0;
 function test(name, fn) {
@@ -460,6 +463,92 @@ test('progression : temps, série de jours, objectif, résultats', () => {
   assert.strictEqual(again.goal, 10);
   assert.strictEqual(again.data.history.length, 4);
   assert.strictEqual(again.streak(), 4);
+});
+
+
+// --- Métronome et tempo progressif ---
+test('métronome : pulsations, temps forts, anacrouse et décompte', () => {
+  assert.strictEqual(pulseUnit(4, 4), 1);
+  assert.strictEqual(pulseUnit(6, 8), 1.5);
+  assert.strictEqual(pulseUnit(3, 8), 0.5);
+  assert.strictEqual(pulseUnit(2, 2), 2);
+  // 4/4 à 120 (0,5 s par noire), pas d'anacrouse
+  const g = new PulseGrid(defaultMeta(0.5), 10);
+  const p = g.between(-2.01, 2.0); // décompte d'une mesure puis 4 temps
+  assert.deepStrictEqual(p.map((x) => x.sec), [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2]);
+  assert.deepStrictEqual(p.map((x) => x.accent), [true, false, false, false, true, false, false, false, true]);
+  assert.strictEqual(g.between(0, 0.5).length, 1, 'intervalle ]from, to]');
+  assert.strictEqual(g.barSeconds(), 2);
+  // 3/4 avec anacrouse d'un temps : le premier temps fort est au temps 1
+  const m = { tempo: [{ beat: 0, sec: 0, spb: 0.5 }], time: [{ beat: 0, num: 3, den: 4 }], key: [] };
+  const a = new PulseGrid(m, 6, 1).between(-1.01, 1.0);
+  assert.deepStrictEqual(a.map((x) => [x.sec, x.accent]), [[-1, true], [-0.5, false], [0, false], [0.5, true], [1, false]]);
+  // 6/8 : deux pulsations par mesure
+  const c = { tempo: [{ beat: 0, sec: 0, spb: 0.4 }], time: [{ beat: 0, num: 6, den: 8 }], key: [] };
+  assert.deepStrictEqual(new PulseGrid(c, 5).between(-0.01, 2.4).map((x) => [Math.round(x.sec * 100) / 100, x.accent]), [[0, true], [0.6, false], [1.2, true], [1.8, false], [2.4, true]]);
+  // Les pulsations suivent les changements de tempo
+  const t = { tempo: [{ beat: 0, sec: 0, spb: 0.5 }, { beat: 4, sec: 2, spb: 0.25 }], time: [{ beat: 0, num: 4, den: 4 }], key: [] };
+  assert.deepStrictEqual(new PulseGrid(t, 5).between(1.9, 3).map((x) => x.sec), [2, 2.25, 2.5, 2.75, 3]);
+});
+
+test('tempo progressif : accélère, ralentit, s’arrête au but', () => {
+  const r = new TempoRamp();
+  assert.strictEqual(r.begin({ start: 60, step: 10, target: 80 }), 60);
+  assert.deepStrictEqual(r.pass(true), { pct: 70, change: 'up' });
+  assert.deepStrictEqual(r.pass(false), { pct: 70, change: null });
+  r.pass(false);
+  assert.deepStrictEqual(r.pass(false), { pct: 60, change: 'down' });
+  assert.deepStrictEqual(r.pass(false), { pct: 60, change: null }); // pas en dessous du départ
+  r.pass(true);
+  assert.deepStrictEqual(r.pass(true), { pct: 80, change: 'up' });
+  assert.deepStrictEqual(r.pass(true), { pct: 80, change: 'done' });
+  assert.strictEqual(r.on, false);
+  assert.deepStrictEqual(r.pass(true), { pct: 80, change: null });
+});
+
+// --- Sauvegarde ---
+test('sauvegarde : export, relecture et fusion sans perte', () => {
+  const mk = (init) => {
+    const m = new Map(Object.entries(init));
+    return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, v), m };
+  };
+  const midi = new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 255, 128]).buffer;
+  const tablet = mk({
+    'notes-filantes-progress': JSON.stringify({ goal: 20, days: { '2026-12-18': { seconds: 600, notes: 50 } }, history: [{ t: 1, kind: 'song', id: 'a', pct: 80 }] }),
+    'notes-filantes-reading': JSON.stringify({ best: { 'treble-1': 90 }, stats: { x: 1 } }),
+    'notes-filantes-prefs': JSON.stringify({ view: 'both' }),
+  });
+  const entries = [
+    { id: 'demo', builtin: true, title: 'Démo', data: null },
+    { id: 'a', title: 'Menuet', data: midi, best: { wait: 80 }, lastPlayed: 100, settings: { tempo: 70 } },
+  ];
+  const text = JSON.stringify(makeBackup(entries, tablet));
+  const b = readBackup(text);
+  assert.strictEqual(b.library.length, 1, 'la démo intégrée n’est pas sauvegardée');
+  assert.deepStrictEqual([...new Uint8Array(b.library[0].data)], [...new Uint8Array(midi)]);
+
+  // Le téléphone a déjà un peu de progression le même jour et d'autres réglages
+  const phone = mk({
+    'notes-filantes-progress': JSON.stringify({ goal: 10, days: { '2026-12-18': { seconds: 300, notes: 80 }, '2026-12-17': { seconds: 120, notes: 5 } }, history: [{ t: 2, kind: 'reading', level: 1, pct: 70 }] }),
+    'notes-filantes-reading': JSON.stringify({ best: { 'treble-1': 95, 'bass-1': 60 } }),
+    'notes-filantes-prefs': JSON.stringify({ view: 'notes' }),
+  });
+  const changed = mergeLocal(phone, b.local);
+  assert.deepStrictEqual(changed.sort(), ['notes-filantes-progress', 'notes-filantes-reading']);
+  const pr = JSON.parse(phone.getItem('notes-filantes-progress'));
+  assert.strictEqual(pr.goal, 10, 'objectif de l’appareil conservé');
+  assert.deepStrictEqual(pr.days['2026-12-18'], { seconds: 600, notes: 80 });
+  assert.strictEqual(pr.days['2026-12-17'].seconds, 120);
+  assert.deepStrictEqual(pr.history.map((h) => h.t), [1, 2]);
+  assert.deepStrictEqual(JSON.parse(phone.getItem('notes-filantes-reading')).best, { 'treble-1': 95, 'bass-1': 60 });
+  assert.strictEqual(JSON.parse(phone.getItem('notes-filantes-prefs')).view, 'notes');
+  // Importer deux fois ne change plus rien
+  assert.deepStrictEqual(mergeLocal(phone, b.local), []);
+  // Morceau présent des deux côtés
+  const m = mergeEntry({ id: 'a', best: { wait: 90, rhythm: 40 }, lastPlayed: 50, settings: { tempo: 60 }, data: midi }, b.library[0]);
+  assert.deepStrictEqual(m.best, { wait: 90, rhythm: 40 });
+  assert.deepStrictEqual(m.settings, { tempo: 70 });
+  assert.throws(() => readBackup('{"hello":1}'), /pas une sauvegarde/);
 });
 
 // --- Écriture MIDI, pédale, enregistrement ---

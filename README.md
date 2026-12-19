@@ -22,6 +22,10 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   en clé de sol, de fa ou les deux ; réponse au piano ou par le nom, révision adaptée aux erreurs
 - **Lecture à vue** : courts morceaux inédits générés à chaque fois, 5 niveaux (main droite seule en do majeur
   jusqu'aux deux mains avec accompagnement, tonalités mineures, altérations et 6/8)
+- **Métronome** : clics calés sur la mesure du morceau (temps fort marqué, anacrouses, changements de tempo),
+  décompte d'une mesure avant de commencer
+- **Tempo progressif** : un passage en boucle démarre lentement et accélère à chaque tour sans faute
+- **Sauvegarde** : export de toutes les données dans un fichier, import par fusion sur un autre appareil
 - **Suivi de progression** : temps de pratique par jour, objectif quotidien, série de jours, calendrier
   d'activité, évolution des résultats par morceau, en lecture de notes et en lecture à vue
 - Notes qui tombent sur un clavier adapté à l'étendue du morceau (bleu = main droite, orange = main gauche)
@@ -85,6 +89,8 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/reading.js`, `js/reading-view.js` | Entraînement à la lecture de notes |
 | `js/sight.js` | Génération des morceaux de lecture à vue |
 | `js/progress.js` | Suivi de progression (temps, séries, résultats) |
+| `js/metronome.js` | Pulsations du métronome et tempo progressif |
+| `js/backup.js` | Sauvegarde et restauration des données |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |

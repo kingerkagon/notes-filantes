@@ -25,6 +25,7 @@ export class Player {
     this.active = [];
     this.waitedFor = 0;
     this.lastHit = null;
+    this.leadIn = LEAD_IN; // décompte avant la première note (allongé à une mesure avec le métronome)
   }
 
   load(song) {
@@ -90,7 +91,7 @@ export class Player {
   }
 
   get startTime() {
-    return this.song ? Math.min(0, this.song.firstStart - LEAD_IN) : 0;
+    return this.song ? Math.min(0, this.song.firstStart - this.leadIn) : 0;
   }
 
   get endTime() {

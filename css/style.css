@@ -433,7 +433,7 @@ input[type="range"]:disabled { opacity: 0.35; cursor: default; }
 }
 .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--label); }
 .search input::placeholder { color: var(--label-2); }
-.lib-tools select, .field select {
+.lib-tools select, .field select, .field-row select {
   height: 36px;
   padding: 0 10px;
   border: 0;
@@ -984,3 +984,28 @@ body.in-reading .controls, body.in-reading .progress { display: none; }
   .pv-table td.title { max-width: 130px; }
   .pv-spark { width: 60px; }
 }
+
+/* ---------- Métronome ---------- */
+.metro-btn { position: relative; flex: none; }
+.metro-btn svg { width: 19px; height: 19px; }
+.metro-btn[aria-pressed='true'] { background: rgba(191, 90, 242, 0.22); color: #d9a6ff; }
+.metro-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+  transition: background 0.12s ease-out, transform 0.12s ease-out;
+}
+.metro-dot.beat { background: #d9a6ff; transform: scale(1); }
+.metro-dot.accent { background: #ffd60a; transform: scale(1.35); }
+
+/* ---------- Tempo progressif ---------- */
+.pill.ramp-toggle.active { background: rgba(48, 209, 88, 0.18); color: var(--green); }
+.pill.ramp-toggle span { font-variant-numeric: tabular-nums; }
+.field-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 15px; }
+.field-row select { min-width: 96px; }
+.muted.small { font-size: 12px; margin: 8px 0 0; }
+@media (max-width: 640px) { .pill.ramp-toggle span { display: none; } .pill.ramp-toggle.active span { display: inline; } }

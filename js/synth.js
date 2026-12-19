@@ -90,6 +90,24 @@ export class Synth {
     }
   }
 
+  // Clic de métronome programmé à l'instant `when` (horloge audio) ; plus aigu sur le premier temps
+  click(when, accent = false, volume = 0.6) {
+    const ctx = this.ensure();
+    if (volume <= 0) return;
+    const t = Math.max(ctx.currentTime, when);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = accent ? 1760 : 1175;
+    const peak = (accent ? 0.5 : 0.32) * volume;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    o.connect(g).connect(this.ctx.destination);
+    o.start(t);
+    o.stop(t + 0.08);
+  }
+
   allOff() {
     for (const midi of [...this.voices.keys()]) this.noteOff(midi, true);
   }
