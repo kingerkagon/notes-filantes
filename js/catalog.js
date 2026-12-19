@@ -45,7 +45,7 @@ const rep = (s, n) => Array(n).fill(s).join(' | ');
 
 const PIECES = [
   {
-    id: 'gamme-do',
+    id: 'gamme-do', time: [4, 4], sf: 0,
     title: 'Gamme de do majeur',
     composer: 'Exercice',
     level: 1,
@@ -55,7 +55,7 @@ const PIECES = [
     left: 'C3:1 D3 E3 F3 G3 A3 B3 C4 | B3 A3 G3 F3 E3 D3 C3:2',
   },
   {
-    id: 'clair-de-lune',
+    id: 'clair-de-lune', time: [4, 4], sf: 0,
     title: 'Au clair de la lune',
     composer: 'Traditionnel',
     level: 1,
@@ -75,7 +75,7 @@ const PIECES = [
     ].join(' | '),
   },
   {
-    id: 'frere-jacques',
+    id: 'frere-jacques', time: [4, 4], sf: 0,
     title: 'Frère Jacques',
     composer: 'Traditionnel',
     level: 1,
@@ -88,7 +88,7 @@ const PIECES = [
     left: `${rep('C3:2 G3:2', 6)} | C3:2 G2:2 | C3:4`,
   },
   {
-    id: 'ah-vous-dirai-je',
+    id: 'ah-vous-dirai-je', time: [4, 4], sf: 0,
     title: 'Ah ! vous dirai-je, maman',
     composer: 'Traditionnel',
     level: 1,
@@ -106,7 +106,7 @@ const PIECES = [
     ].join(' | '),
   },
   {
-    id: 'menuet-sol',
+    id: 'menuet-sol', time: [3, 4], sf: 1,
     title: 'Menuet en sol majeur',
     composer: 'C. Petzold (attribué à J.-S. Bach)',
     note: 'Première partie, main gauche simplifiée',
@@ -125,7 +125,7 @@ const PIECES = [
     ].join(' | '),
   },
   {
-    id: 'lettre-a-elise',
+    id: 'lettre-a-elise', time: [3, 8], sf: 0,
     title: 'Lettre à Élise',
     composer: 'L. van Beethoven',
     note: 'Thème principal',
@@ -159,7 +159,7 @@ const PIECES = [
     })(),
   },
   {
-    id: 'prelude-do',
+    id: 'prelude-do', time: [4, 4], sf: 0,
     title: 'Prélude en do majeur (BWV 846)',
     composer: 'J.-S. Bach',
     note: 'Mesures 1 à 19 et accord final',
@@ -260,4 +260,17 @@ export async function loadCatalogFile(id) {
   const res = await fetch(p.file);
   if (!res.ok) throw new Error('Téléchargement du morceau impossible. Vérifiez la connexion.');
   return res.arrayBuffer();
+}
+
+// Informations de partition (mesure, armure, levée) des morceaux écrits ici
+export function catalogMeta(id) {
+  const p = catalogPiece(id);
+  if (!p || p.file) return null;
+  const [num, den] = p.time || [4, 4];
+  return {
+    tempo: [{ beat: 0, sec: 0, spb: p.beat }],
+    time: [{ beat: 0, num, den }],
+    key: [{ beat: 0, sf: p.sf || 0, minor: false }],
+    pickup: p.pickup || 0,
+  };
 }

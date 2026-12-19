@@ -286,4 +286,11 @@ export class Player {
     }
     return map;
   }
+
+  // Notes de l'accord attendu (pour les surligner sur la partition)
+  expectedNotes() {
+    const map = this.expected();
+    const g = this.groups[this.groupIdx];
+    return map.size && g ? new Set(g.notes.filter((n) => !n.hit)) : new Set();
+  }
 }

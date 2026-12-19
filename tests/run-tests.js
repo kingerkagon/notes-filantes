@@ -4,9 +4,11 @@ import assert from 'assert';
 import { parseMidi } from '../js/midi-file.js';
 import { buildSong, guessAssignment, demoParts } from '../js/song.js';
 import { Player } from '../js/player.js';
-import { CATALOG, _PIECES, catalogParts, catalogBeats, noteToMidi } from '../js/catalog.js';
+import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
 import { writeMidi } from '../js/midi-writer.js';
 import { Recorder } from '../js/recorder.js';
+import { spell, spelledName, buildScore, decompose, detectPickup, keySignatureSteps, estimateKey } from '../js/score.js';
+import { ReadingTrainer, notePool, readingName } from '../js/reading.js';
 
 let failed = 0;
 function test(name, fn) {
@@ -280,6 +282,109 @@ test('catalogue avancé : fichiers Mutopia présents, lisibles, deux mains bien 
     assert.ok(Math.abs(song.duration - p.duration) < 3, `${p.id} : durée ${song.duration}`);
     assert.ok(p.license && p.url.includes(`id=`), p.id);
   }
+});
+
+
+// --- Partition ---
+const loadSong = (file) => {
+  const b = readFileSync(new URL(`../songs/${file}`, import.meta.url));
+  const { parts, meta } = parseMidi(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+  return buildScore(buildSong(file, parts, guessAssignment(parts)), meta);
+};
+const fmtStaff = (sc, clef, maxBar) => sc.staffs[clef].filter((it) => it.bar <= maxBar).map((it) => it.kind === 'rest'
+  ? `R${it.value.type}`
+  : it.heads.map((h) => (h.accidental !== null ? ['bb', 'b', 'n', '#', 'x'][h.accidental + 2] : '') + spelledName(h.spelling) + h.spelling.octave).join('+') + ':' + it.value.type + (it.value.dots ? '.' : '') + (it.value.triplet ? 't' : '')).join(' ');
+
+test('orthographe des notes selon l’armure et le mouvement', () => {
+  const name = (m, sf, d) => { const sp = spell(m, sf, d); return spelledName(sp) + sp.octave; };
+  assert.strictEqual(name(60, 0), 'Do4');
+  assert.strictEqual(name(66, 1), 'Fa♯4'); // sol majeur
+  assert.strictEqual(name(70, -1), 'Si♭4'); // fa majeur
+  assert.strictEqual(name(61, -1), 'Do♯4'); // sensible de ré mineur
+  assert.strictEqual(name(63, 0, 1), 'Ré♯4'); // monte vers mi
+  assert.strictEqual(name(63, 0, -1), 'Mi♭4'); // descend vers ré
+  assert.strictEqual(name(60, 7), 'Si♯3'); // do♯ majeur
+  assert.strictEqual(name(71, -7), 'Do♭5'); // do♭ majeur
+  assert.deepStrictEqual(keySignatureSteps(2, 'treble'), [38, 35]); // fa♯ et do♯ en haut de la portée
+  assert.deepStrictEqual(keySignatureSteps(-1, 'bass'), [20]); // si♭ sur la 2e ligne en clé de fa
+});
+
+test('valeurs rythmiques : décomposition et levée', () => {
+  assert.deepStrictEqual(decompose(1.5).map((v) => [v.type, v.dots]), [['q', 1]]);
+  assert.deepStrictEqual(decompose(1.25).map((v) => v.type), ['q', '16']);
+  assert.ok(decompose(1 / 3)[0].triplet);
+  // Une main seule commence, l'autre entre sur le premier temps
+  assert.strictEqual(detectPickup([{ beat: 0, len: 0.25 }, { beat: 0.5, len: 1, bass: true }, { beat: 0.5, len: 1 }], 3), 0.5);
+  // Basse tenue dès le début : pas de levée
+  assert.strictEqual(detectPickup([{ beat: 0, len: 3, bass: true }, { beat: 1, len: 2 }], 3), 0);
+  assert.strictEqual(estimateKey([66, 67, 69, 71, 72, 74, 62].map((midi) => ({ midi, start: 0, end: 1 }))), 1);
+});
+
+test('partition de la Marche turque : levée, ré♯, accords', () => {
+  const sc = loadSong('KV331_3_RondoAllaTurca.mid');
+  assert.strictEqual(sc.pickup, 1);
+  assert.deepStrictEqual(sc.keys.map((k) => k.sf), [0, 3, 0, 3]);
+  assert.strictEqual(fmtStaff(sc, 'treble', 2),
+    'Si4:16 La4:16 #Sol♯4:16 La4:16 Do5:8 R8 Ré5:16 Do5:16 Si4:16 Do5:16 Mi5:8 R8 Fa5:16 Mi5:16 #Ré♯5:16 Mi5:16');
+  assert.strictEqual(fmtStaff(sc, 'bass', 1), 'La3:8 Do4+Mi4:8 Do4+Mi4:8 Do4+Mi4:8'); // la levée de la main gauche est vide
+  // Doubles croches ligaturées par temps
+  const beams = new Set(sc.staffs.treble.filter((c) => c.bar === 2 && c.beam).map((c) => c.beam));
+  assert.strictEqual(beams.size, 1);
+});
+
+test('partition du « Clair de lune » et de l’Invention n° 1', () => {
+  const moon = loadSong('moonlight1.mid');
+  assert.strictEqual(moon.pickup, 0);
+  const bar4 = fmtStaff(moon, 'treble', 3).split(' ').slice(-12);
+  assert.deepStrictEqual(bar4.slice(0, 3), ['Sol♯3:8t', '#Si♯3:8t', 'Fa♯4:8t']);
+  assert.strictEqual(fmtStaff(moon, 'bass', 0), 'Do♯2+Do♯3:w');
+  const inv = loadSong('bach-invention-01.mid');
+  assert.strictEqual(fmtStaff(inv, 'treble', 0), 'R16 Do4:16 Ré4:16 Mi4:16 Fa4:16 Ré4:16 Mi4:16 Do4:16 Sol4:8 Do5:8 Si4:8 Do5:8');
+  assert.strictEqual(fmtStaff(inv, 'bass', 0), 'Rh R16 Do3:16 Ré3:16 Mi3:16 Fa3:16 Ré3:16 Mi3:16 Do3:16');
+  // Altération valable jusqu'à la fin de la mesure seulement
+  const nocturne = loadSong('chopin_nocturne_op9_n2.mid');
+  assert.strictEqual(nocturne.pickup, 0.5);
+});
+
+test('partition des morceaux du catalogue intégré', () => {
+  for (const { id, file } of CATALOG) {
+    if (file) continue;
+    const song = buildSong(id, catalogParts(id), ['R', 'L']);
+    const sc = buildScore(song, catalogMeta(id));
+    assert.ok(sc.staffs.treble.length && sc.staffs.bass.length, id);
+  }
+  const menuet = buildScore(buildSong('m', catalogParts('menuet-sol'), ['R', 'L']), catalogMeta('menuet-sol'));
+  assert.strictEqual(fmtStaff(menuet, 'treble', 0), 'Ré5:q Sol4:8 La4:8 Si4:8 Do5:8');
+  assert.ok(fmtStaff(menuet, 'treble', 2).includes('Fa♯5:8'), 'fa♯ implicite dans l’armure');
+  const elise = buildScore(buildSong('e', catalogParts('lettre-a-elise'), ['R', 'L']), catalogMeta('lettre-a-elise'));
+  assert.strictEqual(fmtStaff(elise, 'treble', 0), 'Mi5:16 #Ré♯5:16');
+});
+
+// --- Lecture de notes ---
+test('lecture de notes : étendues et réponses', () => {
+  const p1 = notePool('treble', 1);
+  assert.strictEqual(p1.length, 9); // Mi4 → Fa5
+  assert.strictEqual(Math.min(...p1.map((n) => n.midi)), 64);
+  assert.strictEqual(Math.max(...p1.map((n) => n.midi)), 77);
+  assert.ok(notePool('bass', 2).some((n) => n.midi === 60)); // do central en clé de fa
+  assert.ok(notePool('treble', 3).some((n) => n.alter === 1));
+  assert.ok(!notePool('treble', 3).some((n) => n.alter === 1 && n.step % 7 === 2), 'pas de mi♯');
+
+  let t = 0;
+  const tr = new ReadingTrainer({ clef: 'treble', level: 1, length: 3, random: () => 0.5, now: () => t });
+  const n = tr.current;
+  t = 1;
+  assert.deepStrictEqual(tr.answer({ midi: n.midi + 12 }), { correct: false, sameName: true, expected: n });
+  const r = tr.answer({ letter: n.step % 7, alter: 0 });
+  assert.ok(r.correct && !r.firstTry);
+  assert.notStrictEqual(tr.current, n);
+  tr.answer({ midi: tr.current.midi });
+  tr.answer({ midi: tr.current.midi });
+  assert.ok(tr.done);
+  assert.strictEqual(tr.results.firstTry, 2);
+  assert.strictEqual(tr.results.accuracy, 67);
+  assert.deepStrictEqual(tr.results.toReview.map(readingName), [readingName(n)]);
+  assert.strictEqual(tr.stats[`treble:${n.step}:0`].wrong, 1);
 });
 
 // --- Écriture MIDI, pédale, enregistrement ---

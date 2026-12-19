@@ -15,6 +15,11 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Enregistrement** de votre jeu (notes et pédale forte), réécoute avec les notes qui tombent,
   sur l'appareil ou sur le piano
 - **Export `.mid`** de n'importe quel morceau ou enregistrement
+- **Partition** synchronisée : grande portée défilante (clés de sol et de fa, armure, mesures, altérations,
+  valeurs rythmiques, ligatures, liaisons, silences, levée) au-dessus des notes qui tombent, ou seule ;
+  toucher une mesure pour s'y rendre
+- **Lecture de notes** : entraînement par niveaux (dans la portée, lignes supplémentaires, altérations),
+  en clé de sol, de fa ou les deux ; réponse au piano ou par le nom, révision adaptée aux erreurs
 - Notes qui tombent sur un clavier adapté à l'étendue du morceau (bleu = main droite, orange = main gauche)
 - 3 modes : **Écouter**, **Apprendre** (le morceau attend que vous jouiez les bonnes notes), **En rythme**
 - Travail main gauche, main droite ou les deux : l'autre main est jouée par l'appli
@@ -71,6 +76,9 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |
 | `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
 | `js/effects.js` | Effets visuels |
+| `js/score.js` | Transformation des notes en partition (orthographe, rythme, mesures) |
+| `js/score-view.js`, `js/notation.js` | Dessin de la partition |
+| `js/reading.js`, `js/reading-view.js` | Entraînement à la lecture de notes |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |

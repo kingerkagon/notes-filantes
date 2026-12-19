@@ -61,6 +61,9 @@ export function buildSong(name, parts, assign) {
   return { name, notes, minMidi, maxMidi, duration, firstStart: notes[0].start };
 }
 
+// Partition de la démo : 100 BPM, 4/4, do majeur
+export const demoMeta = () => ({ tempo: [{ beat: 0, sec: 0, spb: 0.6 }], time: [{ beat: 0, num: 4, den: 4 }], key: [{ beat: 0, sf: 0, minor: false }], pickup: 0 });
+
 // Morceau de démonstration : « Ode à la joie » (Beethoven, domaine public).
 export function demoParts() {
   const beat = 0.6; // 100 BPM

@@ -28,15 +28,8 @@ function findHeader(view) {
   return -1;
 }
 
-function makeTickToSeconds(tempos, division) {
-  if (division & 0x8000) {
-    // Division SMPTE (rare) : images par seconde × ticks par image.
-    const fps = 256 - (division >> 8);
-    const ticksPerFrame = division & 0xff;
-    const tps = fps * ticksPerFrame;
-    return (tick) => tick / tps;
-  }
-  const ppq = division;
+// Segments de tempo : { tick, sec, us } (us = microsecondes par noire)
+function tempoSegments(tempos, ppq) {
   const sorted = [...tempos].sort((a, b) => a.tick - b.tick);
   const segs = [{ tick: 0, sec: 0, us: 500000 }];
   for (const t of sorted) {
@@ -48,6 +41,19 @@ function makeTickToSeconds(tempos, division) {
       segs.push({ tick: t.tick, sec, us: t.us });
     }
   }
+  return segs;
+}
+
+function makeTickToSeconds(tempos, division) {
+  if (division & 0x8000) {
+    // Division SMPTE (rare) : images par seconde × ticks par image.
+    const fps = 256 - (division >> 8);
+    const ticksPerFrame = division & 0xff;
+    const tps = fps * ticksPerFrame;
+    return (tick) => tick / tps;
+  }
+  const ppq = division;
+  const segs = tempoSegments(tempos, ppq);
   return (tick) => {
     let lo = 0;
     let hi = segs.length - 1;
@@ -61,7 +67,7 @@ function makeTickToSeconds(tempos, division) {
   };
 }
 
-function parseTrack(view, start, end, tempos) {
+function parseTrack(view, start, end, tempos, signatures) {
   let pos = start;
   let tick = 0;
   let running = 0;
@@ -108,6 +114,10 @@ function parseTrack(view, start, end, tempos) {
       if (type === 0x51 && len === 3) {
         const us = (view.getUint8(pos) << 16) | (view.getUint8(pos + 1) << 8) | view.getUint8(pos + 2);
         tempos.push({ tick, us });
+      } else if (type === 0x58 && len >= 2) {
+        signatures.time.push({ tick, num: view.getUint8(pos), den: 2 ** view.getUint8(pos + 1) });
+      } else if (type === 0x59 && len >= 2) {
+        signatures.key.push({ tick, sf: view.getInt8(pos), minor: view.getUint8(pos + 1) === 1 });
       } else if (type === 0x03 && !name) {
         name = decodeText(new Uint8Array(view.buffer, view.byteOffset + pos, Math.min(len, end - pos)));
       } else if (type === 0x2f) {
@@ -126,7 +136,7 @@ function parseTrack(view, start, end, tempos) {
       if (type === 0x90 && d2 > 0) {
         endSustained(channel, d1); // la même note rejouée coupe la précédente
         const key = channel * 128 + d1;
-        const note = { midi: d1, channel, velocity: d2, startTick: tick, endTick: null };
+        const note = { midi: d1, channel, velocity: d2, startTick: tick, endTick: null, releaseTick: null };
         if (!open.has(key)) open.set(key, []);
         open.get(key).push(note);
         notes.push(note);
@@ -134,6 +144,7 @@ function parseTrack(view, start, end, tempos) {
         const stack = open.get(channel * 128 + d1);
         if (stack && stack.length) {
           const note = stack.shift();
+          note.releaseTick = tick; // durée écrite (sans la pédale)
           if (pedalDown[channel]) sustained[channel].push(note);
           else note.endTick = tick;
         }
@@ -163,13 +174,14 @@ export function parseMidi(buffer) {
   pos += headerLen;
 
   const tempos = [];
+  const signatures = { time: [], key: [] };
   const tracks = [];
   while (pos + 8 <= view.byteLength) {
     const id = view.getUint32(pos);
     const len = view.getUint32(pos + 4);
     pos += 8;
     const end = Math.min(pos + len, view.byteLength);
-    if (id === 0x4d54726b) tracks.push(parseTrack(view, pos, end, tempos)); // 'MTrk'
+    if (id === 0x4d54726b) tracks.push(parseTrack(view, pos, end, tempos, signatures)); // 'MTrk'
     pos = end;
   }
   if (!tracks.length) throw new Error('Aucune piste trouvée dans ce fichier MIDI.');
@@ -187,12 +199,16 @@ export function parseMidi(buffer) {
     const multi = byChannel.size > 1;
     for (const [channel, raw] of byChannel) {
       const notes = raw
-        .map((n) => ({
-          midi: n.midi,
-          velocity: n.velocity,
-          start: toSec(n.startTick),
-          end: Math.max(toSec(n.endTick), toSec(n.startTick) + 0.05),
-        }))
+        .map((n) => {
+          const note = {
+            midi: n.midi,
+            velocity: n.velocity,
+            start: toSec(n.startTick),
+            end: Math.max(toSec(n.endTick), toSec(n.startTick) + 0.05),
+          };
+          if (n.releaseTick !== null && n.releaseTick < n.endTick) note.release = toSec(n.releaseTick);
+          return note;
+        })
         .sort((a, b) => a.start - b.start || a.midi - b.midi);
       const program = track.programs[channel] ?? 0;
       const base = track.name || `Piste ${ti + 1}`;
@@ -206,5 +222,28 @@ export function parseMidi(buffer) {
   });
 
   if (!parts.length) throw new Error('Ce fichier MIDI ne contient aucune note jouable.');
-  return { parts };
+  return { parts, meta: scoreMeta(tempos, signatures, division) };
+}
+
+// Informations pour la partition : correspondance secondes ↔ temps (noires), mesures, armures.
+// Format commun à tous les morceaux (voir score.js) :
+//   { tempo: [{ beat, sec, spb }], time: [{ beat, num, den }], key: [{ beat, sf, minor }] }
+function scoreMeta(tempos, signatures, division) {
+  if (division & 0x8000) return null; // division SMPTE : pas de notion de temps musical
+  const ppq = division;
+  const beatOf = (tick) => tick / ppq;
+  const dedupe = (list, same) => {
+    const out = [];
+    for (const x of [...list].sort((a, b) => a.tick - b.tick)) {
+      const prev = out[out.length - 1];
+      if (prev && prev.tick === x.tick) out[out.length - 1] = x;
+      else if (!prev || !same(prev, x)) out.push(x);
+    }
+    return out;
+  };
+  return {
+    tempo: tempoSegments(tempos, ppq).map((s) => ({ beat: beatOf(s.tick), sec: s.sec, spb: s.us / 1e6 })),
+    time: dedupe(signatures.time, (a, b) => a.num === b.num && a.den === b.den).map((t) => ({ beat: beatOf(t.tick), num: t.num, den: t.den })),
+    key: dedupe(signatures.key, (a, b) => a.sf === b.sf && a.minor === b.minor).map((k) => ({ beat: beatOf(k.tick), sf: k.sf, minor: k.minor })),
+  };
 }

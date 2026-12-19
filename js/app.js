@@ -1,10 +1,15 @@
 import { parseMidi } from './midi-file.js';
 import { Library, DEMO_ID } from './library.js';
-import { buildSong, guessAssignment, demoParts, ASSIGN_LABELS } from './song.js';
+import { buildSong, guessAssignment, demoParts, demoMeta, ASSIGN_LABELS } from './song.js';
 import { Player } from './player.js';
 import { Renderer, noteName, HAND_COLORS } from './renderer.js';
 import { Effects } from './effects.js';
-import { CATALOG, LEVELS, catalogParts, loadCatalogFile } from './catalog.js';
+import { CATALOG, LEVELS, catalogParts, catalogMeta, loadCatalogFile } from './catalog.js';
+import { buildScore } from './score.js';
+import { ScoreView } from './score-view.js';
+import { ReadingTrainer, READING_LEVELS, readingName } from './reading.js';
+import { ReadingView } from './reading-view.js';
+import { LETTERS } from './score.js';
 import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
@@ -64,6 +69,10 @@ const player = new Player({
 function userNoteOn(midi, velocity, fromPiano) {
   if (!fromPiano) synth.noteOn(midi, velocity);
   recorder.noteOn(midi, velocity);
+  if (reading.trainer) {
+    pressed.set(midi, reading.trainer.done ? 'free' : readingAnswer({ midi }) ? 'good' : 'wrong');
+    return;
+  }
   const result = player.userNoteOn(midi);
   pressed.set(midi, result);
   if (result === 'good') onGoodNote(midi, player.lastHit);
@@ -251,17 +260,20 @@ function ask({ title, message = '', input = null, okLabel = 'OK', danger = false
 const library = new Library();
 let current = null; // entrée de la bibliothèque en cours de lecture
 
-function partsOf(entry) {
-  if (entry.id === DEMO_ID) return demoParts();
-  if (entry.data) return parseMidi(entry.data).parts;
-  return catalogParts(entry.catalog);
+// Parties et informations de partition (mesures, armure) d'un morceau
+function sourceOf(entry) {
+  if (entry.id === DEMO_ID) return { parts: demoParts(), meta: demoMeta() };
+  if (entry.data) return parseMidi(entry.data);
+  return { parts: catalogParts(entry.catalog), meta: catalogMeta(entry.catalog) };
 }
+const partsOf = (entry) => sourceOf(entry).parts;
 
 async function openEntry(entry) {
   try {
-    const parts = partsOf(entry);
+    const { parts, meta } = sourceOf(entry);
     if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
     const song = buildSong(entry.title, parts, entry.assign);
+    song.meta = meta;
     current = entry;
     loadSong(song);
     applySettings(entry.settings);
@@ -436,6 +448,8 @@ function setLibTab(tab) {
   $('libTools').hidden = tab !== 'mine';
   $('libFoot').hidden = tab !== 'mine';
   $('catalogView').hidden = tab !== 'catalog';
+  $('readingSetup').hidden = tab !== 'reading';
+  if (tab === 'reading') renderReadingSetup();
   renderLibrary();
 }
 $('libTabs').addEventListener('click', (e) => {
@@ -651,7 +665,9 @@ async function deleteEntry(e) {
 function showLibrary(show = true) {
   $('library').hidden = !show;
   document.body.classList.toggle('in-library', show);
+  syncLayout();
   if (show) {
+    if (reading.trainer) closeReading(false);
     if (player.playing) togglePlay();
     $('btnCloseLibrary').hidden = false; // sans morceau : jeu libre sur le clavier (pour s'enregistrer)
     $('btnCloseLibrary').title = player.song ? 'Retour au morceau' : 'Jouer librement';
@@ -698,6 +714,7 @@ function saveSettings() {
 
 function loadSong(song) {
   player.load(song);
+  scoreFor = null;
   applyKeyboardRange();
   $('songTitle').textContent = song.name;
   $('endCard').hidden = true;
@@ -763,7 +780,7 @@ $('btnAgain').onclick = () => {
 $('btnCloseEnd').onclick = () => ($('endCard').hidden = true);
 
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]') || !$('library').hidden) return;
+  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]') || !$('library').hidden || reading.trainer) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return;
   e.preventDefault();
   document.activeElement?.blur();
@@ -985,6 +1002,7 @@ $('volume').addEventListener('input', (e) => {
   paintRange(e.target);
 });
 $('showNames').addEventListener('change', (e) => (renderer.showNames = e.target.checked));
+$('scoreNames').addEventListener('change', (e) => (scoreView.showNames = e.target.checked));
 $('lookahead').addEventListener('input', (e) => {
   renderer.lookahead = +e.target.value;
   paintRange(e.target);
@@ -995,17 +1013,303 @@ function paintRange(el) {
   const p = ((el.value - el.min) / (el.max - el.min)) * 100;
   el.style.setProperty('--p', `${p}%`);
 }
+// --- Partition ---
+const scoreView = new ScoreView($('scoreCanvas'));
+let view = 'notes'; // 'notes' | 'both' | 'score'
+let scoreFor = null; // morceau dont la partition est affichée
+
+function setView(v, save = true) {
+  view = v;
+  setActive($('viewSeg'), $('viewSeg').querySelector(`[data-view="${v}"]`));
+  syncLayout();
+  if (save) savePrefs();
+}
+$('viewSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setView(b.dataset.view);
+});
+
+// Construit la partition du morceau en cours (une seule fois par morceau)
+function ensureScore() {
+  const song = player.song;
+  if (!song || scoreFor === song) return;
+  try {
+    scoreView.setScore(buildScore(song, song.meta));
+    scoreFor = song;
+  } catch (err) {
+    console.error(err);
+    toast('Impossible d’afficher la partition de ce morceau.');
+    setView('notes');
+  }
+}
+
+// Répartition de l'écran : barres du haut, partition, notes qui tombent, clavier
+function syncLayout() {
+  const chromeH = $('chrome').getBoundingClientRect().height;
+  const root = document.documentElement.style;
+  root.setProperty('--kb-h', `${renderer.kbH}px`);
+  const showScore = view !== 'notes' && !!player.song && $('library').hidden && !reading.trainer;
+  $('scoreWrap').hidden = !showScore;
+  let inset = chromeH;
+  if (showScore) {
+    const avail = renderer.h - chromeH - renderer.kbH;
+    const h = view === 'score'
+      ? Math.max(130, Math.min(avail - 24, 440))
+      : Math.max(130, Math.min(avail * 0.46, 300));
+    root.setProperty('--score-h', `${Math.round(h)}px`);
+    inset = chromeH + h + 16;
+    ensureScore();
+    scoreView.resize();
+  }
+  renderer.topInset = inset;
+  renderer.clipTop = showScore ? inset - 8 : 0;
+  root.setProperty('--notes-top', `${inset}px`);
+}
+
+// Toucher la partition : aller au début de cette mesure
+$('scoreCanvas').addEventListener('pointerdown', (e) => {
+  if (!player.song || !scoreFor) return;
+  const r = $('scoreCanvas').getBoundingClientRect();
+  const bar = scoreView.barAtX(e.clientX - r.left, player.time);
+  if (!bar) return;
+  player.seek(Math.max(player.startTime, bar.sec - 0.05));
+  updateStats();
+});
+
+// --- Lecture de notes ---
+const READ_KEY = 'notes-filantes-reading';
+const readingView = new ReadingView($('readCanvas'));
+const reading = {
+  trainer: null,
+  clef: 'treble',
+  level: 1,
+  length: 20,
+  state: 'idle',
+  changedAt: 0,
+  hint: false,
+  alter: 0,
+  hintKeys: new Map(),
+  saved: { stats: {}, best: {} },
+};
+try {
+  Object.assign(reading.saved, JSON.parse(localStorage.getItem(READ_KEY) || '{}'));
+  for (const k of ['clef', 'level', 'length']) if (reading.saved[k]) reading[k] = reading.saved[k];
+} catch {
+  /* données illisibles : on repart de zéro */
+}
+function saveReading() {
+  try {
+    localStorage.setItem(READ_KEY, JSON.stringify({ ...reading.saved, clef: reading.clef, level: reading.level, length: reading.length }));
+  } catch {
+    /* stockage indisponible */
+  }
+}
+const CLEF_LABELS = { treble: 'Clé de sol', bass: 'Clé de fa', both: 'Les deux clés' };
+
+function renderReadingSetup() {
+  setActive($('readClefSeg'), $('readClefSeg').querySelector(`[data-clef="${reading.clef}"]`));
+  setActive($('readLevelSeg'), $('readLevelSeg').querySelector(`[data-level="${reading.level}"]`));
+  setActive($('readLengthSeg'), $('readLengthSeg').querySelector(`[data-length="${reading.length}"]`));
+  $('readLevelHint').textContent = READING_LEVELS[reading.level];
+  const best = reading.saved.best[`${reading.clef}-${reading.level}`];
+  $('readBest').textContent = best != null ? `Votre record à ce niveau : ${best} % du premier coup.` : '';
+}
+$('readClefSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  reading.clef = b.dataset.clef;
+  saveReading();
+  renderReadingSetup();
+});
+$('readLevelSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  reading.level = +b.dataset.level;
+  saveReading();
+  renderReadingSetup();
+});
+$('readLengthSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  reading.length = +b.dataset.length;
+  saveReading();
+  renderReadingSetup();
+});
+
+// Boutons des noms de notes (Do … Si)
+LETTERS.forEach((name, letter) => {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.dataset.letter = letter;
+  $('readingNames').append(b);
+});
+$('readingNames').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !reading.trainer) return;
+  synth.ensure();
+  const ok = readingAnswer({ letter: +b.dataset.letter, alter: reading.alter });
+  b.classList.remove('ok', 'bad');
+  void b.offsetWidth;
+  b.classList.add(ok ? 'ok' : 'bad');
+  setTimeout(() => b.classList.remove('ok', 'bad'), 450);
+});
+$('readingAlter').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  reading.alter = +b.dataset.alter;
+  setActive($('readingAlter'), b);
+});
+function resetAlter() {
+  reading.alter = 0;
+  setActive($('readingAlter'), $('readingAlter').querySelector('[data-alter="0"]'));
+}
+
+function startReading() {
+  synth.ensure();
+  if (player.playing) togglePlay();
+  reading.trainer = new ReadingTrainer({ clef: reading.clef, level: reading.level, length: reading.length, stats: reading.saved.stats });
+  showLibrary(false);
+  document.body.classList.add('in-reading');
+  $('reading').hidden = false;
+  $('readingPlay').hidden = false;
+  $('readingEnd').hidden = true;
+  $('readingAlter').hidden = reading.level < 3;
+  $('readingConfig').textContent = `${CLEF_LABELS[reading.clef]} · Niveau ${reading.level}`;
+  $('readingTotal').textContent = reading.length;
+  resetAlter();
+  setReadingState('idle');
+  setFeedback('Jouez cette note sur le piano, ou touchez son nom.', '');
+  updateReadingStats();
+  // Clavier : moins haut, et juste l'étendue des notes de l'exercice
+  renderer.kbFrac = 0.22;
+  renderer.layout();
+  if (!$('fullKeyboard').checked) {
+    const midis = reading.trainer.pool.map((n) => n.midi);
+    renderer.setRange(Math.min(...midis) - 2, Math.max(...midis) + 2);
+  }
+  syncLayout();
+  requestAnimationFrame(() => readingView.resize());
+}
+
+function closeReading(backToLibrary = true) {
+  reading.trainer = null;
+  reading.hintKeys = new Map();
+  renderer.kbFrac = 0.3;
+  $('reading').hidden = true;
+  document.body.classList.remove('in-reading');
+  applyKeyboardRange();
+  if (backToLibrary) {
+    showLibrary(true);
+    setLibTab('reading');
+  }
+}
+
+function setReadingState(state) {
+  reading.state = state;
+  reading.changedAt = performance.now();
+}
+function setFeedback(text, cls) {
+  $('readingFeedback').textContent = text;
+  $('readingFeedback').className = `reading-feedback ${cls}`;
+}
+
+// Réponse (piano ou nom) : renvoie true si elle est juste
+function readingAnswer(a) {
+  const t = reading.trainer;
+  if (!t || t.done || !t.current) return false;
+  const res = t.answer(a);
+  if (!res) return false;
+  if (res.correct) {
+    const name = readingName(res.expected);
+    setFeedback(res.firstTry ? `${name} : bravo !` : `${name} : c’est ça.`, 'ok');
+    if (a.letter !== undefined) {
+      // Réponse par le nom : on fait entendre la note
+      soundOn(res.expected.midi, 80);
+      setTimeout(() => soundOff(res.expected.midi), 500);
+    }
+    reading.hint = false;
+    reading.hintKeys = new Map();
+    reading.prev = res.expected;
+    setReadingState('ok');
+    resetAlter();
+    if (fxOn()) {
+      const k = renderer.keys.get(res.expected.midi);
+      if (k) effects.burst(k.x + k.w / 2, renderer.kbTop, 'rgba(48,209,88,1)', { count: 18, power: 0.8 });
+    }
+    if (t.done) finishReading();
+  } else {
+    const n = res.expected;
+    setFeedback(res.sameName ? 'Bonne note, mais pas à la bonne octave.' : 'Ce n’est pas cette note. Réessayez !', 'bad');
+    setReadingState('bad');
+    if (t.mistakesOnCurrent >= 2) {
+      reading.hint = true;
+      reading.hintKeys = new Map([[n.midi, n.clef === 'bass' ? 'L' : 'R']]);
+      setFeedback(`C’est un ${readingName(n)} : jouez-le pour continuer.`, 'bad');
+    }
+  }
+  updateReadingStats();
+  return res.correct;
+}
+
+function updateReadingStats() {
+  const t = reading.trainer;
+  if (!t) return;
+  $('readingCount').textContent = t.count;
+  $('readingBar').style.width = `${(t.count / t.length) * 100}%`;
+  const avg = t.times.length ? (t.times.reduce((x, y) => x + y, 0) / t.times.length).toFixed(1).replace('.', ',') : '–';
+  $('readingStats').innerHTML = `<span>Du premier coup <b>${t.firstTry}</b></span><span>Série <b>${t.streak}</b></span><span>Temps moyen <b>${avg} s</b></span>`;
+}
+
+function finishReading() {
+  const t = reading.trainer;
+  const r = t.results;
+  const key = `${reading.clef}-${reading.level}`;
+  const prev = reading.saved.best[key];
+  if (prev == null || r.accuracy > prev) reading.saved.best[key] = r.accuracy;
+  saveReading();
+  $('readingPlay').hidden = true;
+  $('readingEnd').hidden = false;
+  $('readingPct').textContent = r.accuracy;
+  $('readingEndTitle').textContent = r.accuracy >= 95 ? 'Lecture parfaite !' : r.accuracy >= 80 ? 'Très bonne lecture' : r.accuracy >= 60 ? 'Bien, continuez !' : 'Ça viendra avec la pratique';
+  const avg = r.avgTime ? `${r.avgTime.toFixed(1).replace('.', ',')} s par note` : '';
+  const record = prev == null ? 'Premier record à ce niveau.' : r.accuracy > prev ? `Nouveau record ! Avant : ${prev} %.` : `Record : ${prev} %.`;
+  $('readingEndStats').textContent = [`${r.firstTry} / ${r.total} du premier coup`, avg, `meilleure série : ${r.bestStreak}`].filter(Boolean).join(' · ') + `. ${record}`;
+  // Octave en notation française (Do3 = do central)
+  const review = [...new Set(r.toReview.map((n) => `${readingName(n)}${Math.floor(n.step / 7) - 1} (clé de ${n.clef === 'treble' ? 'sol' : 'fa'})`))];
+  $('readingReview').textContent = review.length ? `À revoir : ${review.slice(0, 8).join(', ')}.` : 'Aucune erreur : passez au niveau suivant !';
+  if (r.accuracy >= 90 && fxOn()) effects.celebrate(renderer.w, renderer.kbTop, CELEBRATION_COLORS);
+}
+
+function drawReading(now) {
+  const t = reading.trainer;
+  const since = (now - reading.changedAt) / 1000;
+  // Après une bonne réponse, la note juste s'efface puis la suivante arrive
+  let note = t.current;
+  let state = reading.state;
+  if (state === 'ok' && since < 0.35 && reading.prev) note = reading.prev;
+  else if (state === 'ok') state = 'idle';
+  readingView.draw({ note, clef: reading.clef, state, since: state === 'idle' && reading.state === 'ok' ? since - 0.35 : since, hint: reading.hint });
+}
+
+$('btnReadingStart').onclick = startReading;
+$('btnReadingAgain').onclick = startReading;
+$('btnReadingOptions').onclick = () => closeReading(true);
+$('btnCloseReading').onclick = () => closeReading(true);
+new ResizeObserver(() => readingView.resize()).observe($('readCanvas'));
+
+
 // Étendue du clavier : les 88 touches, ou seulement celles utilisées par le morceau
 function applyKeyboardRange() {
   const song = player.song;
   if ($('fullKeyboard').checked) renderer.setRange(21, 108);
   else if (song) renderer.setRange(song.minMidi - 2, song.maxMidi + 2);
   else renderer.setRange(36, 96);
+  syncLayout();
 }
 $('fullKeyboard').addEventListener('change', applyKeyboardRange);
 
 // Réglages généraux mémorisés sur l'appareil d'une session à l'autre
-const PREFS = ['fullKeyboard', 'showNames', 'fxToggle', 'loopSpeedUp', 'volume', 'lookahead'];
+const PREFS = ['fullKeyboard', 'showNames', 'scoreNames', 'fxToggle', 'loopSpeedUp', 'volume', 'lookahead'];
 function loadPrefs() {
   let saved = {};
   try {
@@ -1013,6 +1317,7 @@ function loadPrefs() {
   } catch {
     /* réglages illisibles : valeurs par défaut */
   }
+  if (['notes', 'both', 'score'].includes(saved.view)) setView(saved.view, false);
   for (const id of PREFS) {
     if (!(id in saved)) continue;
     const el = $(id);
@@ -1024,6 +1329,7 @@ function loadPrefs() {
 function savePrefs() {
   const prefs = {};
   for (const id of PREFS) prefs[id] = $(id).type === 'checkbox' ? $(id).checked : +$(id).value;
+  prefs.view = view;
   try {
     localStorage.setItem('notes-filantes-prefs', JSON.stringify(prefs));
   } catch {
@@ -1041,6 +1347,7 @@ keyboard.labels().then((l) => {
   $('kbHelpFull').innerHTML = `Touches <b>${l.notes}</b> pour jouer une octave (Do → Do),
     <b>${l.down}</b> / <b>${l.up}</b> pour changer d'octave, <b>Espace</b> pour lecture / pause.`;
 });
+
 
 // --- Divers ---
 let toastTimer;
@@ -1077,13 +1384,16 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-new ResizeObserver(() => renderer.resize()).observe($('stage'));
+new ResizeObserver(() => {
+  renderer.resize();
+  syncLayout();
+}).observe($('stage'));
 
 // Hauteur des barres translucides : la zone de notes commence en dessous
 new ResizeObserver(() => {
   const h = $('chrome').getBoundingClientRect().height;
   document.documentElement.style.setProperty('--chrome-h', `${h}px`);
-  renderer.topInset = h;
+  syncLayout();
 }).observe($('chrome'));
 
 // --- Boucle d'animation ---
@@ -1108,17 +1418,29 @@ function frame(now) {
     updateCombo(false);
   }
 
+  const expected = reading.trainer ? reading.hintKeys : player.expected();
   renderer.draw({
     time: player.time,
-    notes: player.song?.notes,
+    notes: reading.trainer || view === 'score' ? null : player.song?.notes,
     // En mode écoute, toutes les notes sont affichées pleinement
     isPracticed: (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A'),
     pressed,
     auto,
-    expected: player.expected(),
+    expected,
     waiting: player.waiting,
     loop: player.loopActive ? player.loop : null,
   }, fxOn() ? effects : null);
+
+  if (!$('scoreWrap').hidden && scoreFor) {
+    scoreView.draw({
+      time: player.time,
+      expectedNotes: player.expectedNotes(),
+      isPracticed: (n) => player.isPracticed(n),
+      waiting: player.waiting,
+      loop: player.loopActive ? player.loop : null,
+    });
+  }
+  if (reading.trainer) drawReading(now);
 
   $('waitBanner').hidden = !(player.playing && player.waiting && player.waitedFor > 1.2);
   if (player.song) {
@@ -1146,7 +1468,7 @@ library
   });
 
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -48,6 +48,8 @@ export class Renderer {
     this.showNames = true;
     this.range = { lo: 36, hi: 96 };
     this.topInset = 0; // hauteur des barres translucides au-dessus du canvas
+    this.clipTop = 0; // rien n'est dessiné au-dessus (partition affichée)
+    this.kbFrac = 0.3; // part maximale de la hauteur occupée par le clavier
     this.resize();
   }
 
@@ -81,7 +83,7 @@ export class Renderer {
     for (let m = lo; m <= hi; m++) if (!isBlack(m)) whites.push(m);
     const ww = this.w / whites.length;
     this.whiteWidth = ww;
-    this.kbH = Math.max(70, Math.min(ww * 5.2, this.h * 0.3, 230));
+    this.kbH = Math.max(70, Math.min(ww * 5.2, this.h * this.kbFrac, 230));
     this.kbTop = this.h - this.kbH;
     this.keys = new Map();
     whites.forEach((m, i) => this.keys.set(m, { x: i * ww, w: ww, black: false }));
@@ -137,7 +139,14 @@ export class Renderer {
     }
 
     this.drawBeams(s);
-    if (s.notes) this.drawNotes(s);
+    if (s.notes) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, this.clipTop, w, kbTop - this.clipTop);
+      ctx.clip();
+      this.drawNotes(s);
+      ctx.restore();
+    }
     this.drawHitLine(s);
     effects?.draw(ctx, w, kbTop);
     this.drawKeyboard(s);
