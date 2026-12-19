@@ -501,7 +501,7 @@ function saveSettings() {
 
 function loadSong(song) {
   player.load(song);
-  renderer.setRange(song.minMidi - 2, song.maxMidi + 2);
+  applyKeyboardRange();
   $('songTitle').textContent = song.name;
   $('endCard').hidden = true;
   $('btnPlay').disabled = false;
@@ -798,6 +798,45 @@ function paintRange(el) {
   const p = ((el.value - el.min) / (el.max - el.min)) * 100;
   el.style.setProperty('--p', `${p}%`);
 }
+// Étendue du clavier : les 88 touches, ou seulement celles utilisées par le morceau
+function applyKeyboardRange() {
+  const song = player.song;
+  if ($('fullKeyboard').checked) renderer.setRange(21, 108);
+  else if (song) renderer.setRange(song.minMidi - 2, song.maxMidi + 2);
+  else renderer.setRange(36, 96);
+}
+$('fullKeyboard').addEventListener('change', applyKeyboardRange);
+
+// Réglages généraux mémorisés sur l'appareil d'une session à l'autre
+const PREFS = ['fullKeyboard', 'showNames', 'fxToggle', 'loopSpeedUp', 'volume', 'lookahead'];
+function loadPrefs() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem('notes-filantes-prefs') || '{}');
+  } catch {
+    /* réglages illisibles : valeurs par défaut */
+  }
+  for (const id of PREFS) {
+    if (!(id in saved)) continue;
+    const el = $(id);
+    if (el.type === 'checkbox') el.checked = !!saved[id];
+    else el.value = saved[id];
+    el.dispatchEvent(new Event(el.type === 'checkbox' ? 'change' : 'input'));
+  }
+}
+function savePrefs() {
+  const prefs = {};
+  for (const id of PREFS) prefs[id] = $(id).type === 'checkbox' ? $(id).checked : +$(id).value;
+  try {
+    localStorage.setItem('notes-filantes-prefs', JSON.stringify(prefs));
+  } catch {
+    /* stockage indisponible */
+  }
+}
+for (const id of PREFS) $(id).addEventListener($(id).type === 'checkbox' ? 'change' : 'input', savePrefs);
+loadPrefs();
+applyKeyboardRange();
+
 for (const el of document.querySelectorAll('input[type=range]')) paintRange(el);
 
 keyboard.labels().then((l) => {

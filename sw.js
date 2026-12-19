@@ -1,8 +1,8 @@
-// Service worker : permet l'installation et l'utilisation hors ligne.
-// Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
+﻿// Service worker : permet l'installation et l'utilisation hors ligne.
+// StratÃ©gie Â« rÃ©seau d'abord Â» : toujours la derniÃ¨re version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v4';
+const CACHE = 'notes-filantes-v5';
 const ASSETS = [
   './',
   'index.html',
@@ -38,7 +38,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   event.respondWith(
-    // « no-cache » : revérifie auprès du serveur pour ne jamais servir une version périmée
+    // Â« no-cache Â» : revÃ©rifie auprÃ¨s du serveur pour ne jamais servir une version pÃ©rimÃ©e
     fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) {
