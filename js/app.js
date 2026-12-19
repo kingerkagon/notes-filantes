@@ -2,7 +2,8 @@ import { parseMidi } from './midi-file.js';
 import { Library, DEMO_ID } from './library.js';
 import { buildSong, guessAssignment, demoParts, ASSIGN_LABELS } from './song.js';
 import { Player } from './player.js';
-import { Renderer, noteName } from './renderer.js';
+import { Renderer, noteName, HAND_COLORS } from './renderer.js';
+import { Effects } from './effects.js';
 import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
 
@@ -10,6 +11,7 @@ const $ = (id) => document.getElementById(id);
 
 const synth = new Synth();
 const renderer = new Renderer($('canvas'));
+const effects = new Effects();
 const pressed = new Map(); // touches enfoncées par l'utilisateur : midi -> 'good' | 'wrong' | 'free'
 const auto = new Map(); // touches jouées par l'appli : midi -> main
 const autoCount = new Map();
@@ -58,8 +60,72 @@ const player = new Player({
 // --- Notes jouées par l'utilisateur ---
 function userNoteOn(midi, velocity, fromPiano) {
   if (!fromPiano) synth.noteOn(midi, velocity);
-  pressed.set(midi, player.userNoteOn(midi));
+  const result = player.userNoteOn(midi);
+  pressed.set(midi, result);
+  if (result === 'good') onGoodNote(midi, player.lastHit);
+  else if (result === 'wrong') onWrongNote(midi);
   updateStats();
+}
+
+// --- Effets spéciaux et combo ---
+const QUALITY = {
+  perfect: { label: 'Parfait !', color: 'rgba(255,214,10,1)', size: 24, power: 1.25, count: 36 },
+  great: { label: 'Super !', color: 'rgba(100,210,255,1)', size: 20, power: 1, count: 26 },
+  good: { label: 'Bien', color: 'rgba(48,209,88,1)', size: 17, power: 0.75, count: 16 },
+};
+const CELEBRATION_COLORS = ['rgba(255,214,10,1)', 'rgba(10,132,255,1)', 'rgba(255,128,40,1)', 'rgba(48,209,88,1)', 'rgba(191,90,242,1)'];
+let combo = 0;
+let bestCombo = 0;
+const fxOn = () => $('fxToggle').checked;
+
+function onGoodNote(midi, hit) {
+  combo++;
+  bestCombo = Math.max(bestCombo, combo);
+  updateCombo(true);
+  if (!fxOn() || !hit) return;
+  const k = renderer.keys.get(midi);
+  if (!k) return;
+  const x = k.x + k.w / 2;
+  const y = renderer.kbTop;
+  const q = QUALITY[hit.quality] || QUALITY.good;
+  const color = (HAND_COLORS[hit.note.hand] || HAND_COLORS.A).glow;
+  effects.burst(x, y, color, { count: q.count, power: q.power });
+  effects.burst(x, y, 'rgba(255,255,255,1)', { count: 8, power: q.power * 0.7 });
+  effects.ring(x, y, color, k.w * 1.4 + 34);
+  effects.beam(x, k.w, color);
+  if (hit.chordDone) effects.text(x, y - 34, q.label, q.color, q.size);
+
+  const milestone = combo === 10 || combo === 25 || combo === 50 || (combo >= 100 && combo % 50 === 0);
+  if (milestone) {
+    effects.celebrate(renderer.w, renderer.kbTop, CELEBRATION_COLORS);
+    effects.text(renderer.w / 2, renderer.kbTop * 0.5, `Combo ×${combo} !`, 'rgba(255,214,10,1)', 40);
+  }
+}
+
+function onWrongNote(midi) {
+  combo = 0;
+  updateCombo(false);
+  if (!fxOn()) return;
+  const k = renderer.keys.get(midi);
+  if (k) effects.burst(k.x + k.w / 2, renderer.kbTop, 'rgba(255,69,58,1)', { count: 8, power: 0.35 });
+}
+
+function updateCombo(pop) {
+  const el = $('combo');
+  $('comboN').textContent = combo;
+  el.classList.toggle('show', combo >= 3 && player.mode !== 'listen');
+  el.classList.toggle('hot', combo >= 25);
+  if (pop && combo >= 3) {
+    el.classList.remove('pop');
+    void el.offsetWidth; // relance l'animation
+    el.classList.add('pop');
+  }
+}
+
+function resetCombo() {
+  combo = 0;
+  bestCombo = 0;
+  updateCombo(false);
 }
 function userNoteOff(midi, fromPiano) {
   if (!fromPiano) synth.noteOff(midi);
@@ -272,6 +338,25 @@ function bestText(best = {}) {
   return parts.length ? `Record : ${parts.join(' · ')}` : '';
 }
 
+const stroke = (d) =>
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICONS = {
+  pencil: stroke('M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3zM13.5 8.5l2 2'),
+  tracks: stroke('M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01'),
+  trash: stroke('M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'),
+};
+
+// Pochette colorée propre à chaque titre, façon Apple Music
+const ART = [
+  ['#5E5CE6', '#0A84FF'], ['#FF375F', '#FF9F0A'], ['#30D158', '#64D2FF'], ['#BF5AF2', '#5E5CE6'],
+  ['#FF9F0A', '#FFD60A'], ['#64D2FF', '#5E5CE6'], ['#FF453A', '#BF5AF2'], ['#0A84FF', '#30D158'],
+];
+function artColors(title) {
+  let h = 0;
+  for (const c of title) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return ART[h % ART.length];
+}
+
 async function renderLibrary() {
   const entries = await library.all();
   const q = $('libSearch').value.trim().toLowerCase();
@@ -288,23 +373,29 @@ async function renderLibrary() {
   if (!list.length) {
     box.innerHTML = `<div class="lib-empty">${q ? 'Aucun morceau ne correspond à la recherche.' : ''}</div>`;
   }
-  for (const e of list) {
+  list.forEach((e, i) => {
     const item = document.createElement('div');
     item.className = 'lib-item' + (current?.id === e.id ? ' current' : '');
+    item.style.animationDelay = `${Math.min(i, 12) * 25}ms`;
     const meta = [fmt(e.duration || 0), `${e.noteCount || '?'} notes`, e.lastPlayed ? `joué ${ago(e.lastPlayed)}` : 'jamais joué'];
+    const [ca, cb] = artColors(e.title);
+    const best = bestText(e.best);
     item.innerHTML = `
       <button class="lib-open" title="Jouer ce morceau">
-        <span class="lib-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>
+        <span class="art" style="--a:${ca};--b:${cb}">
+          <svg class="note-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.3a1 1 0 0 1 .78-.98l10-2.2A1 1 0 0 1 19 4.1v11.4a2.5 2.5 0 1 1-2-2.45V7.3l-8 1.76z"/></svg>
+          <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.1a1 1 0 0 1 1.5-.9l10 6.4a1.6 1.6 0 0 1 0 2.8l-10 6.4A1 1 0 0 1 8 18.9z"/></svg>
+        </span>
         <span class="lib-text">
           <div class="lib-title"></div>
           <div class="lib-meta">${meta.join(' · ')}</div>
-          <div class="lib-meta record">${bestText(e.best)}</div>
+          ${best ? `<div class="lib-meta record">${best}</div>` : ''}
         </span>
       </button>
       <div class="lib-actions">
-        <button data-act="rename" title="Renommer" aria-label="Renommer">✎</button>
-        <button data-act="tracks" title="Choisir les pistes des mains" aria-label="Pistes">♫</button>
-        ${e.builtin ? '' : '<button data-act="delete" class="danger" title="Supprimer" aria-label="Supprimer">🗑</button>'}
+        <button data-act="rename" title="Renommer" aria-label="Renommer">${ICONS.pencil}</button>
+        <button data-act="tracks" title="Choisir les pistes des mains" aria-label="Pistes">${ICONS.tracks}</button>
+        ${e.builtin ? '' : `<button data-act="delete" class="danger" title="Supprimer" aria-label="Supprimer">${ICONS.trash}</button>`}
       </div>`;
     item.querySelector('.lib-title').textContent = e.title;
     item.querySelector('.lib-open').onclick = () => openEntry(e);
@@ -312,7 +403,7 @@ async function renderLibrary() {
     item.querySelector('[data-act=tracks]').onclick = () => editTracks(e);
     item.querySelector('[data-act=delete]')?.addEventListener('click', () => deleteEntry(e));
     box.append(item);
-  }
+  });
 
   const own = entries.filter((e) => !e.builtin);
   const size = own.reduce((s, e) => s + (e.size || 0), 0);
@@ -364,6 +455,7 @@ async function deleteEntry(e) {
 
 function showLibrary(show = true) {
   $('library').hidden = !show;
+  document.body.classList.toggle('in-library', show);
   if (show) {
     if (player.playing) togglePlay();
     $('btnCloseLibrary').hidden = !player.song;
@@ -492,6 +584,7 @@ function setMode(mode) {
   player.setMode(mode);
   for (const b of $('handSeg').querySelectorAll('button')) b.disabled = mode === 'listen';
   updateStats();
+  updateCombo(false);
 }
 
 function setHands(hands) {
@@ -519,6 +612,7 @@ function setTempo(pct) {
   $('tempo').value = pct;
   player.speed = pct / 100;
   $('tempoLabel').textContent = `${pct} %`;
+  paintRange($('tempo'));
   saveSettings();
 }
 $('tempo').addEventListener('input', (e) => setTempo(+e.target.value));
@@ -612,15 +706,37 @@ function showEnd(s) {
       current.best[player.mode] = pct;
       library.put(current).catch(() => {});
       record = prev == null
-        ? '<br><span class="record">Premier record enregistré !</span>'
-        : `<br><span class="record">Nouveau record ! (avant : ${prev} %)</span>`;
+        ? '<br><span class="record">Premier record enregistré</span>'
+        : `<br><span class="record">Nouveau record ! Avant : ${prev} %</span>`;
     } else {
-      record = `<br><span class="muted">Record : ${prev} %</span>`;
+      record = `<br>Record : ${prev} %`;
     }
   }
-  $('endStats').innerHTML = `Précision : <b>${pct} %</b><br>
-    <span class="muted">${s.correct} justes · ${s.wrong} fausses${player.mode === 'rhythm' ? ` · ${s.missed} ratées` : ''}</span>${record}`;
+
+  $('endTitle').textContent =
+    pct >= 95 ? 'Magnifique !' : pct >= 85 ? 'Très bien joué !' : pct >= 65 ? 'Bien joué' : 'Continuez, ça vient !';
+  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  const parts = [plural(s.correct, 'juste'), plural(s.wrong, 'fausse')];
+  if (player.mode === 'rhythm') parts.push(plural(s.missed, 'ratée'));
+  $('endStats').innerHTML = `${parts.join(' · ')}<br>Meilleur combo : ${bestCombo}${record}`;
   $('endCard').hidden = false;
+
+  // Anneau de précision animé + compteur
+  const ring = $('ringFg');
+  const C = 2 * Math.PI * 52;
+  ring.style.transition = 'none';
+  ring.style.strokeDashoffset = C;
+  void ring.getBoundingClientRect();
+  ring.style.transition = '';
+  requestAnimationFrame(() => (ring.style.strokeDashoffset = C * (1 - pct / 100)));
+  const t0 = performance.now();
+  const count = (now) => {
+    const k = Math.min(1, (now - t0) / 1200);
+    $('ringPct').textContent = Math.round(pct * (1 - (1 - k) ** 3));
+    if (k < 1) requestAnimationFrame(count);
+  };
+  requestAnimationFrame(count);
+  if (pct >= 90 && fxOn()) effects.celebrate(renderer.w, renderer.kbTop, CELEBRATION_COLORS);
 }
 
 // --- État de la connexion MIDI et réglages ---
@@ -667,9 +783,22 @@ $('outputSelect').addEventListener('change', (e) => {
   synth.allOff();
   midi_.setOutput(e.target.value);
 });
-$('volume').addEventListener('input', (e) => synth.setVolume(+e.target.value));
+$('volume').addEventListener('input', (e) => {
+  synth.setVolume(+e.target.value);
+  paintRange(e.target);
+});
 $('showNames').addEventListener('change', (e) => (renderer.showNames = e.target.checked));
-$('lookahead').addEventListener('input', (e) => (renderer.lookahead = +e.target.value));
+$('lookahead').addEventListener('input', (e) => {
+  renderer.lookahead = +e.target.value;
+  paintRange(e.target);
+});
+
+// Remplissage des curseurs (partie à gauche du bouton en blanc)
+function paintRange(el) {
+  const p = ((el.value - el.min) / (el.max - el.min)) * 100;
+  el.style.setProperty('--p', `${p}%`);
+}
+for (const el of document.querySelectorAll('input[type=range]')) paintRange(el);
 
 keyboard.labels().then((l) => {
   $('kbHelp').textContent = l.notes;
@@ -714,13 +843,34 @@ document.addEventListener('visibilitychange', () => {
 
 new ResizeObserver(() => renderer.resize()).observe($('stage'));
 
+// Hauteur des barres translucides : la zone de notes commence en dessous
+new ResizeObserver(() => {
+  const h = $('chrome').getBoundingClientRect().height;
+  document.documentElement.style.setProperty('--chrome-h', `${h}px`);
+  renderer.topInset = h;
+}).observe($('chrome'));
+
 // --- Boucle d'animation ---
 let last = performance.now();
 let lastStatsUpdate = 0;
+let lastStats = null;
+let lastMissed = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   player.update(dt);
+  effects.update(dt);
+
+  // Combo : remis à zéro au redémarrage et quand une note est ratée
+  if (player.stats !== lastStats) {
+    lastStats = player.stats;
+    lastMissed = 0;
+    resetCombo();
+  } else if (player.stats && player.stats.missed > lastMissed) {
+    lastMissed = player.stats.missed;
+    combo = 0;
+    updateCombo(false);
+  }
 
   renderer.draw({
     time: player.time,
@@ -732,12 +882,13 @@ function frame(now) {
     expected: player.expected(),
     waiting: player.waiting,
     loop: player.loopActive ? player.loop : null,
-  });
+  }, fxOn() ? effects : null);
 
-  $('waitBanner').hidden = !(player.playing && player.waiting);
+  $('waitBanner').hidden = !(player.playing && player.waiting && player.waitedFor > 1.2);
   if (player.song) {
     const span = player.endTime - player.startTime;
     if (!seeking) $('seek').value = Math.round(((player.time - player.startTime) / span) * 1000);
+    paintRange($('seek'));
     $('timeLabel').textContent = fmt(player.time);
   }
   if (now - lastStatsUpdate > 250) {

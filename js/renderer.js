@@ -4,12 +4,17 @@ const NAMES = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol�
 export const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
 export const noteName = (m) => `${NAMES[m % 12]}${Math.floor(m / 12) - 2}`; // Do3 = do central
 
-const COLORS = {
-  R: { main: '#3fc5f0', dark: '#1f8fb8', glow: 'rgba(63,197,240,0.55)' },
-  L: { main: '#ff8a4c', dark: '#d0602a', glow: 'rgba(255,138,76,0.55)' },
-  A: { main: 'rgba(170,170,210,0.35)', dark: 'rgba(130,130,170,0.35)', glow: 'rgba(170,170,210,0.2)' },
+const FONT = '-apple-system, "SF Pro Text", "Segoe UI Variable Text", system-ui, sans-serif';
+
+// Palette inspirée des couleurs système d'Apple (mode sombre)
+export const HAND_COLORS = {
+  R: { top: '#64D2FF', bottom: '#0A84FF', glow: 'rgba(10,132,255,1)', key: '#3aa0ff' },
+  L: { top: '#FFB340', bottom: '#FF6B2C', glow: 'rgba(255,128,40,1)', key: '#ff8a3d' },
+  A: { top: 'rgba(160,160,190,0.5)', bottom: 'rgba(110,110,140,0.45)', glow: 'rgba(160,160,200,1)', key: '#8e8ea8' },
 };
-const PRESS = { good: '#4ee08a', wrong: '#ff5468', free: '#9fb3ff' };
+export const GOOD = { top: '#7CF0A2', bottom: '#30D158', glow: 'rgba(48,209,88,1)', key: '#30D158' };
+const WRONG = '#FF453A';
+const FREE = '#BF9BFF';
 
 function roundRect(ctx, x, y, w, h, r) {
   r = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -22,6 +27,19 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Rectangle arrondi seulement en bas (touches de piano)
+function keyShape(ctx, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.closePath();
+}
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -29,6 +47,7 @@ export class Renderer {
     this.lookahead = 3; // secondes de morceau visibles au-dessus du clavier
     this.showNames = true;
     this.range = { lo: 36, hi: 96 };
+    this.topInset = 0; // hauteur des barres translucides au-dessus du canvas
     this.resize();
   }
 
@@ -46,7 +65,7 @@ export class Renderer {
   }
 
   resize() {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = this.canvas.getBoundingClientRect();
     this.w = Math.max(1, rect.width);
     this.h = Math.max(1, rect.height);
@@ -62,97 +81,155 @@ export class Renderer {
     for (let m = lo; m <= hi; m++) if (!isBlack(m)) whites.push(m);
     const ww = this.w / whites.length;
     this.whiteWidth = ww;
-    this.kbH = Math.max(60, Math.min(ww * 5, this.h * 0.3, 210));
+    this.kbH = Math.max(70, Math.min(ww * 5.2, this.h * 0.3, 230));
     this.kbTop = this.h - this.kbH;
     this.keys = new Map();
     whites.forEach((m, i) => this.keys.set(m, { x: i * ww, w: ww, black: false }));
-    const bw = ww * 0.6;
+    const bw = ww * 0.58;
+    // Décalage léger des touches noires, comme sur un vrai piano
+    const shift = { 1: -0.08, 3: 0.08, 6: -0.1, 8: 0, 10: 0.1 };
     for (let m = lo; m <= hi; m++) {
       if (!isBlack(m)) continue;
       const right = this.keys.get(m + 1);
-      this.keys.set(m, { x: right.x - bw / 2, w: bw, black: true });
+      this.keys.set(m, { x: right.x - bw / 2 + shift[m % 12] * bw, w: bw, black: true });
     }
+
+    // Fond pré-calculé
+    const ctx = this.ctx;
+    this.bg = ctx.createLinearGradient(0, 0, 0, this.kbTop);
+    this.bg.addColorStop(0, '#05060a');
+    this.bg.addColorStop(0.55, '#0b0d18');
+    this.bg.addColorStop(1, '#141830');
+    this.vignette = ctx.createRadialGradient(this.w / 2, this.kbTop, 0, this.w / 2, this.kbTop, Math.max(this.w, this.kbTop) * 0.8);
+    this.vignette.addColorStop(0, 'rgba(94,92,230,0.16)');
+    this.vignette.addColorStop(1, 'rgba(94,92,230,0)');
+  }
+
+  keyCenter(m) {
+    const k = this.keys.get(m);
+    return k ? k.x + k.w / 2 : null;
   }
 
   keyAt(x, y) {
     if (y < this.kbTop) return null;
-    if (y < this.kbTop + this.kbH * 0.62) {
+    if (y < this.kbTop + this.kbH * 0.63) {
       for (const [m, k] of this.keys) if (k.black && x >= k.x && x < k.x + k.w) return m;
     }
     for (const [m, k] of this.keys) if (!k.black && x >= k.x && x < k.x + k.w) return m;
     return null;
   }
 
-  draw(s) {
+  draw(s, effects) {
     const { ctx, w, h, kbTop } = this;
     ctx.clearRect(0, 0, w, h);
 
-    // Fond et repères d'octave
-    const bg = ctx.createLinearGradient(0, 0, 0, kbTop);
-    bg.addColorStop(0, '#0d0f1e');
-    bg.addColorStop(1, '#181c36');
-    ctx.fillStyle = bg;
+    ctx.fillStyle = this.bg;
     ctx.fillRect(0, 0, w, kbTop);
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillStyle = this.vignette;
+    ctx.fillRect(0, 0, w, kbTop);
+
+    // Couloirs discrets (une ligne par Do et par Fa)
     for (const [m, k] of this.keys) {
-      if (m % 12 === 0) ctx.fillRect(Math.round(k.x), 0, 1, kbTop);
-      else if (m % 12 === 5) ctx.fillRect(Math.round(k.x), 0, 1, kbTop);
+      if (m % 12 === 0 || m % 12 === 5) {
+        ctx.fillStyle = m % 12 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.03)';
+        ctx.fillRect(Math.round(k.x), 0, 1, kbTop);
+      }
     }
 
+    this.drawBeams(s);
     if (s.notes) this.drawNotes(s);
-
-    // Ligne de jeu
-    const line = ctx.createLinearGradient(0, kbTop - 10, 0, kbTop);
-    line.addColorStop(0, 'rgba(120,160,255,0)');
-    line.addColorStop(1, s.waiting ? 'rgba(255,214,102,0.55)' : 'rgba(120,160,255,0.45)');
-    ctx.fillStyle = line;
-    ctx.fillRect(0, kbTop - 10, w, 10);
-
+    this.drawHitLine(s);
+    effects?.draw(ctx, w, kbTop);
     this.drawKeyboard(s);
+  }
+
+  // Lumière douce au-dessus des touches enfoncées
+  drawBeams(s) {
+    const { ctx, kbTop } = this;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const drawBeam = (m, color, strength) => {
+      const k = this.keys.get(m);
+      if (!k) return;
+      const grad = ctx.createLinearGradient(0, kbTop, 0, kbTop - kbTop * 0.35);
+      grad.addColorStop(0, color.replace(/[\d.]+\)$/, `${0.3 * strength})`));
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(k.x, kbTop - kbTop * 0.35, k.w, kbTop * 0.35);
+    };
+    for (const [m, kind] of s.pressed) {
+      drawBeam(m, kind === 'good' ? GOOD.glow : kind === 'wrong' ? 'rgba(255,69,58,1)' : 'rgba(191,155,255,1)', 1);
+    }
+    for (const [m, hand] of s.auto) drawBeam(m, (HAND_COLORS[hand] || HAND_COLORS.A).glow, 0.6);
+    ctx.restore();
   }
 
   drawNotes(s) {
     const { ctx, kbTop } = this;
-    const pps = kbTop / this.lookahead;
-    const horizon = s.time + this.lookahead;
+    // La fenêtre d'anticipation correspond à la zone visible sous les barres translucides
+    const pps = Math.max(40, kbTop - this.topInset) / this.lookahead;
+    const horizon = s.time + kbTop / pps + 0.1;
 
     for (const n of s.notes) {
       if (n.start > horizon) break;
-      if (n.end < s.time) continue;
+      if (n.end < s.time - 0.05) continue;
       const k = this.keys.get(n.midi);
       if (!k) continue;
 
       let yBottom = kbTop - (n.start - s.time) * pps;
       const yTop = kbTop - (n.end - s.time) * pps;
       if (yBottom > kbTop) yBottom = kbTop;
-      const hgt = Math.max(4, yBottom - yTop);
+      const hgt = Math.max(6, yBottom - yTop);
+      if (yBottom - hgt > kbTop) continue;
 
       const practiced = s.isPracticed(n);
-      const c = COLORS[n.hand] || COLORS.A;
-      const pad = Math.max(1, k.w * 0.08);
+      const c = n.hit ? GOOD : HAND_COLORS[n.hand] || HAND_COLORS.A;
+      const pad = Math.max(1.5, k.w * (k.black ? 0.06 : 0.1));
       const x = k.x + pad;
       const nw = k.w - pad * 2;
+      const y = yBottom - hgt;
+      const r = Math.min(7, nw / 2.6);
 
       const outsideLoop = s.loop && (n.start < s.loop.a - 0.001 || n.start >= s.loop.b);
-      ctx.globalAlpha = outsideLoop ? 0.15 : n.missed ? 0.3 : practiced || n.hand === 'A' ? 1 : 0.45;
-      if (n.hit) {
-        ctx.shadowColor = PRESS.good;
-        ctx.shadowBlur = 14;
-      } else if (practiced) {
+      let alpha = practiced || n.hand === 'A' ? 1 : 0.4;
+      if (n.missed) alpha = 0.25;
+      if (outsideLoop) alpha = 0.12;
+      ctx.globalAlpha = alpha;
+
+      // Halo pour les notes proches du clavier
+      const near = practiced && !n.missed && yBottom > kbTop - pps * 0.9;
+      if (near || n.hit) {
         ctx.shadowColor = c.glow;
-        ctx.shadowBlur = 8;
+        ctx.shadowBlur = n.hit ? 22 : 14;
       }
-      ctx.fillStyle = n.hit ? PRESS.good : k.black ? c.dark : c.main;
-      roundRect(ctx, x, yBottom - hgt, nw, hgt, Math.min(6, nw / 3));
+      const grad = ctx.createLinearGradient(0, y, 0, yBottom);
+      grad.addColorStop(0, c.top);
+      grad.addColorStop(1, c.bottom);
+      ctx.fillStyle = grad;
+      roundRect(ctx, x, y, nw, hgt, r);
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      if (this.showNames && practiced && nw >= 16 && hgt >= 18) {
-        ctx.fillStyle = 'rgba(10,12,25,0.8)';
-        ctx.font = `600 ${Math.min(12, nw * 0.38)}px system-ui, sans-serif`;
+      // Reflet brillant sur le bord gauche et en haut
+      if (hgt > 10 && nw > 6) {
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        roundRect(ctx, x + 1.5, y + 1.5, Math.max(2, nw * 0.22), hgt - 3, r);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+        ctx.lineWidth = 1;
+        roundRect(ctx, x + 0.5, y + 0.5, nw - 1, hgt - 1, r);
+        ctx.stroke();
+      }
+
+      if (this.showNames && practiced && nw >= 16 && hgt >= 22) {
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.font = `600 ${Math.min(12, nw * 0.36)}px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
-        ctx.fillText(NAMES[n.midi % 12], x + nw / 2, yBottom - 3);
+        ctx.shadowColor = 'rgba(0,0,0,0.35)';
+        ctx.shadowBlur = 3;
+        ctx.fillText(NAMES[n.midi % 12], x + nw / 2, yBottom - 5);
+        ctx.shadowBlur = 0;
       }
     }
     ctx.globalAlpha = 1;
@@ -165,72 +242,160 @@ export class Renderer {
 
   drawLoopMarker(t, now, pps, label) {
     const y = this.kbTop - (t - now) * pps;
-    if (y < 0 || y > this.kbTop) return;
+    if (y < this.topInset || y > this.kbTop) return;
     const { ctx } = this;
-    ctx.strokeStyle = 'rgba(255,214,102,0.8)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = 'rgba(255,214,10,0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 6]);
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.lineTo(this.w, y);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = '#ffd666';
-    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.font = `600 12px ${FONT}`;
+    const tw = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(255,214,10,0.16)';
+    roundRect(ctx, 10, y - 24, tw + 16, 20, 10);
+    ctx.fill();
+    ctx.fillStyle = '#FFD60A';
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(label, 8, y - 4);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 18, y - 14);
   }
 
-  keyColor(m, s) {
-    const press = s.pressed.get(m);
-    if (press) return PRESS[press];
-    const auto = s.auto.get(m);
-    if (auto) return (COLORS[auto] || COLORS.A).main;
-    return null;
+  drawHitLine(s) {
+    const { ctx, kbTop, w } = this;
+    const color = s.waiting ? '255,214,10' : '125,122,255';
+    const bloom = ctx.createLinearGradient(0, kbTop - 34, 0, kbTop);
+    bloom.addColorStop(0, `rgba(${color},0)`);
+    bloom.addColorStop(1, `rgba(${color},${s.waiting ? 0.35 : 0.22})`);
+    ctx.fillStyle = bloom;
+    ctx.fillRect(0, kbTop - 34, w, 34);
+    ctx.fillStyle = `rgba(${color},0.9)`;
+    ctx.fillRect(0, kbTop - 2, w, 2);
   }
 
   drawKeyboard(s) {
-    const { ctx, kbTop, kbH } = this;
-    ctx.fillStyle = '#05060c';
-    ctx.fillRect(0, kbTop, this.w, kbH);
-    const pulse = 0.35 + 0.25 * Math.sin(performance.now() / 160);
+    const { ctx, kbTop, kbH, w } = this;
+    // Feutrine rouge entre les notes et le clavier, comme sur un vrai piano
+    const felt = 5;
+    const fg = ctx.createLinearGradient(0, kbTop, 0, kbTop + felt);
+    fg.addColorStop(0, '#7a0f22');
+    fg.addColorStop(1, '#3d0711');
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, kbTop, w, felt);
+    const top = kbTop + felt;
+    const H = kbH - felt;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, top, w, H);
 
-    for (const pass of [false, true]) {
-      for (const [m, k] of this.keys) {
-        if (k.black !== pass) continue;
-        const kh = k.black ? kbH * 0.62 : kbH;
-        const x = k.black ? k.x : k.x + 0.5;
-        const kw = k.black ? k.w : k.w - 1;
-        const color = this.keyColor(m, s);
+    const t = performance.now();
+    const pulse = 0.4 + 0.3 * Math.sin(t / 170);
 
-        ctx.fillStyle = color || (k.black ? '#1c1d26' : '#f3f0e8');
-        roundRect(ctx, x, kbTop, kw, kh, Math.min(4, kw / 4));
+    // Touches blanches
+    for (const [m, k] of this.keys) {
+      if (k.black) continue;
+      const press = s.pressed.get(m);
+      const auto = s.auto.get(m);
+      const down = !!(press || auto);
+      const x = k.x + 0.75;
+      const kw = k.w - 1.5;
+      const kh = H - (down ? 1 : 4);
+      const r = Math.min(6, kw / 4);
+
+      const grad = ctx.createLinearGradient(0, top, 0, top + kh);
+      if (down) {
+        const col = press ? (press === 'good' ? GOOD.key : press === 'wrong' ? WRONG : FREE) : (HAND_COLORS[auto] || HAND_COLORS.A).key;
+        grad.addColorStop(0, col);
+        grad.addColorStop(1, '#ffffff');
+      } else {
+        grad.addColorStop(0, '#d9d6cf');
+        grad.addColorStop(0.08, '#f7f5f0');
+        grad.addColorStop(1, '#ffffff');
+      }
+      ctx.fillStyle = grad;
+      keyShape(ctx, x, top, kw, kh, r);
+      ctx.fill();
+
+      // Épaisseur de la touche (bord avant)
+      if (!down) {
+        ctx.fillStyle = '#cfccc4';
+        keyShape(ctx, x, top + kh - 2, kw, 6, r);
         ctx.fill();
-        if (!color && k.black) {
-          ctx.fillStyle = 'rgba(255,255,255,0.08)';
-          ctx.fillRect(x + kw * 0.2, kbTop + 2, kw * 0.6, kh * 0.8);
-        }
+      }
 
-        const exp = s.expected.get(m);
-        if (exp && !color) {
-          ctx.globalAlpha = pulse;
-          ctx.fillStyle = (COLORS[exp] || COLORS.A).main;
-          roundRect(ctx, x, kbTop, kw, kh, Math.min(4, kw / 4));
-          ctx.fill();
-          ctx.globalAlpha = 1;
-        }
+      const exp = s.expected.get(m);
+      if (exp && !down) {
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = (HAND_COLORS[exp] || HAND_COLORS.A).key;
+        keyShape(ctx, x, top, kw, kh, r);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
 
-        if (!k.black && m % 12 === 0 && this.showNames && kw >= 14) {
-          ctx.fillStyle = color ? 'rgba(0,0,0,0.7)' : '#8a8578';
-          ctx.font = `600 ${Math.min(11, kw * 0.42)}px system-ui, sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'bottom';
-          ctx.fillText(noteName(m), x + kw / 2, kbTop + kh - 4);
-        }
+      if (m % 12 === 0 && this.showNames && kw >= 14) {
+        ctx.fillStyle = down ? 'rgba(0,0,0,0.6)' : 'rgba(60,60,67,0.6)';
+        ctx.font = `600 ${Math.min(11, kw * 0.4)}px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(noteName(m), x + kw / 2, top + kh - 8);
       }
     }
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.fillRect(0, kbTop, this.w, 3);
+
+    // Ombre portée des touches noires
+    for (const [, k] of this.keys) {
+      if (!k.black) continue;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      roundRect(ctx, k.x + 2, top, k.w, H * 0.63 + 5, 4);
+      ctx.fill();
+    }
+
+    // Touches noires
+    for (const [m, k] of this.keys) {
+      if (!k.black) continue;
+      const press = s.pressed.get(m);
+      const auto = s.auto.get(m);
+      const down = !!(press || auto);
+      const kh = H * 0.63 - (down ? 0 : 2);
+      const r = Math.min(4, k.w / 4);
+      const grad = ctx.createLinearGradient(0, top, 0, top + kh);
+      if (down) {
+        const col = press ? (press === 'good' ? GOOD.key : press === 'wrong' ? WRONG : FREE) : (HAND_COLORS[auto] || HAND_COLORS.A).key;
+        grad.addColorStop(0, col);
+        grad.addColorStop(1, '#1c1c1e');
+      } else {
+        grad.addColorStop(0, '#2c2c30');
+        grad.addColorStop(1, '#0a0a0c');
+      }
+      ctx.fillStyle = grad;
+      keyShape(ctx, k.x, top, k.w, kh, r);
+      ctx.fill();
+
+      if (!down) {
+        // Reflet sur le dessus et bord avant
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        roundRect(ctx, k.x + k.w * 0.18, top + 2, k.w * 0.64, kh * 0.72, 3);
+        ctx.fill();
+        ctx.fillStyle = '#3a3a3f';
+        keyShape(ctx, k.x + 1, top + kh - 7, k.w - 2, 7, r);
+        ctx.fill();
+      }
+
+      const exp = s.expected.get(m);
+      if (exp && !down) {
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = (HAND_COLORS[exp] || HAND_COLORS.A).key;
+        keyShape(ctx, k.x, top, k.w, kh, r);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // Ombre sous la feutrine
+    const sh = ctx.createLinearGradient(0, top, 0, top + 10);
+    sh.addColorStop(0, 'rgba(0,0,0,0.45)');
+    sh.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sh;
+    ctx.fillRect(0, top, w, 10);
   }
 }

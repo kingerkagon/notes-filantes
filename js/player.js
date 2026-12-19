@@ -23,6 +23,8 @@ export class Player {
     this.time = 0;
     this.groups = [];
     this.active = [];
+    this.waitedFor = 0;
+    this.lastHit = null;
   }
 
   load(song) {
@@ -181,7 +183,10 @@ export class Player {
       const g = this.groups[this.groupIdx];
       const afterLoop = g && this.loopActive && g.time >= this.loop.b;
       this.waiting = !!g && !afterLoop && next >= g.time;
-      if (this.waiting) next = g.time;
+      if (this.waiting) {
+        next = g.time;
+        this.waitedFor += dt; // temps réel passé à attendre l'utilisateur
+      } else this.waitedFor = 0;
     }
     this.time = next;
 
@@ -227,7 +232,9 @@ export class Player {
   }
 
   // Une touche est enfoncée par l'utilisateur. Renvoie 'good', 'wrong' ou 'free'.
+  // Pour une bonne note, this.lastHit = { note, quality: 'perfect' | 'great' | 'good', chordDone }.
   userNoteOn(midi) {
+    this.lastHit = null;
     if (!this.playing || this.mode === 'listen' || !this.song) return 'free';
 
     if (this.mode === 'wait') {
@@ -237,6 +244,9 @@ export class Player {
         if (n) {
           n.hit = true;
           this.stats.correct++;
+          const late = this.waiting ? this.waitedFor : 0;
+          const quality = late < 0.15 ? 'perfect' : late < 0.6 ? 'great' : 'good';
+          this.lastHit = { note: n, quality, chordDone: g.notes.every((x) => x.hit) };
           if (g.notes.every((x) => x.hit)) {
             this.groupIdx++;
             this.waiting = false;
@@ -256,6 +266,9 @@ export class Player {
       if (n) {
         n.hit = true;
         this.stats.correct++;
+        const off = Math.abs(g.time - this.time);
+        const quality = off < 0.07 ? 'perfect' : off < 0.15 ? 'great' : 'good';
+        this.lastHit = { note: n, quality, chordDone: g.notes.every((x) => x.hit) };
         return 'good';
       }
     }

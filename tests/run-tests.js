@@ -114,6 +114,20 @@ test('mode attente : le morceau attend la bonne note', () => {
   assert.deepStrictEqual(p.stats, { correct: 2, wrong: 1, missed: 0 });
 });
 
+test('qualité du toucher : parfait si joué à temps, bien si très en retard', () => {
+  const { p } = makePlayer('wait');
+  while (!p.waiting) p.update(0.05);
+  p.userNoteOn(64);
+  assert.strictEqual(p.lastHit.quality, 'perfect');
+  assert.strictEqual(p.lastHit.chordDone, false);
+  for (let i = 0; i < 20; i++) p.update(0.05); // 1 s d'attente
+  p.userNoteOn(48);
+  assert.strictEqual(p.lastHit.quality, 'good');
+  assert.strictEqual(p.lastHit.chordDone, true);
+  p.userNoteOn(30);
+  assert.strictEqual(p.lastHit, null);
+});
+
 test('mode attente main droite : la main gauche est jouée par l’appli', () => {
   const { p, played } = makePlayer('wait', { R: true, L: false });
   for (let i = 0; i < 60; i++) p.update(0.05);
