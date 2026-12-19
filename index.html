@@ -19,18 +19,17 @@
     </div>
     <div class="song-title" id="songTitle">Aucun morceau chargé</div>
     <div class="top-actions">
-      <button class="btn" id="btnOpen" title="Ouvrir un fichier .mid">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-        <span>Ouvrir</span>
+      <button class="btn" id="btnLibrary" title="Ma bibliothèque de morceaux">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h3v16H4zm5 0h3v16H9zm5.2.6 2.9-.8 4.2 15.5-2.9.8z"/></svg>
+        <span>Bibliothèque</span>
       </button>
-      <button class="btn" id="btnDemo" title="Charger le morceau de démonstration">Démo</button>
       <button class="chip" id="midiStatus" title="État de la connexion au piano">
         <span class="dot"></span><span class="label">Connexion MIDI…</span>
       </button>
       <button class="btn icon" id="btnSettings" title="Réglages" aria-label="Réglages">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.6 4.9-.1-2.8 2-1.6-2-3.4-2.4.8a8 8 0 0 0-2.4-1.4L15 2.5h-4l-.6 2.5A8 8 0 0 0 8 6.4l-2.4-.8-2 3.4 2 1.6v2.8l-2 1.6 2 3.4 2.4-.8a8 8 0 0 0 2.4 1.4l.6 2.5h4l.6-2.5a8 8 0 0 0 2.4-1.4l2.4.8 2-3.4z"/></svg>
       </button>
-      <input type="file" id="fileInput" accept=".mid,.midi,.kar,audio/midi,audio/x-midi,audio/mid" hidden>
+      <input type="file" id="fileInput" accept=".mid,.midi,.kar,audio/midi,audio/x-midi,audio/mid" multiple hidden>
     </div>
   </header>
 
@@ -86,18 +85,32 @@
   <main class="stage" id="stage">
     <canvas id="canvas"></canvas>
     <div class="banner" id="waitBanner" hidden>Jouez les notes en surbrillance</div>
-    <div class="overlay" id="welcome">
-      <div class="card">
-        <h1>Bienvenue 👋</h1>
-        <p>Ouvrez un fichier <b>.mid</b> ou lancez la <b>démo</b> pour commencer.</p>
-        <p class="muted">Pas encore de piano ? Jouez avec le clavier de l'ordinateur
-          (<span id="kbHelp">Q Z S E D F T G Y H U J K</span>) ou touchez les touches à l'écran.</p>
-        <div class="row">
-          <button class="btn primary" id="welcomeOpen">Ouvrir un morceau</button>
-          <button class="btn" id="welcomeDemo">Essayer la démo</button>
+    <section class="library" id="library">
+      <div class="lib-inner">
+        <div class="lib-head">
+          <h1>Ma bibliothèque</h1>
+          <div class="lib-head-actions">
+            <button class="btn primary" id="btnImport">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4L11 12.2zM5 18h14v2H5z"/></svg>
+              Importer des .mid
+            </button>
+            <button class="btn icon" id="btnCloseLibrary" title="Retour au morceau" aria-label="Retour au morceau" hidden>✕</button>
+          </div>
         </div>
+        <div class="lib-tools">
+          <input type="search" id="libSearch" placeholder="Rechercher un morceau…" aria-label="Rechercher un morceau">
+          <select id="libSort" aria-label="Trier">
+            <option value="recent">Joués récemment</option>
+            <option value="added">Ajoutés récemment</option>
+            <option value="title">Titre (A → Z)</option>
+          </select>
+        </div>
+        <div class="lib-list" id="libList"></div>
+        <p class="muted lib-foot" id="libFoot"></p>
+        <p class="muted lib-help">Astuce : sans piano, jouez avec le clavier de l'ordinateur
+          (<span id="kbHelp">Q Z S E D F T G Y H U J K</span>) ou touchez les touches à l'écran.</p>
       </div>
-    </div>
+    </section>
     <div class="overlay" id="endCard" hidden>
       <div class="card">
         <h1>Morceau terminé ! 🎉</h1>
@@ -160,6 +173,18 @@
 
       <div class="row end">
         <button class="btn primary" value="close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="askDialog">
+    <form method="dialog" class="dialog">
+      <h2 id="askTitle"></h2>
+      <p class="muted" id="askMessage"></p>
+      <input type="text" id="askInput" class="text-input" maxlength="120">
+      <div class="row end">
+        <button class="btn" value="cancel" formnovalidate>Annuler</button>
+        <button class="btn primary" value="ok" id="askOk">OK</button>
       </div>
     </form>
   </dialog>

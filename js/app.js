@@ -1,4 +1,5 @@
 import { parseMidi } from './midi-file.js';
+import { Library, DEMO_ID } from './library.js';
 import { buildSong, guessAssignment, demoParts, ASSIGN_LABELS } from './song.js';
 import { Player } from './player.js';
 import { Renderer, noteName } from './renderer.js';
@@ -111,12 +112,12 @@ const endPointer = (e) => {
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 
-// --- Chargement des morceaux ---
-let pending = null; // { name, parts }
+// --- Choix des pistes ---
+let pendingTracks = null; // { parts, resolve }
 
-function openTracksDialog(name, parts) {
-  pending = { name, parts };
-  const assign = guessAssignment(parts);
+// Affiche les pistes et renvoie l'attribution choisie (ou null si annulé).
+function chooseTracks(parts, assign, okLabel = 'Commencer') {
+  $('tracksOk').textContent = okLabel;
   const list = $('tracksList');
   list.innerHTML = '';
   parts.forEach((p, i) => {
@@ -139,24 +140,277 @@ function openTracksDialog(name, parts) {
     row.querySelector('select').value = assign[i];
     list.append(row);
   });
+  $('tracksDialog').returnValue = '';
   $('tracksDialog').showModal();
+  return new Promise((resolve) => (pendingTracks = { resolve }));
 }
 
 $('tracksDialog').addEventListener('close', () => {
-  if ($('tracksDialog').returnValue !== 'ok' || !pending) return;
+  const ok = $('tracksDialog').returnValue === 'ok';
   const assign = [...$('tracksList').querySelectorAll('select')].map((s) => s.value);
-  try {
-    loadSong(buildSong(pending.name, pending.parts, assign));
-  } catch (e) {
-    toast(e.message);
-  }
+  pendingTracks?.resolve(ok ? assign : null);
+  pendingTracks = null;
 });
+
+// --- Petite fenêtre de question (confirmation ou saisie) ---
+function ask({ title, message = '', input = null, okLabel = 'OK', danger = false }) {
+  $('askTitle').textContent = title;
+  $('askMessage').textContent = message;
+  $('askInput').hidden = input === null;
+  $('askInput').value = input ?? '';
+  $('askOk').textContent = okLabel;
+  $('askOk').classList.toggle('danger', danger);
+  $('askDialog').returnValue = '';
+  $('askDialog').showModal();
+  if (input !== null) $('askInput').select();
+  return new Promise((resolve) => {
+    $('askDialog').addEventListener(
+      'close',
+      () => {
+        if ($('askDialog').returnValue !== 'ok') resolve(null);
+        else resolve(input === null ? true : $('askInput').value.trim());
+      },
+      { once: true }
+    );
+  });
+}
+
+// --- Bibliothèque ---
+const library = new Library();
+let current = null; // entrée de la bibliothèque en cours de lecture
+
+function partsOf(entry) {
+  return entry.id === DEMO_ID ? demoParts() : parseMidi(entry.data).parts;
+}
+
+async function openEntry(entry) {
+  try {
+    const parts = partsOf(entry);
+    if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
+    const song = buildSong(entry.title, parts, entry.assign);
+    current = entry;
+    loadSong(song);
+    applySettings(entry.settings);
+    entry.lastPlayed = Date.now();
+    entry.duration = song.duration;
+    entry.noteCount = song.notes.length;
+    await library.put(entry);
+    showLibrary(false);
+  } catch (e) {
+    toast(e.message || 'Impossible d’ouvrir ce morceau.');
+  }
+}
+
+async function importFiles(files) {
+  files = [...files];
+  if (!files.length) return;
+  library.persist();
+  const existing = new Set((await library.all()).map((e) => e.id));
+
+  // Un seul fichier : on montre les pistes puis on l'ouvre directement
+  if (files.length === 1) {
+    try {
+      const entry = await library.entryFromFile(files[0]);
+      if (existing.has(entry.id)) {
+        toast('Ce morceau est déjà dans la bibliothèque.');
+        return openEntry(await library.get(entry.id));
+      }
+      const parts = parseMidi(entry.data).parts;
+      const assign = await chooseTracks(parts, guessAssignment(parts));
+      if (!assign) return;
+      entry.assign = assign;
+      await library.put(entry);
+      await openEntry(entry);
+    } catch (e) {
+      toast(e.message || 'Impossible de lire ce fichier.');
+    }
+    return;
+  }
+
+  // Plusieurs fichiers : ajout direct avec attribution automatique des pistes
+  let added = 0;
+  let dup = 0;
+  const failed = [];
+  for (const file of files) {
+    try {
+      const entry = await library.entryFromFile(file);
+      if (existing.has(entry.id)) {
+        dup++;
+        continue;
+      }
+      const parts = parseMidi(entry.data).parts;
+      entry.assign = guessAssignment(parts);
+      const song = buildSong(entry.title, parts, entry.assign);
+      entry.duration = song.duration;
+      entry.noteCount = song.notes.length;
+      await library.put(entry);
+      existing.add(entry.id);
+      added++;
+    } catch {
+      failed.push(file.name);
+    }
+  }
+  const msg = [`${added} morceau${added > 1 ? 'x' : ''} ajouté${added > 1 ? 's' : ''}`];
+  if (dup) msg.push(`${dup} déjà présent${dup > 1 ? 's' : ''}`);
+  if (failed.length) msg.push(`${failed.length} illisible${failed.length > 1 ? 's' : ''}`);
+  toast(msg.join(' · '));
+  renderLibrary();
+}
+
+const relTime = new Intl.RelativeTimeFormat('fr', { numeric: 'auto' });
+function ago(ts) {
+  const diff = (ts - Date.now()) / 1000;
+  const units = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
+  for (const [unit, s] of units) if (Math.abs(diff) >= s) return relTime.format(Math.round(diff / s), unit);
+  return 'à l’instant';
+}
+
+function bestText(best = {}) {
+  const parts = [];
+  if (best.wait != null) parts.push(`Apprendre ${best.wait} %`);
+  if (best.rhythm != null) parts.push(`En rythme ${best.rhythm} %`);
+  return parts.length ? `Record : ${parts.join(' · ')}` : '';
+}
+
+async function renderLibrary() {
+  const entries = await library.all();
+  const q = $('libSearch').value.trim().toLowerCase();
+  const sort = $('libSort').value;
+  const list = entries.filter((e) => !q || e.title.toLowerCase().includes(q));
+  list.sort((a, b) => {
+    if (sort === 'title') return a.title.localeCompare(b.title, 'fr');
+    if (sort === 'added') return b.addedAt - a.addedAt;
+    return (b.lastPlayed || b.addedAt) - (a.lastPlayed || a.addedAt);
+  });
+
+  const box = $('libList');
+  box.innerHTML = '';
+  if (!list.length) {
+    box.innerHTML = `<div class="lib-empty">${q ? 'Aucun morceau ne correspond à la recherche.' : ''}</div>`;
+  }
+  for (const e of list) {
+    const item = document.createElement('div');
+    item.className = 'lib-item' + (current?.id === e.id ? ' current' : '');
+    const meta = [fmt(e.duration || 0), `${e.noteCount || '?'} notes`, e.lastPlayed ? `joué ${ago(e.lastPlayed)}` : 'jamais joué'];
+    item.innerHTML = `
+      <button class="lib-open" title="Jouer ce morceau">
+        <span class="lib-play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>
+        <span class="lib-text">
+          <div class="lib-title"></div>
+          <div class="lib-meta">${meta.join(' · ')}</div>
+          <div class="lib-meta record">${bestText(e.best)}</div>
+        </span>
+      </button>
+      <div class="lib-actions">
+        <button data-act="rename" title="Renommer" aria-label="Renommer">✎</button>
+        <button data-act="tracks" title="Choisir les pistes des mains" aria-label="Pistes">♫</button>
+        ${e.builtin ? '' : '<button data-act="delete" class="danger" title="Supprimer" aria-label="Supprimer">🗑</button>'}
+      </div>`;
+    item.querySelector('.lib-title').textContent = e.title;
+    item.querySelector('.lib-open').onclick = () => openEntry(e);
+    item.querySelector('[data-act=rename]').onclick = () => renameEntry(e);
+    item.querySelector('[data-act=tracks]').onclick = () => editTracks(e);
+    item.querySelector('[data-act=delete]')?.addEventListener('click', () => deleteEntry(e));
+    box.append(item);
+  }
+
+  const own = entries.filter((e) => !e.builtin);
+  const size = own.reduce((s, e) => s + (e.size || 0), 0);
+  $('libFoot').textContent = own.length
+    ? `${own.length} morceau${own.length > 1 ? 'x' : ''} importé${own.length > 1 ? 's' : ''} · ${Math.max(1, Math.round(size / 1024))} Ko sur cet appareil`
+    : 'Importez vos fichiers .mid : ils resteront enregistrés sur cet appareil.';
+}
+
+async function renameEntry(e) {
+  const title = await ask({ title: 'Renommer le morceau', input: e.title, okLabel: 'Renommer' });
+  if (!title) return;
+  e.title = title;
+  await library.put(e);
+  if (current?.id === e.id) {
+    current.title = title;
+    $('songTitle').textContent = title;
+  }
+  renderLibrary();
+}
+
+async function editTracks(e) {
+  try {
+    const parts = partsOf(e);
+    const assign = await chooseTracks(parts, e.assign || guessAssignment(parts), 'Enregistrer');
+    if (!assign) return;
+    buildSong(e.title, parts, assign); // vérifie qu'il reste des notes
+    e.assign = assign;
+    await library.put(e);
+    if (current?.id === e.id) await openEntry(e);
+    else renderLibrary();
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function deleteEntry(e) {
+  const ok = await ask({
+    title: 'Supprimer ce morceau ?',
+    message: `« ${e.title} » sera retiré de la bibliothèque de cet appareil, avec ses records et réglages.`,
+    okLabel: 'Supprimer',
+    danger: true,
+  });
+  if (!ok) return;
+  await library.delete(e.id);
+  if (current?.id === e.id) current = null;
+  toast('Morceau supprimé.');
+  renderLibrary();
+}
+
+function showLibrary(show = true) {
+  $('library').hidden = !show;
+  if (show) {
+    if (player.playing) togglePlay();
+    $('btnCloseLibrary').hidden = !player.song;
+    renderLibrary();
+  }
+}
+
+// --- Réglages propres à chaque morceau ---
+function applySettings(s) {
+  if (!s) {
+    setTempo(100); // nouveau morceau : tempo normal, mode et mains inchangés
+    return;
+  }
+  setMode(s.mode || 'wait');
+  setHands(s.hands || 'RL');
+  if (s.tempo) setTempo(s.tempo);
+  if (s.loop && s.loop.a !== null) {
+    player.setLoopA(s.loop.a);
+    if (s.loop.b !== null) player.setLoopB(s.loop.b);
+    player.loop.on = !!s.loop.on && s.loop.b !== null;
+    if (player.loopActive) player.jumpToLoopStart();
+  }
+  updateLoopUI();
+  updateStats();
+}
+
+let saveTimer;
+function saveSettings() {
+  if (!current) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const hands = (player.hands.L ? 'L' : '') + (player.hands.R ? 'R' : '');
+    const { a, b, on } = player.loop;
+    current.settings = {
+      mode: player.mode,
+      hands: hands === 'LR' ? 'RL' : hands,
+      tempo: Math.round(player.speed * 100),
+      loop: { a, b, on },
+    };
+    library.put(current).catch(() => {});
+  }, 400);
+}
 
 function loadSong(song) {
   player.load(song);
   renderer.setRange(song.minMidi - 2, song.maxMidi + 2);
   $('songTitle').textContent = song.name;
-  $('welcome').hidden = true;
   $('endCard').hidden = true;
   $('btnPlay').disabled = false;
   $('btnRestart').disabled = false;
@@ -169,33 +423,22 @@ function loadSong(song) {
   updateStats();
 }
 
-async function openFile(file) {
-  try {
-    const { parts } = parseMidi(await file.arrayBuffer());
-    openTracksDialog(file.name.replace(/\.(mid|midi|kar)$/i, ''), parts);
-  } catch (e) {
-    toast(e.message || 'Impossible de lire ce fichier.');
-  }
-}
-
 $('fileInput').addEventListener('change', (e) => {
-  const file = e.target.files[0];
+  const files = [...e.target.files];
   e.target.value = '';
-  if (file) openFile(file);
+  importFiles(files);
 });
-const pickFile = () => $('fileInput').click();
-const loadDemo = () => openTracksDialog('Ode à la joie — Beethoven', demoParts());
-$('btnOpen').onclick = pickFile;
-$('welcomeOpen').onclick = pickFile;
-$('btnDemo').onclick = loadDemo;
-$('welcomeDemo').onclick = loadDemo;
+$('btnImport').onclick = () => $('fileInput').click();
+$('btnLibrary').onclick = () => showLibrary($('library').hidden);
+$('btnCloseLibrary').onclick = () => showLibrary(false);
+$('libSearch').addEventListener('input', renderLibrary);
+$('libSort').addEventListener('change', renderLibrary);
 
-// Glisser-déposer un fichier sur la page (ordinateur)
+// Glisser-déposer des fichiers sur la page (ordinateur)
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault();
-  const file = e.dataTransfer?.files?.[0];
-  if (file) openFile(file);
+  if (e.dataTransfer?.files?.length) importFiles(e.dataTransfer.files);
 });
 
 // --- Commandes de lecture ---
@@ -231,7 +474,8 @@ $('btnAgain').onclick = () => {
 $('btnCloseEnd').onclick = () => ($('endCard').hidden = true);
 
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]')) return;
+  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]') || !$('library').hidden) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return;
   e.preventDefault();
   document.activeElement?.blur();
   togglePlay();
@@ -241,27 +485,41 @@ function setActive(seg, btn) {
   for (const b of seg.querySelectorAll('button')) b.classList.toggle('active', b === btn);
 }
 
+function setMode(mode) {
+  const btn = $('modeSeg').querySelector(`[data-mode="${mode}"]`);
+  if (!btn) return;
+  setActive($('modeSeg'), btn);
+  player.setMode(mode);
+  for (const b of $('handSeg').querySelectorAll('button')) b.disabled = mode === 'listen';
+  updateStats();
+}
+
+function setHands(hands) {
+  const btn = $('handSeg').querySelector(`[data-hands="${hands}"]`);
+  if (!btn) return;
+  setActive($('handSeg'), btn);
+  player.setHands({ R: hands.includes('R'), L: hands.includes('L') });
+}
+
 $('modeSeg').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
-  setActive($('modeSeg'), btn);
-  player.setMode(btn.dataset.mode);
-  for (const b of $('handSeg').querySelectorAll('button')) b.disabled = btn.dataset.mode === 'listen';
-  updateStats();
+  setMode(btn.dataset.mode);
+  saveSettings();
 });
 
 $('handSeg').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn || btn.disabled) return;
-  setActive($('handSeg'), btn);
-  const h = btn.dataset.hands;
-  player.setHands({ R: h.includes('R'), L: h.includes('L') });
+  setHands(btn.dataset.hands);
+  saveSettings();
 });
 
 function setTempo(pct) {
   $('tempo').value = pct;
   player.speed = pct / 100;
   $('tempoLabel').textContent = `${pct} %`;
+  saveSettings();
 }
 $('tempo').addEventListener('input', (e) => setTempo(+e.target.value));
 
@@ -286,6 +544,7 @@ function updateLoopUI() {
     band.style.width = `${Math.max(0.6, end - pos(a))}%`;
     band.classList.toggle('off', !on || !hasB);
   }
+  saveSettings();
 }
 
 $('btnLoopA').onclick = () => {
@@ -342,8 +601,25 @@ function showEnd(s) {
   if (player.mode === 'listen') return;
   const total = s.correct + s.wrong + s.missed;
   const pct = total ? Math.round((s.correct / total) * 100) : 0;
+
+  // Record : seulement quand le morceau est travaillé aux 2 mains
+  let record = '';
+  const bothHands = player.hands.R && player.hands.L;
+  if (current && s.correct > 0 && bothHands) {
+    current.best = current.best || {};
+    const prev = current.best[player.mode];
+    if (prev == null || pct > prev) {
+      current.best[player.mode] = pct;
+      library.put(current).catch(() => {});
+      record = prev == null
+        ? '<br><span class="record">Premier record enregistré !</span>'
+        : `<br><span class="record">Nouveau record ! (avant : ${prev} %)</span>`;
+    } else {
+      record = `<br><span class="muted">Record : ${prev} %</span>`;
+    }
+  }
   $('endStats').innerHTML = `Précision : <b>${pct} %</b><br>
-    <span class="muted">${s.correct} justes · ${s.wrong} fausses${player.mode === 'rhythm' ? ` · ${s.missed} ratées` : ''}</span>`;
+    <span class="muted">${s.correct} justes · ${s.wrong} fausses${player.mode === 'rhythm' ? ` · ${s.missed} ratées` : ''}</span>${record}`;
   $('endCard').hidden = false;
 }
 
@@ -474,8 +750,15 @@ requestAnimationFrame(frame);
 
 midi_.connect();
 
+library
+  .open()
+  .then(() => showLibrary(true))
+  .catch(() => {
+    toast('Bibliothèque indisponible sur ce navigateur : les morceaux ne seront pas enregistrés.');
+  });
+
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

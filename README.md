@@ -6,6 +6,9 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 ## Fonctionnalités (version 0.1)
 
 - Import de fichiers MIDI standards (`.mid`, `.midi`, `.kar`), avec choix des pistes pour chaque main
+- **Bibliothèque** enregistrée sur l'appareil (IndexedDB) : import de plusieurs fichiers à la fois,
+  recherche, tri, renommage, suppression ; chaque morceau retient ses pistes, son mode, ses mains,
+  son tempo, sa boucle et son record de précision
 - Notes qui tombent sur un clavier adapté à l'étendue du morceau (bleu = main droite, orange = main gauche)
 - 3 modes : **Écouter**, **Apprendre** (le morceau attend que vous jouiez les bonnes notes), **En rythme**
 - Travail main gauche, main droite ou les deux : l'autre main est jouée par l'appli
@@ -58,6 +61,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/renderer.js` | Dessin des notes et du clavier |
 | `js/synth.js` | Synthé intégré (Web Audio) |
 | `js/inputs.js` | Piano MIDI et clavier d'ordinateur |
+| `js/library.js` | Bibliothèque de morceaux (IndexedDB) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |
