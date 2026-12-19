@@ -104,7 +104,7 @@ export class Effects {
     // Faisceaux verticaux au-dessus des touches réussies
     for (const b of this.beams) {
       const k = 1 - b.life / b.maxLife;
-      const h = kbTop * 0.55;
+      const h = kbTop * 0.9;
       const grad = ctx.createLinearGradient(0, kbTop, 0, kbTop - h);
       grad.addColorStop(0, b.color.replace(/[\d.]+\)$/, `${0.55 * k})`));
       grad.addColorStop(1, 'rgba(0,0,0,0)');

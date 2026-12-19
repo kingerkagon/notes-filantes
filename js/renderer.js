@@ -160,11 +160,14 @@ export class Renderer {
     const drawBeam = (m, color, strength) => {
       const k = this.keys.get(m);
       if (!k) return;
-      const grad = ctx.createLinearGradient(0, kbTop, 0, kbTop - kbTop * 0.35);
-      grad.addColorStop(0, color.replace(/[\d.]+\)$/, `${0.3 * strength})`));
+      // Le faisceau monte jusqu'en haut de la zone des notes
+      const top = this.clipTop;
+      const grad = ctx.createLinearGradient(0, kbTop, 0, top);
+      grad.addColorStop(0, color.replace(/[\d.]+\)$/, `${0.32 * strength})`));
+      grad.addColorStop(0.45, color.replace(/[\d.]+\)$/, `${0.12 * strength})`));
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(k.x, kbTop - kbTop * 0.35, k.w, kbTop * 0.35);
+      ctx.fillRect(k.x, top, k.w, kbTop - top);
     };
     for (const [m, kind] of s.pressed) {
       drawBeam(m, kind === 'good' ? GOOD.glow : kind === 'wrong' ? 'rgba(255,69,58,1)' : 'rgba(191,155,255,1)', 1);
@@ -205,11 +208,11 @@ export class Renderer {
       if (outsideLoop) alpha = 0.12;
       ctx.globalAlpha = alpha;
 
-      // Halo pour les notes proches du clavier
-      const near = practiced && !n.missed && yBottom > kbTop - pps * 0.9;
-      if (near || n.hit) {
+      // Halo sur toute la hauteur de l'écran, un peu plus intense à l'approche du clavier
+      if ((practiced && !n.missed) || n.hit) {
+        const near = yBottom > kbTop - pps * 0.9;
         ctx.shadowColor = c.glow;
-        ctx.shadowBlur = n.hit ? 22 : 14;
+        ctx.shadowBlur = n.hit ? 22 : near ? 16 : 11;
       }
       const grad = ctx.createLinearGradient(0, y, 0, yBottom);
       grad.addColorStop(0, c.top);

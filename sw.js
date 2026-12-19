@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v10';
+const CACHE = 'notes-filantes-v11';
 const ASSETS = [
   './',
   'index.html',
