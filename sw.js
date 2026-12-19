@@ -2,8 +2,9 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v13';
+const CACHE = 'notes-filantes-v14';
 const LIBS = 'notes-filantes-libs-v1'; // bibliothèques externes (moteur de transcription)
+const SHARE = 'notes-filantes-partage'; // fichiers reçus par le menu « Partager » d'Android
 const ASSETS = [
   './',
   'index.html',
@@ -35,6 +36,10 @@ const ASSETS = [
   'js/ear.js',
   'js/course.js',
   'js/transcribe.js',
+  'js/tempo.js',
+  'js/compare.js',
+  'js/chords.js',
+  'js/editor.js',
   'songs/bach-invention-01.mid',
   'songs/gymnopedie_1.mid',
   'songs/Chop-28-4.mid',
@@ -55,13 +60,34 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== LIBS).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => ![CACHE, LIBS, SHARE].includes(k)).map((k) => caches.delete(k))))
   );
   self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
+  // Fichiers partagés vers l'appli (Android : Partager › Notes Filantes) : gardés puis importés par la page
+  if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/partage')) {
+    event.respondWith(
+      (async () => {
+        try {
+          const form = await req.formData();
+          const cache = await caches.open(SHARE);
+          let i = 0;
+          for (const f of form.getAll('fichiers')) {
+            if (!f || typeof f === 'string') continue;
+            const headers = { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name || 'fichier') };
+            await cache.put(new Request(`partage/${Date.now()}-${i++}`), new Response(f, { headers }));
+          }
+        } catch {
+          /* rien de lisible : la page le signalera */
+        }
+        return Response.redirect(new URL('./?partage=1', self.registration.scope).href, 303);
+      })(),
+    );
+    return;
+  }
   if (req.method !== 'GET') return;
   // Moteur de transcription audio (CDN, versions figées) : gardé en cache pour fonctionner hors ligne
   if (new URL(req.url).hostname === 'cdn.jsdelivr.net') {

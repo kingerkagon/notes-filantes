@@ -100,6 +100,94 @@
     </section>
 
     <div class="lesson-banner" id="lessonBanner" hidden></div>
+    <div class="chord-strip" id="chordStrip" hidden>
+      <span class="cs-label">Accord</span><b id="csNow"></b><span class="cs-next" id="csNext"></span>
+    </div>
+    <div class="free-chord" id="freeChord" hidden>
+      <div class="fc-symbol" id="fcSymbol"></div>
+      <div class="fc-name" id="fcName"></div>
+      <div class="fc-notes" id="fcNotes"></div>
+    </div>
+    <div class="review-bar" id="reviewBar" hidden>
+      <div class="rv-head">
+        <div>
+          <p class="eyebrow">Révision de votre jeu</p>
+          <p class="rv-summary" id="rvSummary"></p>
+        </div>
+        <button class="btn small" id="btnReviewClose">Terminer</button>
+      </div>
+      <p class="rv-advice" id="rvAdvice"></p>
+      <div class="rv-legend">
+        <span><i class="lg ok"></i>À temps</span><span><i class="lg off"></i>En avance ou en retard</span>
+        <span><i class="lg wrong"></i>Fausse note</span><span><i class="lg miss"></i>Oubliée</span>
+      </div>
+      <div class="rv-bars" id="rvBars"></div>
+    </div>
+
+    <section class="editor" id="editor" hidden>
+      <div class="ed-bar">
+        <button class="btn" id="btnEdBack">Fermer</button>
+        <div class="ed-title">
+          <p class="eyebrow">Modifier les notes</p>
+          <h2 id="edTitle"></h2>
+        </div>
+        <div class="ed-actions">
+          <button class="btn" id="btnEdUndo" disabled>Annuler</button>
+          <button class="btn" id="btnEdPlay">Écouter</button>
+          <button class="btn primary" id="btnEdSave" disabled>Enregistrer</button>
+        </div>
+      </div>
+      <div class="ed-tools">
+        <div class="segmented" id="edToolSeg">
+          <button data-tool="select" class="active">Sélection</button>
+          <button data-tool="add">Ajouter</button>
+        </div>
+        <button class="btn small" id="btnEdDelete" disabled>Supprimer</button>
+        <button class="btn small hand-r" id="btnEdHandR" disabled>Main droite</button>
+        <button class="btn small hand-l" id="btnEdHandL" disabled>Main gauche</button>
+        <button class="btn small" id="btnEdUp" disabled title="Monter d'un demi-ton">+ ½ ton</button>
+        <button class="btn small" id="btnEdDown" disabled title="Descendre d'un demi-ton">− ½ ton</button>
+        <span class="ed-info" id="edInfo"></span>
+        <span class="ed-spacer"></span>
+        <button class="btn small" id="btnEdZoomOut" aria-label="Dézoomer">−</button>
+        <button class="btn small" id="btnEdZoomIn" aria-label="Zoomer">+</button>
+        <button class="btn small" id="btnEdPanel" aria-expanded="false">Nettoyage et partition</button>
+      </div>
+      <div class="ed-panel" id="edPanel" hidden>
+        <div class="ed-group">
+          <h3>Mains</h3>
+          <p class="muted small">Toutes les notes au-dessus de la limite vont à la main droite, les autres à la main gauche.</p>
+          <div class="ed-row"><input type="range" id="edSplit" min="36" max="84" value="60"><span class="ed-val" id="edSplitLabel">Do3</span>
+            <button class="btn small" id="btnEdSplit">Séparer</button></div>
+        </div>
+        <div class="ed-group">
+          <h3>Notes parasites</h3>
+          <p class="muted small">Supprime les notes très courtes ou plus faibles que le seuil (souvent des erreurs de transcription).</p>
+          <div class="ed-row"><input type="range" id="edWeak" min="20" max="90" step="5" value="40"><span class="ed-val" id="edWeakLabel"></span>
+            <button class="btn small" id="btnEdWeak">Supprimer</button></div>
+        </div>
+        <div class="ed-group">
+          <h3>Tempo et mesures</h3>
+          <p class="muted small" id="edTiming"></p>
+          <div class="ed-row">
+            <button class="btn small" id="btnEdDetect">Détecter</button>
+            <button class="btn small" id="btnEdFaster" title="Les temps détectés sont deux fois trop lents">Tempo × 2</button>
+            <button class="btn small" id="btnEdSlower" title="Les temps détectés sont deux fois trop rapides">Tempo ÷ 2</button>
+          </div>
+          <div class="ed-row"><span>Mesure</span>
+            <div class="segmented" id="edMeterSeg"><button data-num="2">2/4</button><button data-num="3">3/4</button><button data-num="4">4/4</button></div>
+          </div>
+          <div class="ed-row"><span>Barre de mesure</span>
+            <button class="btn small" id="btnEdPhaseL" aria-label="Un temps plus tôt">◀ Un temps</button>
+            <button class="btn small" id="btnEdPhaseR" aria-label="Un temps plus tard">Un temps ▶</button>
+          </div>
+          <div class="ed-row"><span>Tonalité</span><select id="edKey"></select></div>
+        </div>
+      </div>
+      <div class="ed-canvas-wrap"><canvas id="edCanvas"></canvas></div>
+      <p class="ed-help">Touchez une note pour la sélectionner, faites-la glisser pour la déplacer, tirez son bord droit pour l'allonger.
+        Glissez dans le vide pour vous déplacer ; pincez pour zoomer. En mode « Ajouter », touchez un espace vide pour créer une note.</p>
+    </section>
     <div class="dyn-hud" id="dynHud" hidden>
       <span class="dyn-target" id="dynTarget">mf</span>
       <div class="dyn-gauge"><i id="dynZone"></i><b id="dynMark"></b></div>
@@ -120,6 +208,10 @@
             <h1>Bibliothèque</h1>
           </div>
           <div class="lib-head-actions">
+            <button class="btn" id="btnFreePlay" title="Jouer librement : vos notes montent à l'écran et l'appli reconnaît les accords">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="12" width="4" height="9" rx="1.5"/><rect x="10" y="5" width="4" height="9" rx="1.5"/><rect x="16" y="9" width="4" height="7" rx="1.5"/></svg>
+              Jeu libre
+            </button>
             <button class="btn primary" id="btnImport">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 1 1v9.6l3.3-3.3a1 1 0 1 1 1.4 1.4l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l3.3 3.3V4a1 1 0 0 1 1-1zM5 19h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2z"/></svg>
               Importer
@@ -249,6 +341,26 @@
           <p class="setup-best" id="theoryBest"></p>
           <button class="btn primary big" id="btnTheoryStart">Commencer</button>
 
+          <h2 class="cat-level sight-title">Accompagner une mélodie</h2>
+          <p class="cat-intro">Une grille d'accords s'affiche au-dessus des notes. Jouez les accords à la main gauche pendant que
+            l'appli joue la mélodie, ou l'inverse. Avec les accords, toute octave et tout renversement sont acceptés.</p>
+          <div class="lib-list setup-box">
+            <div class="setup-row"><span>Air</span><select id="accPiece"></select></div>
+            <div class="setup-row"><span>Vous jouez</span>
+              <div class="segmented" id="accRoleSeg">
+                <button data-role="chords" class="active">Les accords</button>
+                <button data-role="melody">La mélodie</button>
+              </div>
+            </div>
+            <div class="setup-row"><span>Accords</span>
+              <div class="segmented" id="accLevelSeg">
+                <button data-level="1" class="active">1</button><button data-level="2">2</button><button data-level="3">3</button>
+              </div>
+            </div>
+            <p class="setup-hint" id="accLevelHint"></p>
+          </div>
+          <button class="btn primary big" id="btnAccStart">Commencer</button>
+
           <h2 class="cat-level sight-title">Nuances</h2>
           <p class="cat-intro">Jouez une note à la nuance demandée, de pianissimo à fortissimo : l'appli mesure la force de votre
             frappe. Cet exercice se fait sur le piano connecté (l'écran et le clavier d'ordinateur jouent toujours à la même force).</p>
@@ -288,6 +400,7 @@
         <p id="endStats"></p>
         <div class="row">
           <button class="btn" id="btnCloseEnd">Fermer</button>
+          <button class="btn" id="btnReview" hidden>Revoir mon jeu</button>
           <button class="btn primary" id="btnAgain">Rejouer</button>
           <button class="btn primary" id="btnNextSight" hidden>Morceau suivant</button>
           <button class="btn primary" id="btnNextLesson" hidden>Leçon suivante</button>
@@ -319,7 +432,7 @@
         <button class="btn icon ghost" id="btnSettings" title="Réglages" aria-label="Réglages">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 7h9.2a3 3 0 0 1 5.6 0H20a1 1 0 1 1 0 2h-1.2a3 3 0 0 1-5.6 0H4a1 1 0 0 1 0-2zm12 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM4 15h1.2a3 3 0 0 1 5.6 0H20a1 1 0 1 1 0 2h-9.2a3 3 0 0 1-5.6 0H4a1 1 0 1 1 0-2zm4 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>
         </button>
-        <input type="file" id="fileInput" accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,audio/*,audio/midi,audio/x-midi,audio/mid,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" multiple hidden>
+        <input type="file" id="fileInput" accept=".mid,.midi,.kar,.musicxml,.mxl,.xml,.txt,.json,text/plain,application/json,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,audio/*,audio/midi,audio/x-midi,audio/mid,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" multiple hidden>
       </div>
     </header>
 
@@ -392,6 +505,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a1 1 0 0 1-.7-1.7l5-5a1 1 0 0 1 1.4 0l3.3 3.3 6.3-6.3H16a1 1 0 1 1 0-2h4.5a1 1 0 0 1 1 1V12a1 1 0 1 1-2 0V9.7l-7 7a1 1 0 0 1-1.4 0L8 13.4l-4.3 4.3A1 1 0 0 1 3 19z"/></svg>
           <span id="rampLabel">Progressif</span>
         </button>
+        <button class="pill review-pill" id="btnReviewPill" hidden title="Revoir votre dernier passage : vos notes comparées au modèle">Revoir</button>
         <button class="pill icon-pill" id="btnLoopClear" hidden title="Effacer la boucle" aria-label="Effacer la boucle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.3 6.3a1 1 0 0 1 1.4 0L12 10.6l4.3-4.3a1 1 0 1 1 1.4 1.4L13.4 12l4.3 4.3a1 1 0 0 1-1.4 1.4L12 13.4l-4.3 4.3a1 1 0 0 1-1.4-1.4l4.3-4.3-4.3-4.3a1 1 0 0 1 0-1.4z"/></svg>
         </button>
@@ -498,9 +612,10 @@
         <div class="row">
           <button type="button" class="btn small" id="btnBackupExport">Exporter mes données</button>
           <button type="button" class="btn small" id="btnBackupImport">Importer une sauvegarde</button>
+          <button type="button" class="btn small" id="btnBackupShare" hidden>Envoyer vers…</button>
         </div>
         <p class="muted small" id="backupInfo"></p>
-        <input type="file" id="backupInput" accept=".json,application/json" hidden>
+        <input type="file" id="backupInput" accept=".json,.txt,application/json,text/plain" hidden>
       </div>
 
       <h3>Clavier d'ordinateur</h3>

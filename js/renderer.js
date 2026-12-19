@@ -11,6 +11,10 @@ export const HAND_COLORS = {
   R: { top: '#64D2FF', bottom: '#0A84FF', glow: 'rgba(10,132,255,1)', key: '#3aa0ff' },
   L: { top: '#FFB340', bottom: '#FF6B2C', glow: 'rgba(255,128,40,1)', key: '#ff8a3d' },
   A: { top: 'rgba(160,160,190,0.5)', bottom: 'rgba(110,110,140,0.45)', glow: 'rgba(160,160,200,1)', key: '#8e8ea8' },
+  // Révision de votre jeu : à temps, décalée, fausse
+  P: { top: '#7CF0A2', bottom: '#30D158', glow: 'rgba(48,209,88,1)', key: '#30D158' },
+  E: { top: '#FFE27A', bottom: '#FFB800', glow: 'rgba(255,184,0,1)', key: '#FFB800' },
+  X: { top: '#FF8A80', bottom: '#FF453A', glow: 'rgba(255,69,58,1)', key: '#FF453A' },
 };
 export const GOOD = { top: '#7CF0A2', bottom: '#30D158', glow: 'rgba(48,209,88,1)', key: '#30D158' };
 const WRONG = '#FF453A';
@@ -139,6 +143,7 @@ export class Renderer {
     }
 
     this.drawBeams(s);
+    if (s.rising) this.drawRising(s);
     if (s.notes) {
       ctx.save();
       ctx.beginPath();
@@ -176,11 +181,71 @@ export class Renderer {
     ctx.restore();
   }
 
+  get pps() {
+    return Math.max(40, this.kbTop - this.topInset) / this.lookahead;
+  }
+
+  // Jeu libre : les notes jouées montent depuis le clavier
+  drawRising(s) {
+    const { ctx, kbTop } = this;
+    const pps = this.pps;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, this.clipTop, this.w, kbTop - this.clipTop);
+    ctx.clip();
+    for (const n of s.rising) {
+      const k = this.keys.get(n.midi);
+      if (!k) continue;
+      const yBottom = kbTop - (s.now - (n.t1 ?? s.now)) * pps;
+      const yTop = kbTop - (s.now - n.t0) * pps;
+      if (yBottom < this.clipTop) continue;
+      const c = HAND_COLORS[n.hand] || HAND_COLORS.R;
+      const pad = Math.max(1.5, k.w * (k.black ? 0.06 : 0.1));
+      const x = k.x + pad;
+      const nw = k.w - pad * 2;
+      const hgt = Math.max(4, yBottom - yTop);
+      ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, (n.velocity ?? 90) / 110);
+      ctx.shadowColor = c.glow;
+      ctx.shadowBlur = n.t1 == null ? 20 : 10;
+      const grad = ctx.createLinearGradient(0, yBottom - hgt, 0, yBottom);
+      grad.addColorStop(0, c.bottom);
+      grad.addColorStop(1, c.top);
+      ctx.fillStyle = grad;
+      roundRect(ctx, x, yBottom - hgt, nw, hgt, Math.min(7, nw / 2.6));
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  // Révision : notes du modèle en contour (blanc = jouée à temps, jaune = décalée, rouge = oubliée)
+  drawGhosts(s, pps, horizon) {
+    const { ctx, kbTop } = this;
+    for (const g of s.ghosts) {
+      if (g.start > horizon) break;
+      if (g.end < s.time - 0.05) continue;
+      const k = this.keys.get(g.midi);
+      if (!k) continue;
+      const yBottom = Math.min(kbTop, kbTop - (g.start - s.time) * pps);
+      const yTop = kbTop - (g.end - s.time) * pps;
+      const hgt = Math.max(6, yBottom - yTop);
+      const pad = Math.max(1, k.w * 0.04);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = g.status === 'missed' ? 'rgba(255,69,58,0.95)' : g.status === 'ok' ? 'rgba(255,255,255,0.4)' : 'rgba(255,214,10,0.8)';
+      ctx.setLineDash(g.status === 'missed' ? [4, 3] : []);
+      roundRect(ctx, k.x + pad, yBottom - hgt, k.w - pad * 2, hgt, 5);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
   drawNotes(s) {
     const { ctx, kbTop } = this;
     // La fenêtre d'anticipation correspond à la zone visible sous les barres translucides
-    const pps = Math.max(40, kbTop - this.topInset) / this.lookahead;
+    const pps = this.pps;
     const horizon = s.time + kbTop / pps + 0.1;
+    if (s.ghosts) this.drawGhosts(s, pps, horizon);
 
     for (const n of s.notes) {
       if (n.start > horizon) break;

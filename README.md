@@ -29,6 +29,14 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   les doigtés et les nuances écrites
 - **Enregistrements audio** (.mp3, .wav, .m4a…) : transcription automatique en notes sur l'appareil, avec le moteur
   libre Basic Pitch de Spotify (chargé depuis jsDelivr à la première utilisation, puis gardé en cache) ; résultat approximatif
+- **Revoir son jeu** : après un passage, vos notes rejouées et comparées au modèle (à temps, en avance, en retard,
+  fausses, oubliées), tendance rythmique et bouton pour travailler en boucle les mesures les plus ratées
+- **Éditeur de notes** : corriger une transcription ou un enregistrement (supprimer, ajouter, déplacer, allonger,
+  changer de main, nettoyer les notes parasites), avec détection du tempo, de la mesure et de la tonalité
+- **Accompagner une mélodie** : grilles d'accords sur des airs du domaine public ; vous jouez les accords ou la mélodie
+- **Jeu libre** : vos notes montent à l'écran et l'appli nomme les accords joués
+- **Envoi vers un autre appareil** : partage Android d'un morceau ou de la sauvegarde ; l'appli installée apparaît
+  dans le menu « Partager » d'Android pour recevoir des fichiers
 - **Nuances** : évaluation de la force de frappe pendant les morceaux nuancés, et exercice de pianissimo à fortissimo
 - **Oreille musicale** : intervalles, accords, mélodies à rejouer au piano (3 niveaux)
 - **Accords et gammes** : jouer un accord ou une gamme demandés, avec aide sur le clavier
@@ -105,6 +113,10 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/theory.js` | Accords et gammes |
 | `js/course.js` | Parcours guidé |
 | `js/transcribe.js` | Transcription audio → notes (Basic Pitch) |
+| `js/tempo.js` | Détection du tempo, de la mesure et de la tonalité |
+| `js/compare.js` | Comparaison de votre jeu avec le modèle |
+| `js/editor.js` | Éditeur de notes (piano roll) |
+| `js/chords.js` | Reconnaissance d'accords et grilles d'accompagnement |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |

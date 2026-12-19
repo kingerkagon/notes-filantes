@@ -19,17 +19,40 @@ function metaText(type, text) {
 /**
  * @param {Array<{name?: string, channel?: number, notes: Array<{midi, start, end, velocity?}>,
  *                controls?: Array<{time, controller, value}>}>} tracks
- * @param {{title?: string, bpm?: number, ppq?: number}} options
+ * @param {{title?: string, bpm?: number, ppq?: number, meta?: object}} options
+ *   meta (facultatif) : carte des tempos { tempo: [{ beat, sec, spb }], time: [{ beat, num, den }], key: [{ beat, sf, minor }] },
+ *   pour écrire un tempo variable, la mesure et l'armure (le temps 0 doit tomber à 0 s).
  * @returns {Uint8Array}
  */
-export function writeMidi(tracks, { title = '', bpm = 120, ppq = 480 } = {}) {
-  const ticksPerSecond = (ppq * bpm) / 60;
-  const tick = (sec) => Math.max(0, Math.round(sec * ticksPerSecond));
-  const usPerQuarter = Math.round(60000000 / bpm);
+export function writeMidi(tracks, { title = '', bpm = 120, ppq = 480, meta = null } = {}) {
+  const tempo = meta?.tempo?.length ? meta.tempo : [{ beat: 0, sec: 0, spb: 60 / bpm }];
+  const beatOf = (sec) => {
+    let s = tempo[0];
+    for (const x of tempo) if (x.sec <= sec + 1e-9) s = x;
+    return s.beat + (sec - s.sec) / s.spb;
+  };
+  const tick = (sec) => Math.max(0, Math.round(beatOf(sec) * ppq));
 
-  // Piste 0 : titre et tempo
-  const conductor = [0, ...metaText(0x03, title || 'Notes Filantes'), 0, 0xff, 0x51, 3,
-    (usPerQuarter >> 16) & 255, (usPerQuarter >> 8) & 255, usPerQuarter & 255, 0, 0xff, 0x2f, 0];
+  // Piste 0 : titre, tempos, mesure et armure
+  const cev = [];
+  for (const t of tempo) {
+    const us = Math.max(1, Math.min(0xffffff, Math.round(t.spb * 1e6)));
+    cev.push({ tick: Math.round(t.beat * ppq), data: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] });
+  }
+  for (const t of meta?.time || []) {
+    cev.push({ tick: Math.round(t.beat * ppq), data: [0xff, 0x58, 4, t.num, Math.round(Math.log2(t.den)), 24, 8] });
+  }
+  for (const k of meta?.key || []) {
+    cev.push({ tick: Math.round(k.beat * ppq), data: [0xff, 0x59, 2, k.sf & 255, k.minor ? 1 : 0] });
+  }
+  cev.sort((a, b) => a.tick - b.tick);
+  const conductor = [0, ...metaText(0x03, title || 'Notes Filantes')];
+  let lastC = 0;
+  for (const e of cev) {
+    conductor.push(...vlq(e.tick - lastC), ...e.data);
+    lastC = e.tick;
+  }
+  conductor.push(0, 0xff, 0x2f, 0);
   const chunks = [chunk('MTrk', conductor)];
 
   for (const t of tracks) {

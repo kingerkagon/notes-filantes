@@ -20,6 +20,11 @@ import { EarTrainer, EAR_LEVELS, EAR_MODES } from './ear.js';
 import { TheoryTrainer, THEORY_LEVELS } from './theory.js';
 import { COURSE, ALL_LESSONS, CourseState } from './course.js';
 import { transcribe, isAudioFile } from './transcribe.js';
+import { compareTake, reviewNotes, timingAdvice } from './compare.js';
+import { recognizeChord, ACCOMP_PIECES, ACCOMP_LEVELS, buildAccompaniment } from './chords.js';
+import { NoteEditor } from './editor.js';
+import { analyseTiming, buildTimingMeta, beatsFromMeta, bpmOf, detectKey, doubleBeats, halveBeats } from './tempo.js';
+import { beatAt, secAt, defaultMeta } from './score.js';
 import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
@@ -64,6 +69,7 @@ const player = new Player({
     showEnd(stats);
   },
   onLoop(pass) {
+    captureTake(player.loop.b);
     updateStats();
     if (ramp.on && player.mode !== 'listen') rampStep(pass.clean, 'tour');
     else if (pass.clean) toast('Tour sans faute ! 👏');
@@ -76,6 +82,7 @@ function userNoteOn(midi, velocity, fromPiano) {
   lastInputAt = performance.now();
   if (!fromPiano) synth.noteOn(midi, velocity);
   recorder.noteOn(midi, velocity);
+  if (freePlay.on) freeNoteOn(midi, velocity);
   if (reading.trainer) {
     pressed.set(midi, reading.trainer.done ? 'free' : readingAnswer({ midi }) ? 'good' : 'wrong');
     return;
@@ -84,6 +91,7 @@ function userNoteOn(midi, velocity, fromPiano) {
     pressed.set(midi, drillNote(midi, velocity, fromPiano));
     return;
   }
+  takeNoteOn(midi, velocity);
   const result = player.userNoteOn(midi);
   pressed.set(midi, result);
   if (result === 'good') {
@@ -158,6 +166,8 @@ function resetCombo() {
 function userNoteOff(midi, fromPiano) {
   if (!fromPiano) synth.noteOff(midi);
   recorder.noteOff(midi);
+  takeNoteOff(midi);
+  if (freePlay.on) freeNoteOff(midi);
   pressed.delete(midi);
   drill.trainer?.noteOff?.(midi);
 }
@@ -362,22 +372,34 @@ async function importAudio(file) {
       },
     });
     if (notes.length < 4) throw new Error('Presque aucune note détectée : l’enregistrement est-il bien du piano, assez fort ?');
-    const parts = [{ name: 'Piano (transcription)', program: 0, instrument: 'Piano', notes }];
+    // Tempo, mesures et tonalité : pour une partition lisible
+    const timing = analyseTiming(notes);
+    let meta = null;
+    let finalNotes = notes;
+    if (timing) {
+      const first = Math.min(...notes.map((n) => n.start));
+      const built = buildTimingMeta(timing.beats, timing, Math.max(...notes.map((n) => n.end)), first);
+      meta = built.meta;
+      finalNotes = notes.map((n) => ({ ...n, start: n.start + built.shift, end: n.end + built.shift }));
+    }
     const title = `${entry.title} (transcription)`;
-    const bytes = writeMidi([{ name: parts[0].name, notes }], { title });
+    const bytes = writeMidi([{ name: 'Piano (transcription)', notes: finalNotes }], { title, meta });
     Object.assign(entry, {
       title,
       data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       size: bytes.byteLength,
       format: 'midi',
       transcribed: true,
+      timing: !!meta,
       assign: ['S'],
       duration,
       noteCount: notes.length,
     });
     await library.put(entry);
     $('transcribeDialog').close();
-    toast(`${notes.length} notes trouvées. La transcription est approximative : la partition peut être imprécise.`);
+    toast(timing
+      ? `${notes.length} notes trouvées, environ ${bpmOf(timing.beats)} à la noire, mesure à ${timing.num} temps. Pour corriger : bouton « Modifier les notes » dans la bibliothèque.`
+      : `${notes.length} notes trouvées. La transcription est approximative : la partition peut être imprécise.`);
     await openEntry(entry);
   } catch (err) {
     $('transcribeDialog').close();
@@ -394,6 +416,19 @@ async function importAudio(file) {
 async function importFiles(files) {
   files = [...files];
   if (!files.length) return;
+  // Morceaux envoyés depuis un autre appareil, ou sauvegarde complète
+  const packs = files.filter(isPackFile);
+  if (packs.length) {
+    files = files.filter((f) => !isPackFile(f));
+    for (const f of packs) {
+      try {
+        await importBackup(await f.text());
+      } catch (err) {
+        toast(err.message || `« ${f.name} » est illisible.`);
+      }
+    }
+    if (!files.length) return;
+  }
   // Enregistrements audio : transcrits un par un
   const audio = files.filter(isAudioFile);
   if (audio.length) {
@@ -477,6 +512,8 @@ const ICONS = {
   tracks: stroke('M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01'),
   trash: stroke('M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3'),
   export: stroke('M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14'),
+  edit: stroke('M4 6h7M4 12h4M4 18h9M14 6h6M11 12h9M16 18h4'),
+  share: stroke('M12 15V4M7.5 8.5 12 4l4.5 4.5M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5'),
 };
 const NOTE_SVG = '<svg class="note-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.3a1 1 0 0 1 .78-.98l10-2.2A1 1 0 0 1 19 4.1v11.4a2.5 2.5 0 1 1-2-2.45V7.3l-8 1.76z"/></svg>';
 const MIC_SVG = '<svg class="note-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zm-6 9a1 1 0 0 1 2 0 4 4 0 0 0 8 0 1 1 0 1 1 2 0 6 6 0 0 1-5 5.9V20h2a1 1 0 1 1 0 2H9a1 1 0 1 1 0-2h2v-2.1A6 6 0 0 1 6 12z"/></svg>';
@@ -529,6 +566,8 @@ async function renderLibrary() {
       <div class="lib-actions">
         <button data-act="rename" title="Renommer" aria-label="Renommer">${ICONS.pencil}</button>
         <button data-act="tracks" title="Choisir les pistes des mains" aria-label="Pistes">${ICONS.tracks}</button>
+        ${canEdit(e) ? `<button data-act="edit" title="Modifier les notes" aria-label="Modifier les notes">${ICONS.edit}</button>` : ''}
+        ${e.builtin ? '' : `<button data-act="share" title="Envoyer vers un autre appareil" aria-label="Envoyer">${ICONS.share}</button>`}
         <button data-act="export" title="Exporter le fichier" aria-label="Exporter">${ICONS.export}</button>
         ${e.builtin ? '' : `<button data-act="delete" class="danger" title="Supprimer" aria-label="Supprimer">${ICONS.trash}</button>`}
       </div>`;
@@ -537,6 +576,8 @@ async function renderLibrary() {
     item.querySelector('[data-act=rename]').onclick = () => renameEntry(e);
     item.querySelector('[data-act=tracks]').onclick = () => editTracks(e);
     item.querySelector('[data-act=export]').onclick = () => exportEntry(e);
+    item.querySelector('[data-act=edit]')?.addEventListener('click', () => openEditor(e));
+    item.querySelector('[data-act=share]')?.addEventListener('click', () => shareEntry(e));
     item.querySelector('[data-act=delete]')?.addEventListener('click', () => deleteEntry(e));
     box.append(item);
   });
@@ -803,7 +844,8 @@ function showLibrary(show = true) {
     if (reading.trainer) closeReading(false);
     if (player.playing) togglePlay();
     $('btnCloseLibrary').hidden = false; // sans morceau : jeu libre sur le clavier (pour s'enregistrer)
-    $('btnCloseLibrary').title = player.song ? 'Retour au morceau' : 'Jouer librement';
+    if (review) exitReview();
+    $('btnCloseLibrary').title = freePlay.on ? 'Retour au jeu libre' : player.song ? 'Retour au morceau' : 'Jeu libre';
     $('btnCloseLibrary').setAttribute('aria-label', $('btnCloseLibrary').title);
     renderLibrary();
   }
@@ -846,6 +888,8 @@ function saveSettings() {
 }
 
 function loadSong(song) {
+  dropReview();
+  stopFreePlay();
   if (ramp.on) stopRamp();
   player.load(song);
   if (metro.on) {
@@ -876,7 +920,7 @@ $('fileInput').addEventListener('change', (e) => {
 });
 $('btnImport').onclick = () => $('fileInput').click();
 $('btnLibrary').onclick = () => showLibrary($('library').hidden);
-$('btnCloseLibrary').onclick = () => showLibrary(false);
+$('btnCloseLibrary').onclick = () => (!player.song && !freePlay.on ? startFreePlay() : showLibrary(false));
 $('libSearch').addEventListener('input', renderLibrary);
 $('libSort').addEventListener('change', renderLibrary);
 
@@ -903,6 +947,7 @@ function togglePlay() {
 }
 
 function updatePlayButton() {
+  updateReviewButtons();
   $('btnPlay').classList.toggle('playing', player.playing);
   $('btnPlay').setAttribute('aria-label', player.playing ? 'Pause' : 'Lecture');
 }
@@ -920,7 +965,7 @@ $('btnAgain').onclick = () => {
 $('btnCloseEnd').onclick = () => ($('endCard').hidden = true);
 
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]') || !$('library').hidden || reading.trainer || drill.trainer) return;
+  if (e.code !== 'Space' || e.repeat || document.querySelector('dialog[open]') || !$('library').hidden || reading.trainer || drill.trainer || editing || freePlay.on) return;
   if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return;
   e.preventDefault();
   document.activeElement?.blur();
@@ -1050,6 +1095,9 @@ function updateStats() {
 function showEnd(s) {
   updateStats();
   if (player.mode === 'listen') return;
+  lastTake = null;
+  captureTake(player.endTime);
+  $('btnReview').hidden = !lastTake;
   const total = s.correct + s.wrong + s.missed;
   const pct = total ? Math.round((s.correct / total) * 100) : 0;
   if (total > 0) {
@@ -1995,6 +2043,12 @@ async function importBackup(text) {
   if (added) parts.push(`${added} morceau${added > 1 ? 'x' : ''} ajouté${added > 1 ? 's' : ''}`);
   if (merged) parts.push(`${merged} mis à jour`);
   if (changed.length) parts.push('progression fusionnée');
+  // Morceaux envoyés depuis un autre appareil (sans réglages ni progression)
+  if (!Object.keys(b.local).length && b.library.length) {
+    const names = b.library.map((e) => `« ${e.title} »`).join(', ');
+    toast(added ? `Reçu : ${names}, ajouté${added > 1 ? 's' : ''} à vos morceaux.` : `${names} : déjà dans vos morceaux.`);
+    return;
+  }
   toast(parts.length ? `Sauvegarde importée : ${parts.join(', ')}.` : 'Sauvegarde importée : rien de nouveau, tout était déjà là.');
 }
 
@@ -2054,6 +2108,7 @@ function drillBest(kind, mode, level) {
 
 function renderDrillSetup() {
   const pick = (seg, attr, value) => setActive($(seg), $(seg).querySelector(`[data-${attr}="${value}"]`));
+  renderAccSetup();
   pick('earModeSeg', 'mode', drillPrefs.earMode);
   pick('earLevelSeg', 'level', drillPrefs.earLevel);
   pick('theoryModeSeg', 'mode', drillPrefs.theoryMode);
@@ -2441,10 +2496,688 @@ function startNextLesson() {
 }
 for (const id of ['btnNextLesson', 'btnReadingLesson', 'btnDrillLesson']) $(id).onclick = startNextLesson;
 
+// --- Révision : votre jeu comparé au modèle ---
+let take = null; // passage en cours : { from, notes, open, lastT }
+let lastTake = null; // dernier passage terminé, prêt à être revu
+let review = null; // révision en cours (état du morceau à restaurer)
+
+function newTake() {
+  take = { from: player.time, notes: [], open: new Map(), lastT: player.time };
+}
+function takeNoteOn(midi, velocity) {
+  if (!take || review || !player.song || !player.playing || player.mode === 'listen') return;
+  const n = { midi, velocity, t: player.time, end: null };
+  take.notes.push(n);
+  take.open.set(midi, n);
+}
+function takeNoteOff(midi) {
+  const n = take?.open.get(midi);
+  if (!n) return;
+  n.end = Math.max(n.t + 0.05, player.time);
+  take.open.delete(midi);
+}
+// À chaque image : un saut dans le morceau (recommencer, déplacer le curseur) démarre un nouveau passage
+function trackTake() {
+  if (review || !player.song) return;
+  if (!take || player.time < take.lastT - 0.05 || player.time > take.lastT + 1) newTake();
+  take.lastT = player.time;
+}
+function captureTake(to) {
+  if (!take || take.notes.length < 3 || !player.song || player.mode === 'listen') return;
+  const from = take.from;
+  const loop = player.loopActive ? player.loop : null;
+  const model = player.song.notes
+    .filter((n) => player.isPracticed(n) && n.start >= from - 0.05 && n.start <= to + 0.01)
+    .filter((n) => !loop || (n.start >= loop.a - 0.001 && n.start < loop.b))
+    .map((n) => ({ midi: n.midi, start: n.start, end: n.end, hand: n.hand }));
+  if (!model.length) return;
+  lastTake = {
+    model,
+    played: take.notes.map((n) => ({ ...n, end: n.end ?? n.t + 0.3 })),
+    mode: player.mode,
+    from,
+    to,
+  };
+  updateReviewButtons();
+}
+function updateReviewButtons() {
+  $('btnReviewPill').hidden = !lastTake || !!review || player.playing || freePlay.on;
+}
+
+// Mesures de la partition (numéros comme sur la partition affichée)
+function barsOf(song) {
+  try {
+    const meta = song.meta?.tempo?.length ? song.meta : defaultMeta();
+    const sc = buildScore(song, meta);
+    const bars = sc.bars;
+    const offset = bars[0]?.pickup ? 0 : 1;
+    const indexAt = (sec) => {
+      const b = beatAt(meta, sec);
+      let i = 0;
+      while (i + 1 < bars.length && bars[i + 1].beat <= b + 1e-6) i++;
+      return i;
+    };
+    return {
+      barOf: (sec) => indexAt(sec) + offset,
+      range: (number) => {
+        const i = Math.max(0, Math.min(bars.length - 1, number - offset));
+        const end = i + 1 < bars.length ? bars[i + 1].beat : bars[i].beat + bars[i].len;
+        return { a: secAt(meta, bars[i].beat), b: secAt(meta, end) };
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+function startReview() {
+  if (!lastTake || review || !player.song) return;
+  const song = player.song;
+  const bars = barsOf(song);
+  const timing = lastTake.mode === 'rhythm';
+  const result = compareTake(lastTake.model, lastTake.played, { timing, barOf: bars?.barOf });
+  const { notes, ghosts } = reviewNotes(result);
+  if (!notes.length && !ghosts.length) return;
+  if (player.playing) togglePlay();
+  review = { song, mode: player.mode, hands: { ...player.hands }, loop: { ...player.loop }, view, bars };
+  $('endCard').hidden = true;
+  const all = [...notes, ...ghosts];
+  const rsong = {
+    name: song.name,
+    notes: notes.map((n) => ({ ...n, hit: false, missed: false })),
+    ghosts,
+    minMidi: Math.min(song.minMidi, ...all.map((n) => n.midi)),
+    maxMidi: Math.max(song.maxMidi, ...all.map((n) => n.midi)),
+    duration: Math.max(lastTake.to, ...all.map((n) => n.end)),
+    firstStart: Math.min(...all.map((n) => n.start)),
+    meta: song.meta,
+  };
+  player.load(rsong);
+  player.mode = 'listen';
+  player.rebuild();
+  player.seek(Math.max(player.startTime, lastTake.from - 0.3));
+  document.body.classList.add('in-review');
+  setView('notes', false);
+  applyKeyboardRange();
+
+  // Bilan
+  const s = result.summary;
+  const plural = (n, w, wp = `${w}s`) => `${n} ${n > 1 ? wp : w}`;
+  const parts = timing
+    ? [plural(s.ok, 'à temps', 'à temps'), plural(s.early, 'en avance', 'en avance'), plural(s.late, 'en retard', 'en retard')]
+    : [plural(s.ok, 'juste')];
+  parts.push(plural(s.missed, 'oubliée'), plural(s.wrong, 'fausse'));
+  $('rvSummary').textContent = parts.filter((x, i) => i === 0 || !x.startsWith('0 ')).join(' · ');
+  $('rvAdvice').textContent = timing
+    ? timingAdvice(s)
+    : 'En mode « Apprendre », l’appli vous attend : seul le choix des notes est comparé. Jouez « En rythme » pour comparer aussi le rythme.';
+  const box = $('rvBars');
+  box.innerHTML = '';
+  for (const b of result.bars.slice(0, 4)) {
+    const btn = document.createElement('button');
+    btn.className = 'btn small';
+    btn.textContent = `Travailler la mesure ${b.bar} (${b.errors} erreur${b.errors > 1 ? 's' : ''})`;
+    btn.onclick = () => practiceBar(b.bar);
+    box.append(btn);
+  }
+  if (!result.bars.length) box.innerHTML = '<span class="muted small">Aucune erreur : rien à retravailler !</span>';
+  $('reviewBar').hidden = false;
+  updateReviewButtons();
+  updateStats();
+  togglePlay();
+}
+
+// Fin de la révision : le morceau revient tel qu'il était
+function exitReview() {
+  if (!review) return;
+  const r = review;
+  review = null;
+  if (player.playing) togglePlay();
+  player.load(r.song);
+  player.mode = r.mode;
+  player.hands = r.hands;
+  player.rebuild();
+  player.loop = r.loop;
+  player.restart();
+  document.body.classList.remove('in-review');
+  $('reviewBar').hidden = true;
+  setView(r.view, false);
+  applyKeyboardRange();
+  updateLoopUI();
+  updateStats();
+  updatePlayButton();
+  updateReviewButtons();
+}
+// Un autre morceau est chargé : la révision est abandonnée
+function dropReview() {
+  review = null;
+  lastTake = null;
+  take = null;
+  document.body.classList.remove('in-review');
+  $('reviewBar').hidden = true;
+}
+
+// Boucle sur une mesure ratée, un peu plus lentement
+function practiceBar(number) {
+  const bars = review?.bars;
+  exitReview();
+  if (!bars) return;
+  const { a, b } = bars.range(number);
+  player.clearLoop();
+  player.setLoopA(a);
+  player.setLoopB(Math.max(b, a + 0.5));
+  player.loop.on = true;
+  player.jumpToLoopStart();
+  if (player.speed > 0.8) setTempo(Math.round(player.speed * 80 / 5) * 5);
+  updateLoopUI();
+  saveSettings();
+  toast(`Boucle sur la mesure ${number}, au tempo ${Math.round(player.speed * 100)} %. Lancez la lecture.`);
+}
+
+$('btnReview').onclick = startReview;
+$('btnReviewPill').onclick = startReview;
+$('btnReviewClose').onclick = exitReview;
+
+// --- Grille d'accords (accompagnement) ---
+let chordIdx = -2;
+function updateChordStrip() {
+  const chords = !review && !freePlay.on && player.song?.chords;
+  if (!chords) {
+    if (!$('chordStrip').hidden) $('chordStrip').hidden = true;
+    chordIdx = -2;
+    return;
+  }
+  const t = player.time + 0.05;
+  let i = -1;
+  while (i + 1 < chords.length && chords[i + 1].start <= t) i++;
+  if (i === chordIdx && !$('chordStrip').hidden) return;
+  chordIdx = i;
+  const now = chords[Math.max(0, i)];
+  const next = chords.slice(Math.max(0, i) + 1).find((c) => c.symbol !== now.symbol);
+  $('csNow').textContent = now.symbol;
+  $('csNow').title = now.name;
+  $('csNext').textContent = next ? `puis ${next.symbol}` : '';
+  $('chordStrip').hidden = false;
+}
+
+const ACC_ROLE = { chords: 'les accords', melody: 'la mélodie' };
+function renderAccSetup() {
+  const sel = $('accPiece');
+  if (!sel.options.length) {
+    for (const p of ACCOMP_PIECES) sel.add(new Option(p.title, p.id));
+  }
+  sel.value = drillPrefs.accPiece || ACCOMP_PIECES[0].id;
+  setActive($('accRoleSeg'), $('accRoleSeg').querySelector(`[data-role="${drillPrefs.accRole || 'chords'}"]`));
+  setActive($('accLevelSeg'), $('accLevelSeg').querySelector(`[data-level="${drillPrefs.accLevel || 1}"]`));
+  $('accLevelHint').textContent = ACCOMP_LEVELS[drillPrefs.accLevel || 1];
+}
+$('accPiece').addEventListener('change', () => {
+  drillPrefs.accPiece = $('accPiece').value;
+  saveDrillPrefs();
+});
+$('accRoleSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  drillPrefs.accRole = b.dataset.role;
+  saveDrillPrefs();
+  renderAccSetup();
+});
+$('accLevelSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  drillPrefs.accLevel = +b.dataset.level;
+  saveDrillPrefs();
+  renderAccSetup();
+});
+
+function startAccompaniment() {
+  synth.ensure();
+  setLesson(null);
+  const piece = ACCOMP_PIECES.find((p) => p.id === drillPrefs.accPiece) || ACCOMP_PIECES[0];
+  const level = drillPrefs.accLevel || 1;
+  const role = drillPrefs.accRole || 'chords';
+  const a = buildAccompaniment(piece, level);
+  const song = buildSong(`${a.title} · vous jouez ${ACC_ROLE[role]}`, a.parts, role === 'chords' ? ['A', 'L'] : ['R', 'A']);
+  song.meta = a.meta;
+  song.chords = a.chords;
+  current = null;
+  leaveSight();
+  if (reading.trainer) closeReading(false);
+  loadSong(song);
+  setMode('wait');
+  setHands('RL');
+  setTempo(100);
+  showLibrary(false);
+  toast(role === 'chords'
+    ? 'Suivez la grille : jouez chaque accord à la main gauche, dans la position de votre choix.'
+    : 'Jouez la mélodie : l’appli vous accompagne avec les accords.');
+}
+$('btnAccStart').onclick = startAccompaniment;
+
+// --- Jeu libre : vos notes montent, l'appli nomme les accords ---
+const freePlay = { on: false, rising: [], held: new Map() };
+function startFreePlay() {
+  synth.ensure();
+  setLesson(null);
+  leaveSight();
+  if (review) exitReview();
+  if (reading.trainer) closeReading(false);
+  if (drill.trainer) closeDrill(false);
+  if (player.playing) togglePlay();
+  freePlay.on = true;
+  freePlay.rising = [];
+  freePlay.held.clear();
+  document.body.classList.add('free-play');
+  $('songTitle').textContent = 'Jeu libre';
+  $('endCard').hidden = true;
+  showLibrary(false);
+  applyKeyboardRange();
+  updateFreeChord();
+  updateReviewButtons();
+  toast('Jeu libre : jouez ce que vous voulez. Le bouton rouge enregistre votre jeu.');
+}
+function stopFreePlay() {
+  if (!freePlay.on) return;
+  freePlay.on = false;
+  freePlay.rising = [];
+  freePlay.held.clear();
+  document.body.classList.remove('free-play');
+  $('freeChord').hidden = true;
+  $('songTitle').textContent = player.song?.name || 'Aucun morceau';
+  applyKeyboardRange();
+}
+function freeNoteOn(midi, velocity) {
+  const n = { midi, velocity, t0: performance.now() / 1000, t1: null, hand: midi >= 60 ? 'R' : 'L' };
+  freePlay.held.get(midi) && (freePlay.held.get(midi).t1 = n.t0);
+  freePlay.held.set(midi, n);
+  freePlay.rising.push(n);
+  updateFreeChord();
+}
+function freeNoteOff(midi) {
+  const n = freePlay.held.get(midi);
+  if (!n) return;
+  n.t1 = performance.now() / 1000;
+  freePlay.held.delete(midi);
+  updateFreeChord();
+}
+function updateFreeChord() {
+  const box = $('freeChord');
+  if (!freePlay.on) {
+    box.hidden = true;
+    return;
+  }
+  const r = recognizeChord([...freePlay.held.keys()]);
+  box.hidden = false;
+  if (!r) {
+    // Rien d'enfoncé : le dernier accord reste affiché, estompé
+    box.classList.add('faded');
+    if (!$('fcSymbol').textContent) {
+      $('fcSymbol').textContent = '♪';
+      $('fcName').textContent = 'Jouez une note ou un accord';
+      $('fcNotes').textContent = '';
+    }
+    return;
+  }
+  box.classList.remove('faded');
+  $('fcSymbol').textContent = r.symbol;
+  $('fcName').textContent = r.name;
+  $('fcNotes').textContent = r.kind === 'note' ? '' : r.notes.join(' · ');
+}
+$('btnFreePlay').onclick = startFreePlay;
+
+// --- Éditeur de notes ---
+const editor = new NoteEditor($('edCanvas'), {
+  onChange: () => updateEditorUI(),
+  onSound: (m, on) => (on ? soundOn(m, 80) : soundOff(m)),
+});
+let editing = null; // { entry, savedEdits, key, saved }
+const edPlay = { on: false, t: 0, idx: 0, active: [] };
+const MAJOR_KEY_NAMES = ['Sol♭', 'Ré♭', 'La♭', 'Mi♭', 'Si♭', 'Fa', 'Do', 'Sol', 'Ré', 'La', 'Mi', 'Si', 'Fa♯'];
+const MINOR_KEY_NAMES = ['Mi♭', 'Si♭', 'Fa', 'Do', 'Sol', 'Ré', 'La', 'Mi', 'Si', 'Fa♯', 'Do♯', 'Sol♯', 'Ré♯'];
+const keyLabel = (k) => (k ? `${(k.minor ? MINOR_KEY_NAMES : MAJOR_KEY_NAMES)[k.sf + 6]} ${k.minor ? 'mineur' : 'majeur'}` : 'inconnue');
+for (const minor of [false, true]) {
+  for (let sf = -6; sf <= 6; sf++) $('edKey').add(new Option(keyLabel({ sf, minor }), `${sf}|${minor ? 1 : 0}`));
+}
+
+const canEdit = (e) => !!e.data && !isMusicXml(e);
+
+async function openEditor(entry) {
+  try {
+    const { parts, meta } = sourceOf(entry);
+    const assign = entry.assign?.length === parts.length ? entry.assign : guessAssignment(parts);
+    const song = buildSong(entry.title, parts, assign);
+    const notes = song.notes.map((n) => ({ ...n, hand: n.hand === 'R' || n.hand === 'L' ? n.hand : n.midi >= 60 ? 'R' : 'L' }));
+    let timing = { beats: null, num: meta?.time?.[0]?.num || 4, phase: 0 };
+    let key = meta?.key?.[0] ? { sf: meta.key[0].sf, minor: !!meta.key[0].minor } : null;
+    let autoDetected = false;
+    if (entry.transcribed && !entry.timing) {
+      // Ancienne transcription sans tempo : on le détecte tout de suite
+      const t = analyseTiming(notes);
+      if (t) {
+        timing = { beats: t.beats, num: t.num, phase: t.phase };
+        key = t.key;
+        autoDetected = true;
+      }
+    } else {
+      timing.beats = beatsFromMeta(meta, song.duration);
+    }
+    if (!key) key = detectKey(notes);
+    if (player.playing) togglePlay();
+    editing = { entry, savedEdits: 0, key, saved: false };
+    $('edTitle').textContent = entry.title;
+    $('editor').hidden = false;
+    document.body.classList.add('in-editor');
+    $('library').hidden = true;
+    await new Promise((r) => requestAnimationFrame(r));
+    editor.load({ notes, ...timing });
+    editor.edits = autoDetected ? 1 : 0; // tempo trouvé : à enregistrer
+    if (autoDetected) toast('Tempo et mesures détectés : vérifiez-les dans « Nettoyage et partition », puis enregistrez.');
+    $('edKey').value = `${key.sf}|${key.minor ? 1 : 0}`;
+    updateEditorUI();
+  } catch (err) {
+    console.error(err);
+    toast(err.message || 'Impossible de modifier ce morceau.');
+  }
+}
+
+function updateEditorUI() {
+  if (!editing) return;
+  const sel = editor.selected.size;
+  for (const id of ['btnEdDelete', 'btnEdHandR', 'btnEdHandL', 'btnEdUp', 'btnEdDown']) $(id).disabled = !sel;
+  $('btnEdUndo').disabled = !editor.undoStack.length;
+  const dirty = editor.edits !== editing.savedEdits;
+  $('btnEdSave').disabled = !dirty;
+  $('edInfo').textContent = sel ? `${sel} note${sel > 1 ? 's' : ''} sélectionnée${sel > 1 ? 's' : ''}` : `${editor.notes.length} notes`;
+  const b = editor.beats;
+  $('edTiming').textContent = b
+    ? `Environ ${bpmOf(b)} noires par minute · mesure à ${editor.num} temps · ${keyLabel(editing.key)}. Les barres verticales marquent les temps, les plus claires les débuts de mesure.`
+    : 'Pas de tempo connu : la partition sera approximative. Touchez « Détecter ».';
+  for (const id of ['btnEdFaster', 'btnEdSlower', 'btnEdPhaseL', 'btnEdPhaseR']) $(id).disabled = !b;
+  for (const btn of $('edMeterSeg').querySelectorAll('button')) {
+    btn.classList.toggle('active', +btn.dataset.num === editor.num);
+    btn.disabled = !b;
+  }
+  $('edSplitLabel').textContent = noteName(+$('edSplit').value);
+  const weak = editor.weakCount(+$('edWeak').value);
+  $('edWeakLabel').textContent = `force < ${$('edWeak').value} : ${weak} note${weak > 1 ? 's' : ''}`;
+  $('btnEdWeak').disabled = !weak;
+}
+
+$('edToolSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  editor.tool = b.dataset.tool;
+  setActive($('edToolSeg'), b);
+});
+$('btnEdDelete').onclick = () => editor.deleteSelected();
+$('btnEdHandR').onclick = () => editor.setHand('R');
+$('btnEdHandL').onclick = () => editor.setHand('L');
+$('btnEdUp').onclick = () => editor.transpose(1);
+$('btnEdDown').onclick = () => editor.transpose(-1);
+$('btnEdUndo').onclick = () => editor.undo();
+$('btnEdZoomIn').onclick = () => editor.zoom(1.4);
+$('btnEdZoomOut').onclick = () => editor.zoom(1 / 1.4);
+$('btnEdPanel').onclick = () => {
+  const open = $('edPanel').hidden;
+  $('edPanel').hidden = !open;
+  $('btnEdPanel').setAttribute('aria-expanded', String(open));
+  requestAnimationFrame(() => {
+    editor.resize();
+    editor.draw();
+  });
+};
+$('edSplit').addEventListener('input', updateEditorUI);
+$('edWeak').addEventListener('input', updateEditorUI);
+$('btnEdSplit').onclick = () => {
+  editor.splitHands(+$('edSplit').value);
+  toast(`Main droite à partir de ${noteName(+$('edSplit').value)}.`);
+};
+$('btnEdWeak').onclick = () => {
+  const n = editor.removeWeak(+$('edWeak').value);
+  toast(`${n} note${n > 1 ? 's' : ''} supprimée${n > 1 ? 's' : ''}. « Annuler » les remet.`);
+};
+$('btnEdDetect').onclick = () => {
+  const t = analyseTiming(editor.notes);
+  if (!t) return toast('Pas assez de notes pour trouver le tempo.');
+  editing.key = t.key;
+  $('edKey').value = `${t.key.sf}|${t.key.minor ? 1 : 0}`;
+  editor.setTiming({ beats: t.beats, num: t.num, phase: t.phase });
+  toast(`Tempo détecté : environ ${bpmOf(t.beats)} à la noire, mesure à ${t.num} temps, ${keyLabel(t.key)}.`);
+};
+$('btnEdFaster').onclick = () => editor.setTiming({ beats: doubleBeats(editor.beats), phase: editor.phase * 2 });
+$('btnEdSlower').onclick = () => {
+  if (editor.beats.length < 4) return;
+  editor.setTiming({ beats: halveBeats(editor.beats, editor.phase % 2), phase: Math.floor(editor.phase / 2) });
+};
+$('edMeterSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled) return;
+  editor.setTiming({ num: +b.dataset.num, phase: editor.phase % +b.dataset.num });
+});
+$('btnEdPhaseL').onclick = () => editor.setTiming({ phase: (editor.phase + editor.num - 1) % editor.num });
+$('btnEdPhaseR').onclick = () => editor.setTiming({ phase: (editor.phase + 1) % editor.num });
+$('edKey').addEventListener('change', () => {
+  const [sf, minor] = $('edKey').value.split('|');
+  editing.key = { sf: +sf, minor: minor === '1' };
+  editor.edits++;
+  updateEditorUI();
+});
+
+// Écoute depuis la note sélectionnée (ou le bord gauche de la vue)
+function stopEditorPlay() {
+  if (!edPlay.on) return;
+  edPlay.on = false;
+  for (const m of edPlay.active) soundOff(m.midi);
+  edPlay.active = [];
+  editor.playhead = null;
+  editor.draw();
+  $('btnEdPlay').textContent = 'Écouter';
+}
+$('btnEdPlay').onclick = () => {
+  if (edPlay.on) return stopEditorPlay();
+  synth.ensure();
+  const sel = [...editor.selected];
+  edPlay.t = sel.length ? Math.min(...sel.map((n) => n.start)) - 0.05 : Math.max(0, editor.t0);
+  edPlay.idx = editor.notes.findIndex((n) => n.start >= edPlay.t);
+  if (edPlay.idx < 0) return;
+  edPlay.on = true;
+  edPlay.active = [];
+  $('btnEdPlay').textContent = 'Arrêter';
+};
+function tickEditorPlay(dt) {
+  if (!edPlay.on) return;
+  edPlay.t += dt;
+  const notes = editor.notes;
+  while (edPlay.idx < notes.length && notes[edPlay.idx].start <= edPlay.t) {
+    const n = notes[edPlay.idx++];
+    soundOn(n.midi, n.velocity);
+    edPlay.active.push({ midi: n.midi, end: n.end });
+  }
+  edPlay.active = edPlay.active.filter((a) => {
+    if (a.end > edPlay.t) return true;
+    soundOff(a.midi);
+    return false;
+  });
+  editor.playhead = edPlay.t;
+  const right = editor.timeAt(editor.w - 40);
+  if (edPlay.t > right) editor.t0 += right - editor.t0 - 1;
+  editor.draw();
+  if (edPlay.idx >= notes.length && !edPlay.active.length) stopEditorPlay();
+}
+
+async function saveEditor() {
+  if (!editing) return;
+  stopEditorPlay();
+  const { entry } = editing;
+  let notes = editor.notes.map((n) => ({ ...n }));
+  if (!notes.length) return toast('Il ne reste aucune note : ajoutez-en avant d’enregistrer.');
+  let meta = null;
+  if (editor.beats) {
+    const first = Math.min(...notes.map((n) => n.start));
+    const built = buildTimingMeta(editor.beats, { num: editor.num, phase: editor.phase, key: editing.key }, editor.duration, first);
+    meta = built.meta;
+    notes = notes.map((n) => ({ ...n, start: n.start + built.shift, end: n.end + built.shift }));
+    // L'éditeur continue avec les temps recalés (1re mesure au début)
+    editor.notes = notes.map((n) => ({ ...n }));
+    editor.beats = built.beats;
+    editor.phase = 0;
+    editor.t0 += built.shift;
+    editor.selected.clear();
+  }
+  const tracks = ['R', 'L']
+    .map((hand) => ({ hand, name: hand === 'R' ? 'Main droite' : 'Main gauche', notes: notes.filter((n) => n.hand === hand) }))
+    .filter((t) => t.notes.length);
+  const bytes = writeMidi(tracks, { title: entry.title, meta });
+  Object.assign(entry, {
+    data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    size: bytes.byteLength,
+    format: 'midi',
+    assign: tracks.map((t) => t.hand),
+    timing: !!meta,
+    edited: Date.now(),
+    noteCount: notes.length,
+    duration: Math.max(...notes.map((n) => n.end)),
+  });
+  try {
+    await library.put(entry);
+    editing.savedEdits = editor.edits;
+    editing.saved = true;
+    editor.draw();
+    updateEditorUI();
+    toast('Modifications enregistrées.');
+  } catch {
+    toast('Impossible d’enregistrer sur cet appareil.');
+  }
+}
+$('btnEdSave').onclick = saveEditor;
+
+async function closeEditor() {
+  if (!editing) return;
+  if (editor.edits !== editing.savedEdits) {
+    const ok = await ask({ title: 'Quitter sans enregistrer ?', message: 'Les modifications non enregistrées seront perdues.', okLabel: 'Quitter', danger: true });
+    if (!ok) return;
+  }
+  stopEditorPlay();
+  const { entry, saved } = editing;
+  editing = null;
+  $('editor').hidden = true;
+  document.body.classList.remove('in-editor');
+  if (saved) await openEntry(entry); // le morceau corrigé est prêt à jouer
+  else showLibrary(true);
+}
+$('btnEdBack').onclick = closeEditor;
+window.addEventListener('keydown', (e) => {
+  if (!editing || document.querySelector('dialog[open]') || ['INPUT', 'SELECT'].includes(e.target?.tagName)) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    editor.deleteSelected();
+  } else if (e.key === 'z' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    editor.undo();
+  } else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    editor.selectAll();
+    updateEditorUI();
+  }
+});
+new ResizeObserver(() => {
+  if (!editing) return;
+  editor.resize();
+  editor.draw();
+}).observe($('edCanvas'));
+
+// --- Envoi vers un autre appareil (partage Android) ---
+// Android n'accepte de partager que certains types de fichiers (pas le MIDI) : on envoie un petit fichier texte
+// au format des sauvegardes, que Notes Filantes sait importer sur l'autre appareil.
+const canShareFiles = (() => {
+  try {
+    return !!navigator.canShare?.({ files: [new File(['x'], 'test.txt', { type: 'text/plain' })] });
+  } catch {
+    return false;
+  }
+})();
+const safeName = (t) => t.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'morceau';
+
+function downloadFile(file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// 'shared' | 'cancelled' | 'downloaded'
+async function sendFile(file, title) {
+  if (canShareFiles && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title });
+      return 'shared';
+    } catch (err) {
+      if (err?.name === 'AbortError') return 'cancelled';
+    }
+  }
+  downloadFile(file);
+  return 'downloaded';
+}
+
+async function shareEntry(e) {
+  const pack = makeBackup([e], { getItem: () => null });
+  if (!pack.library.length) return toast('Ce morceau est intégré à l’appli : il est déjà sur vos autres appareils.');
+  const file = new File([JSON.stringify(pack)], `${safeName(e.title)} - Notes Filantes.txt`, { type: 'text/plain' });
+  const r = await sendFile(file, e.title);
+  if (r === 'shared') toast('Envoyé ! Sur l’autre appareil, ouvrez le fichier avec Notes Filantes, ou utilisez « Importer ».');
+  else if (r === 'downloaded') toast(`« ${file.name} » est dans vos téléchargements : importez-le sur l’autre appareil avec « Importer ».`);
+}
+
+$('btnBackupShare').hidden = !canShareFiles;
+$('btnBackupShare').onclick = async () => {
+  try {
+    progress.save();
+    const backup = makeBackup(await library.all(), localStorage);
+    const d = new Date();
+    const name = `notes-filantes-sauvegarde-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
+    const r = await sendFile(new File([JSON.stringify(backup)], name, { type: 'text/plain' }), 'Sauvegarde Notes Filantes');
+    if (r === 'cancelled') return;
+    localStorage.setItem('notes-filantes-last-backup', String(Date.now()));
+    showBackupInfo();
+    toast(r === 'shared' ? 'Sauvegarde envoyée. Sur l’autre appareil : Réglages › Importer une sauvegarde.' : `Sauvegarde enregistrée : ${name}.`);
+  } catch (err) {
+    console.error(err);
+    toast('Impossible d’envoyer la sauvegarde.');
+  }
+};
+
+// Fichiers reçus par le menu « Partager » d'Android (appli installée), déposés par le service worker
+async function receiveShared() {
+  if (!new URLSearchParams(location.search).has('partage')) return;
+  history.replaceState(null, '', location.pathname);
+  try {
+    const cache = await caches.open(SHARE_CACHE);
+    const files = [];
+    for (const req of await cache.keys()) {
+      const res = await cache.match(req);
+      const blob = await res.blob();
+      files.push(new File([blob], decodeURIComponent(res.headers.get('x-name') || 'fichier'), { type: blob.type }));
+      await cache.delete(req);
+    }
+    if (files.length) await importFiles(files);
+    else toast('Aucun fichier reçu.');
+  } catch (err) {
+    console.error(err);
+    toast('Impossible de lire le fichier reçu.');
+  }
+}
+const SHARE_CACHE = 'notes-filantes-partage';
+const isPackFile = (f) => /\.(txt|json)$/i.test(f.name) || ['text/plain', 'application/json'].includes(f.type);
+
 // Étendue du clavier : les 88 touches, ou seulement celles utilisées par le morceau
 function applyKeyboardRange() {
   const song = player.song;
   if ($('fullKeyboard').checked) renderer.setRange(21, 108);
+  else if (freePlay.on) renderer.setRange(36, 96);
   else if (song) renderer.setRange(song.minMidi - 2, song.maxMidi + 2);
   else renderer.setRange(36, 96);
   syncLayout();
@@ -2553,6 +3286,9 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   player.update(dt);
+  trackTake();
+  updateChordStrip();
+  tickEditorPlay(dt);
   tickMetronome(now);
   effects.update(dt);
 
@@ -2570,7 +3306,10 @@ function frame(now) {
   const expected = reading.trainer ? reading.hintKeys : drill.trainer ? drill.hintKeys : player.expected();
   renderer.draw({
     time: player.time,
-    notes: reading.trainer || drill.trainer || view === 'score' ? null : player.song?.notes,
+    notes: reading.trainer || drill.trainer || freePlay.on || view === 'score' ? null : player.song?.notes,
+    ghosts: review ? player.song?.ghosts : null,
+    rising: freePlay.on ? freePlay.rising : null,
+    now: now / 1000,
     // En mode écoute, toutes les notes sont affichées pleinement
     isPracticed: (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A'),
     pressed,
@@ -2590,6 +3329,8 @@ function frame(now) {
     });
   }
   if (reading.trainer) drawReading(now);
+  // Jeu libre : on oublie les notes sorties de l'écran
+  if (freePlay.on && freePlay.rising.length > 200) freePlay.rising = freePlay.rising.filter((n) => n.t1 === null || now / 1000 - n.t1 < 12);
 
   $('waitBanner').hidden = !(player.playing && player.waiting && player.waitedFor > 1.2);
   if (player.song) {
@@ -2613,12 +3354,13 @@ midi_.connect();
 library
   .open()
   .then(() => showLibrary(true))
+  .then(receiveShared)
   .catch(() => {
     toast('Bibliothèque indisponible sur ce navigateur : les morceaux ne seront pas enregistrés.');
   });
 
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }) };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }), editor, openEditor, saveEditor, closeEditor, startReview, exitReview, lastTake: () => lastTake, startFreePlay, freePlay, startAccompaniment, drillPrefs, shareEntry, sendFile };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

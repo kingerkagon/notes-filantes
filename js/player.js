@@ -6,6 +6,8 @@ const EARLY = 0.3; // on peut jouer une note jusqu'à 0,3 s avant son arrivée (
 const RHYTHM_TOL = 0.25; // tolérance de justesse rythmique (mode en rythme)
 const LEAD_IN = 2.5; // secondes de décompte avant la première note
 const LOOP_PREROLL = 1.5; // secondes affichées avant le début de la boucle (les notes arrivent)
+// Note attendue jouée ? (accompagnement : n'importe quelle octave d'une note de l'accord convient)
+const matches = (x, midi) => x.midi === midi || (x.pcMatch && x.midi % 12 === midi % 12);
 
 export class Player {
   constructor({ onNoteOn, onNoteOff, onEnd, onLoop }) {
@@ -241,7 +243,7 @@ export class Player {
     if (this.mode === 'wait') {
       const g = this.groups[this.groupIdx];
       if (g && g.time - this.time <= EARLY) {
-        const n = g.notes.find((x) => x.midi === midi && !x.hit);
+        const n = g.notes.find((x) => matches(x, midi) && !x.hit);
         if (n) {
           n.hit = true;
           this.stats.correct++;
@@ -263,7 +265,7 @@ export class Player {
     for (let i = this.groupIdx; i < this.groups.length; i++) {
       const g = this.groups[i];
       if (g.time > this.time + RHYTHM_TOL) break;
-      const n = g.notes.find((x) => x.midi === midi && !x.hit && !x.missed);
+      const n = g.notes.find((x) => matches(x, midi) && !x.hit && !x.missed);
       if (n) {
         n.hit = true;
         this.stats.correct++;

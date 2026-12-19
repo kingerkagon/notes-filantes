@@ -21,6 +21,9 @@ import { EarTrainer, INTERVALS } from '../js/ear.js';
 import { COURSE, ALL_LESSONS, CourseState } from '../js/course.js';
 import zlib from 'zlib';
 import { notesFromEvents, isAudioFile } from '../js/transcribe.js';
+import { analyseTiming, buildTimingMeta, beatsFromMeta, bpmOf, detectKey, doubleBeats, halveBeats } from '../js/tempo.js';
+import { compareTake, timingAdvice, reviewNotes } from '../js/compare.js';
+import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
 let failed = 0;
 const queue = [];
@@ -767,6 +770,180 @@ test('transcription audio : notes détectées → notes de l’appli', () => {
   assert.strictEqual(isAudioFile({ name: 'river.MP3', type: '' }), true);
   assert.strictEqual(isAudioFile({ name: 'x.bin', type: 'audio/wav' }), true);
   assert.strictEqual(isAudioFile({ name: 'x.mid', type: 'audio/midi' }), false);
+});
+
+
+// --- Tempo et mesures d'un jeu non quantifié ---
+// Valse en ré mineur jouée « humainement » : 96 à la noire avec un léger rubato, levée d'un temps,
+// basse forte sur le premier temps, accords plus légers sur les temps 2 et 3.
+function humanWaltz({ bars = 16, bpm = 96, pickup = true, seed = 7 } = {}) {
+  let x = seed;
+  const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648) - 0.5;
+  const notes = [];
+  let t = 0.8;
+  const spb = 60 / bpm;
+  const beatTimes = [];
+  const nBeats = bars * 3 + (pickup ? 1 : 0);
+  for (let i = 0; i < nBeats; i++) {
+    beatTimes.push(t);
+    t += spb * (1 + 0.04 * Math.sin(i / 5)) + rnd() * 0.02;
+  }
+  const off = pickup ? 1 : 0;
+  beatTimes.forEach((bt, i) => {
+    const inBar = (i - off + 3) % 3;
+    const j = () => rnd() * 0.025;
+    if (i < off) {
+      notes.push({ midi: 69, start: bt + j(), end: bt + spb * 0.9, velocity: 70 });
+      return;
+    }
+    if (inBar === 0) {
+      notes.push({ midi: 38, start: bt + j(), end: bt + spb * 2.8, velocity: 100 });
+      notes.push({ midi: 74, start: bt + j(), end: bt + spb * 1.9, velocity: 85 });
+    } else {
+      for (const m of [53, 57]) notes.push({ midi: m, start: bt + j(), end: bt + spb * 0.8, velocity: 55 });
+      if (inBar === 2) notes.push({ midi: 73, start: bt + j(), end: bt + spb * 0.9, velocity: 70 });
+    }
+  });
+  return { notes: notes.sort((a, b) => a.start - b.start), beatTimes };
+}
+
+test('tempo : temps, mesure à 3 temps, levée et tonalité d’une valse jouée librement', () => {
+  const { notes, beatTimes } = humanWaltz();
+  const r = analyseTiming(notes);
+  assert.ok(r, 'analyse');
+  const bpm = bpmOf(r.beats);
+  assert.ok(Math.abs(bpm - 96) <= 6, `tempo ${bpm}`);
+  // Chaque vrai temps a un temps détecté à moins de 60 ms
+  const near = beatTimes.filter((b) => r.beats.some((x) => Math.abs(x - b) < 0.06)).length;
+  assert.ok(near >= beatTimes.length * 0.9, `temps retrouvés ${near}/${beatTimes.length}`);
+  assert.strictEqual(r.num, 3);
+  // Le premier temps fort est le 2e temps détecté (après la levée)
+  const firstDown = r.beats[r.phase];
+  assert.ok(Math.abs(firstDown - beatTimes[1]) < 0.06, `premier temps fort ${firstDown} vs ${beatTimes[1]}`);
+  assert.deepStrictEqual([r.key.sf, r.key.minor], [-1, true]); // ré mineur : un bémol
+});
+
+test('tempo : informations de partition, écriture MIDI et relecture', () => {
+  const { notes } = humanWaltz({ bars: 8 });
+  const r = analyseTiming(notes);
+  const first = Math.min(...notes.map((n) => n.start));
+  const built = buildTimingMeta(r.beats, r, Math.max(...notes.map((n) => n.end)), first);
+  assert.strictEqual(built.meta.tempo[0].sec, 0);
+  assert.ok(Math.min(...notes.map((n) => n.start + built.shift)) >= -1e-9);
+  // La levée tombe sur le 3e temps de la 1re mesure (mesure complétée par deux temps vides)
+  const pickupBeat = built.beats.findIndex((b) => Math.abs(b - (r.beats[0] + built.shift)) < 1e-6);
+  assert.strictEqual(pickupBeat, 2);
+  const shifted = notes.map((n) => ({ ...n, start: n.start + built.shift, end: n.end + built.shift }));
+  const bytes = writeMidi([{ name: 'Piano', notes: shifted }], { title: 'Valse', meta: built.meta });
+  const back = parseMidi(bytes.buffer);
+  assert.strictEqual(back.meta.time[0].num, 3);
+  assert.deepStrictEqual([back.meta.key[0].sf, back.meta.key[0].minor], [-1, true]);
+  // Les notes gardent leur place (à 2 ms près) malgré le tempo variable
+  const a = shifted.map((n) => n.start).sort((x, y) => x - y);
+  const b = back.parts[0].notes.map((n) => n.start).sort((x, y) => x - y);
+  assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 0.003));
+  // Et l'éditeur retrouve les temps à partir du fichier
+  const beats = beatsFromMeta(back.meta, Math.max(...b));
+  assert.ok(Math.abs(beats[2] - (r.beats[0] + built.shift)) < 0.003);
+  // Partition : 3/4, ré mineur, levée en mesure 1
+  const song = buildSong('Valse', back.parts, ['S']);
+  const score = buildScore(song, back.meta);
+  assert.ok(score.bars.length >= 8);
+});
+
+test('tempo : doubler, diviser, tonalité majeure', () => {
+  assert.deepStrictEqual(doubleBeats([0, 1, 2]), [0, 0.5, 1, 1.5, 2]);
+  assert.deepStrictEqual(halveBeats([0, 1, 2, 3, 4], 1), [1, 3]);
+  const g = [67, 71, 74, 79, 66, 72, 67, 59, 62, 55].map((m, i) => ({ midi: m, start: i * 0.5, end: i * 0.5 + 0.45, velocity: 80 }));
+  assert.deepStrictEqual([detectKey(g).sf, detectKey(g).minor], [1, false]); // sol majeur
+});
+
+// --- Comparaison de votre jeu ---
+test('révision : à temps, en avance, en retard, oubliée, fausse, mesures à revoir', () => {
+  const model = [0, 0.5, 1, 1.5, 2, 2.5].map((t, i) => ({ midi: 60 + i, start: t, end: t + 0.4 }));
+  const played = [
+    { midi: 60, t: 0.02 }, // à temps
+    { midi: 61, t: 0.38 }, // en avance (-120 ms)
+    { midi: 62, t: 1.15 }, // en retard (+150 ms)
+    // 63 oubliée
+    { midi: 64, t: 2.0 },
+    { midi: 70, t: 2.2 }, // fausse
+    { midi: 65, t: 2.52 },
+  ];
+  const r = compareTake(model, played, { timing: true, barOf: (sec) => Math.floor(sec / 2) + 1 });
+  assert.deepStrictEqual(r.items.map((x) => x.status), ['ok', 'early', 'late', 'missed', 'ok', 'ok']);
+  assert.deepStrictEqual(r.summary, { ...r.summary, ok: 3, early: 1, late: 1, missed: 1, wrong: 1 });
+  assert.deepStrictEqual(r.bars.map((b) => [b.bar, b.errors]), [[1, 3], [2, 1]]);
+  // Sans le rythme (mode Apprendre) : les notes jouées sont toutes justes
+  const w = compareTake(model, played, { timing: false });
+  assert.strictEqual(w.summary.ok, 5);
+  const rv = reviewNotes(r);
+  assert.deepStrictEqual(rv.notes.map((n) => n.hand), ['P', 'E', 'E', 'P', 'X', 'P']);
+  assert.strictEqual(rv.ghosts.length, 6);
+  // Une même note jouée deux fois ne compte qu'une fois
+  const twice = compareTake([{ midi: 60, start: 0, end: 0.4 }], [{ midi: 60, t: 0 }, { midi: 60, t: 0.1 }]);
+  assert.deepStrictEqual([twice.summary.ok, twice.summary.wrong], [1, 1]);
+});
+
+test('révision : conseils sur le rythme', () => {
+  const late = { ok: 2, early: 0, late: 8, missed: 0, wrong: 0, medianDt: 0.11, spread: 0.03 };
+  assert.ok(timingAdvice(late).includes('en retard (110 ms'));
+  assert.ok(timingAdvice({ ...late, medianDt: -0.09 }).includes('en avance'));
+  assert.ok(timingAdvice({ ok: 10, early: 1, late: 0, medianDt: 0, spread: 0.02 }).startsWith('Rythme régulier'));
+});
+
+// --- Accords ---
+test('accords : reconnaissance, renversements, intervalles', () => {
+  const r = (m) => recognizeChord(m);
+  assert.strictEqual(r([60, 64, 67]).symbol, 'Do');
+  assert.strictEqual(r([64, 67, 72]).symbol, 'Do/Mi');
+  assert.ok(r([64, 67, 72]).name.includes('1er renversement'));
+  assert.strictEqual(r([45, 57, 60, 64]).symbol, 'Lam');
+  assert.strictEqual(r([55, 59, 62, 65]).symbol, 'Sol7');
+  assert.strictEqual(r([57, 60, 64, 67]).symbol, 'Lam7');
+  assert.deepStrictEqual(r([64, 68, 71]).notes, ['Mi', 'Sol♯', 'Si']);
+  assert.strictEqual(r([62, 66, 69]).symbol, 'Ré');
+  assert.strictEqual(r([60, 63, 66]).symbol, 'Do°');
+  assert.strictEqual(r([60, 67]).symbol, 'Do5');
+  assert.strictEqual(r([60, 64]).name, 'Intervalle : tierce majeure');
+  assert.strictEqual(r([60]).kind, 'note');
+  assert.strictEqual(r([60, 61, 62]).kind, 'cluster');
+  assert.strictEqual(r([]), null);
+});
+
+test('accompagnement : grilles complètes, voicings et morceau jouable', () => {
+  for (const p of ACCOMP_PIECES) {
+    const mel = p.melody.reduce((s, x) => s + x[1], 0);
+    const ch = p.chords.reduce((s, x) => s + x[1], 0);
+    assert.strictEqual(mel, ch, p.id);
+    assert.strictEqual(mel % p.num, 0, p.id);
+    for (const [sym] of p.chords) parseSymbol(sym);
+  }
+  const g7 = parseSymbol('G7');
+  assert.deepStrictEqual(voiceChord(g7, 1), [55]);
+  assert.deepStrictEqual(voiceChord(parseSymbol('A'), 1), [45]);
+  assert.deepStrictEqual(voiceChord(g7, 2), [55, 59, 62]);
+  // Niveau 3 : Do puis Fa enchaînés au plus près (Do-Mi-Sol → Do-Fa-La)
+  const c3 = voiceChord(parseSymbol('C'), 3);
+  const f3 = voiceChord(parseSymbol('F'), 3, c3);
+  const move = f3.reduce((s, m, i) => s + Math.abs(m - c3[i]), 0);
+  assert.ok(move <= 4, `mouvement ${move}`);
+  const a = buildAccompaniment(ACCOMP_PIECES[0], 2);
+  assert.strictEqual(a.chords[0].symbol, 'Do');
+  assert.ok(a.chords.some((c) => c.symbol === 'Rém'));
+  // Rôle « accords » : n'importe quelle octave d'une note de l'accord est acceptée
+  const song = buildSong('Acc', a.parts, ['A', 'L']);
+  const p = new Player({ onNoteOn() {}, onNoteOff() {} });
+  p.load(song);
+  p.setMode('wait');
+  p.play();
+  p.update(5);
+  assert.ok(p.waiting);
+  assert.strictEqual(p.userNoteOn(72), 'good'); // Do4 au lieu de Do2
+  assert.strictEqual(p.userNoteOn(76), 'good');
+  assert.strictEqual(p.userNoteOn(79), 'good');
+  assert.strictEqual(p.waiting, false);
+  assert.strictEqual(p.userNoteOn(61), 'wrong');
 });
 
 // --- Écriture MIDI, pédale, enregistrement ---
