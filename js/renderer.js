@@ -15,7 +15,11 @@ export const HAND_COLORS = {
   P: { top: '#7CF0A2', bottom: '#30D158', glow: 'rgba(48,209,88,1)', key: '#30D158' },
   E: { top: '#FFE27A', bottom: '#FFB800', glow: 'rgba(255,184,0,1)', key: '#FFB800' },
   X: { top: '#FF8A80', bottom: '#FF453A', glow: 'rgba(255,69,58,1)', key: '#FF453A' },
+  // Improvisation : note de l'accord, note de la gamme, note hors gamme
+  C: { top: '#FFE27A', bottom: '#FFB800', glow: 'rgba(255,200,0,1)', key: '#FFB800' },
+  O: { top: '#D7C2FF', bottom: '#A47BFF', glow: 'rgba(170,130,255,1)', key: '#A47BFF' },
 };
+const MARK_COLORS = { root: '#FFD60A', blue: '#5E9BFF', scale: '#30D1A0' };
 export const GOOD = { top: '#7CF0A2', bottom: '#30D158', glow: 'rgba(48,209,88,1)', key: '#30D158' };
 const WRONG = '#FF453A';
 const FREE = '#BF9BFF';
@@ -352,6 +356,33 @@ export class Renderer {
     ctx.fillRect(0, kbTop - 2, w, 2);
   }
 
+  // Improvisation : touches hors gamme assombries, pastille sur les touches de la gamme,
+  // anneau sur les notes de l'accord en cours
+  markKey(s, m, x, top, w, h, r, black) {
+    const { ctx } = this;
+    const kind = s.marks.get(m);
+    if (!kind) {
+      ctx.fillStyle = black ? 'rgba(0,0,0,0.45)' : 'rgba(20,20,30,0.32)';
+      keyShape(ctx, x, top, w, h, r);
+      ctx.fill();
+      return;
+    }
+    const rad = Math.max(2.5, Math.min(7, w * (black ? 0.3 : 0.26)));
+    const cx = x + w / 2;
+    const cy = black ? top + h - rad - 6 : top + h - rad - Math.min(24, h * 0.22);
+    ctx.fillStyle = MARK_COLORS[kind];
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+    if (s.chordPcs?.has(m % 12)) {
+      ctx.strokeStyle = black ? 'rgba(255,255,255,0.9)' : 'rgba(40,40,50,0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad + 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
   drawKeyboard(s) {
     const { ctx, kbTop, kbH, w } = this;
     // Feutrine rouge entre les notes et le clavier, comme sur un vrai piano
@@ -400,6 +431,7 @@ export class Renderer {
         keyShape(ctx, x, top + kh - 2, kw, 6, r);
         ctx.fill();
       }
+      if (s.marks) this.markKey(s, m, x, top, kw, kh, r, false);
 
       const exp = s.expected.get(m);
       if (exp && !down) {
@@ -466,6 +498,7 @@ export class Renderer {
         ctx.fill();
         ctx.globalAlpha = 1;
       }
+      if (s.marks) this.markKey(s, m, k.x, top, k.w, kh, r, true);
     }
 
     // Ombre sous la feutrine

@@ -108,6 +108,30 @@
       <div class="fc-name" id="fcName"></div>
       <div class="fc-notes" id="fcNotes"></div>
     </div>
+    <div class="improv-bar" id="improvBar" hidden>
+      <div class="ib-top">
+        <div class="ib-chord">
+          <span class="ib-info" id="ibInfo"></span>
+          <div><b id="ibChord"></b><span class="ib-next" id="ibNext"></span></div>
+        </div>
+        <div class="ib-beats" id="ibBeats"><i></i><i></i><i></i><i></i></div>
+        <span class="ib-bar" id="ibBar"></span>
+      </div>
+      <p class="ib-tip" id="ibTip"></p>
+      <div class="ib-legend">
+        <span><i class="dot root"></i>Tonique</span><span><i class="dot scale"></i>Gamme</span>
+        <span class="ib-blue"><i class="dot blue"></i>Note bleue</span><span><i class="dot ring"></i>Note de l'accord</span>
+      </div>
+      <div class="ib-controls">
+        <button class="btn small" id="btnIbSlower" aria-label="Plus lent">−</button>
+        <span class="ib-tempo"><b id="ibTempo"></b> bpm</span>
+        <button class="btn small" id="btnIbFaster" aria-label="Plus rapide">+</button>
+        <button class="pill on" data-mute="drums">Batterie</button>
+        <button class="pill on" data-mute="bass">Basse</button>
+        <button class="pill on" data-mute="chords">Accords</button>
+        <button class="btn small primary" id="btnIbStop">Arrêter</button>
+      </div>
+    </div>
     <div class="review-bar" id="reviewBar" hidden>
       <div class="rv-head">
         <div>
@@ -340,6 +364,26 @@
           </div>
           <p class="setup-best" id="theoryBest"></p>
           <button class="btn primary big" id="btnTheoryStart">Commencer</button>
+
+          <h2 class="cat-level sight-title">Improvisation</h2>
+          <p class="cat-intro">Un accompagnement (batterie, basse, accords) tourne en boucle. Sur le clavier, les touches de la gamme
+            portent une pastille : jouez ce que vous voulez avec elles, tout sonnera juste. L'accompagnement sort par
+            l'appareil (tablette, téléphone ou ordinateur).</p>
+          <div class="lib-list setup-box">
+            <div class="setup-row"><span>Style</span><select id="impStyle"></select></div>
+            <div class="setup-row"><span>Tonalité</span><select id="impKey"></select></div>
+            <div class="setup-row"><span>Gamme</span>
+              <div class="segmented" id="impScaleSeg">
+                <button data-scale="0" class="active">Facile</button>
+                <button data-scale="1">Complète</button>
+              </div>
+            </div>
+            <div class="setup-row"><span>Tempo</span>
+              <div class="imp-tempo"><input type="range" id="impBpm" min="50" max="180" step="2" value="92"><b id="impBpmLabel">92</b></div>
+            </div>
+            <p class="setup-hint" id="impHint"></p>
+          </div>
+          <button class="btn primary big" id="btnImpStart">Commencer</button>
 
           <h2 class="cat-level sight-title">Accompagner une mélodie</h2>
           <p class="cat-intro">Une grille d'accords s'affiche au-dessus des notes. Jouez les accords à la main gauche pendant que

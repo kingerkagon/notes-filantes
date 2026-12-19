@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v14';
+const CACHE = 'notes-filantes-v15';
 const LIBS = 'notes-filantes-libs-v1'; // bibliothèques externes (moteur de transcription)
 const SHARE = 'notes-filantes-partage'; // fichiers reçus par le menu « Partager » d'Android
 const ASSETS = [
@@ -40,6 +40,7 @@ const ASSETS = [
   'js/compare.js',
   'js/chords.js',
   'js/editor.js',
+  'js/improv.js',
   'songs/bach-invention-01.mid',
   'songs/gymnopedie_1.mid',
   'songs/Chop-28-4.mid',

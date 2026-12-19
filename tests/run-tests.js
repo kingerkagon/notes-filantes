@@ -23,6 +23,7 @@ import zlib from 'zlib';
 import { notesFromEvents, isAudioFile } from '../js/transcribe.js';
 import { analyseTiming, buildTimingMeta, beatsFromMeta, bpmOf, detectKey, doubleBeats, halveBeats } from '../js/tempo.js';
 import { compareTake, timingAdvice, reviewNotes } from '../js/compare.js';
+import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.js';
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
 let failed = 0;
@@ -944,6 +945,44 @@ test('accompagnement : grilles complètes, voicings et morceau jouable', () => {
   assert.strictEqual(p.userNoteOn(79), 'good');
   assert.strictEqual(p.waiting, false);
   assert.strictEqual(p.userNoteOn(61), 'wrong');
+});
+
+
+test('improvisation : gammes, grilles et accompagnement de chaque style', () => {
+  // La blues : La Do Ré Mi♭ Mi Sol, tonique La, note bleue Mi♭
+  const m = scaleMarks(9, 'blues', 57, 69);
+  assert.deepStrictEqual([...m.keys()], [57, 60, 62, 63, 64, 67, 69]);
+  assert.strictEqual(m.get(57), 'root');
+  assert.strictEqual(m.get(63), 'blue');
+  assert.strictEqual(m.get(60), 'scale');
+  assert.strictEqual(chordName(9, 5, 'dom7'), 'Ré7');
+  assert.strictEqual(chordName(9, 0, 'min', true), 'Lam');
+  assert.strictEqual(chordName(2, 0, 'min7', true), 'Rém7');
+  for (const [id, st] of Object.entries(STYLES)) {
+    for (const sc of st.scales) assert.ok(SCALES[sc], `${id} ${sc}`);
+    const symbols = [];
+    for (let bar = 0; bar < st.grid.length; bar++) {
+      const { events, symbol, pcs } = barEvents(id, st.key, bar);
+      symbols.push(symbol);
+      assert.ok(events.every((e) => e.t >= 0 && e.t < 4), id);
+      assert.ok(events.some((e) => e.kind === 'bass'), `${id} basse`);
+      assert.ok(events.some((e) => e.kind === 'kick' || e.kind === 'ride'), `${id} batterie`);
+      assert.ok(events.some((e) => e.kind === 'chord'), `${id} accords`);
+      // Basse dans le grave, accords autour du Do central
+      for (const e of events) {
+        if (e.kind === 'bass') assert.ok(e.midi >= 24 && e.midi <= 60, `${id} basse ${e.midi}`);
+        if (e.kind === 'chord') for (const n of e.notes) assert.ok(n >= 55 && n <= 80, `${id} accord ${n}`);
+      }
+      // Les notes de l'accord appartiennent à l'accord annoncé
+      const chordNotes = events.filter((e) => e.kind === 'chord').flatMap((e) => e.notes);
+      assert.ok(chordNotes.every((n) => pcs.has(n % 12)), `${id} mesure ${bar}`);
+    }
+    if (id === 'blues') assert.deepStrictEqual(symbols, ['La7', 'La7', 'La7', 'La7', 'Ré7', 'Ré7', 'La7', 'La7', 'Mi7', 'Ré7', 'La7', 'Mi7']);
+    if (id === 'pop') assert.deepStrictEqual(symbols, ['Do', 'Sol', 'Lam', 'Fa']);
+  }
+  // Swing : la 2e croche tombe aux deux tiers du temps
+  const hats = barEvents('blues', 9, 0).events.filter((e) => e.kind === 'hat').map((e) => +e.t.toFixed(3));
+  assert.deepStrictEqual(hats.slice(0, 2), [0, 0.667]);
 });
 
 // --- Écriture MIDI, pédale, enregistrement ---

@@ -23,6 +23,7 @@ import { transcribe, isAudioFile } from './transcribe.js';
 import { compareTake, reviewNotes, timingAdvice } from './compare.js';
 import { recognizeChord, ACCOMP_PIECES, ACCOMP_LEVELS, buildAccompaniment } from './chords.js';
 import { NoteEditor } from './editor.js';
+import { Backing, STYLES, SCALES, KEY_NAMES, IMPROV_TIPS, scaleMarks } from './improv.js';
 import { analyseTiming, buildTimingMeta, beatsFromMeta, bpmOf, detectKey, doubleBeats, halveBeats } from './tempo.js';
 import { beatAt, secAt, defaultMeta } from './score.js';
 import { writeMidi } from './midi-writer.js';
@@ -845,6 +846,7 @@ function showLibrary(show = true) {
     if (player.playing) togglePlay();
     $('btnCloseLibrary').hidden = false; // sans morceau : jeu libre sur le clavier (pour s'enregistrer)
     if (review) exitReview();
+    stopImprov();
     $('btnCloseLibrary').title = freePlay.on ? 'Retour au jeu libre' : player.song ? 'Retour au morceau' : 'Jeu libre';
     $('btnCloseLibrary').setAttribute('aria-label', $('btnCloseLibrary').title);
     renderLibrary();
@@ -1656,7 +1658,7 @@ function sparkline(values) {
     <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3" fill="#0a84ff" stroke="#1c1c1e" stroke-width="1.5"/></svg>`;
 }
 
-const KIND_LABEL = { song: 'Morceau', sight: 'Lecture à vue', reading: 'Lecture de notes', ear: 'Exercice', theory: 'Exercice', dynamics: 'Exercice' };
+const KIND_LABEL = { song: 'Morceau', sight: 'Lecture à vue', reading: 'Lecture de notes', ear: 'Exercice', theory: 'Exercice', dynamics: 'Exercice', improv: 'Improvisation' };
 const MODE_LABEL = { wait: 'Apprendre', rhythm: 'En rythme' };
 const CLEF_SHORT = { treble: 'Clé de sol', bass: 'Clé de fa', both: 'Les deux clés' };
 
@@ -2109,6 +2111,7 @@ function drillBest(kind, mode, level) {
 function renderDrillSetup() {
   const pick = (seg, attr, value) => setActive($(seg), $(seg).querySelector(`[data-${attr}="${value}"]`));
   renderAccSetup();
+  renderImprovSetup();
   pick('earModeSeg', 'mode', drillPrefs.earMode);
   pick('earLevelSeg', 'level', drillPrefs.earLevel);
   pick('theoryModeSeg', 'mode', drillPrefs.theoryMode);
@@ -2756,8 +2759,9 @@ $('btnAccStart').onclick = startAccompaniment;
 
 // --- Jeu libre : vos notes montent, l'appli nomme les accords ---
 const freePlay = { on: false, rising: [], held: new Map() };
-function startFreePlay() {
+function startFreePlay(quiet = false) {
   synth.ensure();
+  stopImprov();
   setLesson(null);
   leaveSight();
   if (review) exitReview();
@@ -2774,9 +2778,10 @@ function startFreePlay() {
   applyKeyboardRange();
   updateFreeChord();
   updateReviewButtons();
-  toast('Jeu libre : jouez ce que vous voulez. Le bouton rouge enregistre votre jeu.');
+  if (!quiet) toast('Jeu libre : jouez ce que vous voulez. Le bouton rouge enregistre votre jeu.');
 }
 function stopFreePlay() {
+  stopImprov();
   if (!freePlay.on) return;
   freePlay.on = false;
   freePlay.rising = [];
@@ -2787,7 +2792,7 @@ function stopFreePlay() {
   applyKeyboardRange();
 }
 function freeNoteOn(midi, velocity) {
-  const n = { midi, velocity, t0: performance.now() / 1000, t1: null, hand: midi >= 60 ? 'R' : 'L' };
+  const n = { midi, velocity, t0: performance.now() / 1000, t1: null, hand: improv.on ? improvNoteHand(midi) : midi >= 60 ? 'R' : 'L' };
   freePlay.held.get(midi) && (freePlay.held.get(midi).t1 = n.t0);
   freePlay.held.set(midi, n);
   freePlay.rising.push(n);
@@ -3173,6 +3178,180 @@ async function receiveShared() {
 const SHARE_CACHE = 'notes-filantes-partage';
 const isPackFile = (f) => /\.(txt|json)$/i.test(f.name) || ['text/plain', 'application/json'].includes(f.type);
 
+// --- Improvisation guidée ---
+const backing = new Backing(() => synth.ensure(), () => synth.master);
+const improv = { on: false, style: 'blues', key: 9, scale: 'pentaMinor', marks: null, stats: null, tipBar: -1, tip: 0, shownBar: null, beat: -1 };
+
+const improvSettings = () => {
+  const style = STYLES[drillPrefs.impStyle] ? drillPrefs.impStyle : 'blues';
+  const st = STYLES[style];
+  return {
+    style,
+    key: drillPrefs.impKey ?? st.key,
+    scale: st.scales[drillPrefs.impScale ?? 0],
+    bpm: drillPrefs.impBpm ?? st.bpm,
+  };
+};
+
+function renderImprovSetup() {
+  if (!$('impStyle').options.length) {
+    for (const [id, st] of Object.entries(STYLES)) $('impStyle').add(new Option(st.name, id));
+  }
+  const s = improvSettings();
+  const st = STYLES[s.style];
+  const sel = $('impKey');
+  sel.innerHTML = '';
+  KEY_NAMES.forEach((n, i) => sel.add(new Option(`${n}${st.minor ? ' mineur' : s.style === 'blues' ? '' : ' majeur'}`, i)));
+  $('impStyle').value = s.style;
+  sel.value = s.key;
+  const btns = $('impScaleSeg').querySelectorAll('button');
+  st.scales.forEach((id, i) => (btns[i].textContent = `${i ? 'Complète' : 'Facile'} : ${SCALES[id].name.toLowerCase()}`));
+  setActive($('impScaleSeg'), btns[drillPrefs.impScale ?? 0]);
+  $('impBpm').value = s.bpm;
+  $('impBpmLabel').textContent = s.bpm;
+  $('impHint').textContent = `${st.desc} ${SCALES[s.scale].iv.length} notes par octave.`;
+}
+$('impStyle').addEventListener('change', () => {
+  // Nouveau style : sa tonalité et son tempo conseillés
+  drillPrefs.impStyle = $('impStyle').value;
+  drillPrefs.impKey = null;
+  drillPrefs.impBpm = null;
+  saveDrillPrefs();
+  renderImprovSetup();
+});
+$('impKey').addEventListener('change', () => {
+  drillPrefs.impKey = +$('impKey').value;
+  saveDrillPrefs();
+});
+$('impScaleSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  drillPrefs.impScale = +b.dataset.scale;
+  saveDrillPrefs();
+  renderImprovSetup();
+});
+$('impBpm').addEventListener('input', () => {
+  drillPrefs.impBpm = +$('impBpm').value;
+  $('impBpmLabel').textContent = $('impBpm').value;
+  saveDrillPrefs();
+});
+
+function startImprov() {
+  const s = improvSettings();
+  startFreePlay(true);
+  Object.assign(improv, s, {
+    on: true,
+    marks: scaleMarks(s.key, s.scale),
+    stats: { notes: 0, inScale: 0, strong: 0, chordOnStrong: 0, t0: performance.now() },
+    tipBar: -1,
+    tip: Math.floor(Math.random() * IMPROV_TIPS.length),
+    shownBar: null,
+    beat: -1,
+  });
+  document.body.classList.add('improv');
+  const st = STYLES[s.style];
+  $('songTitle').textContent = `Improvisation · ${st.name}`;
+  const mode = s.style === 'blues' || st.name.includes('mineure') ? '' : st.minor ? ' mineur' : ' majeur';
+  $('ibInfo').textContent = `${st.name} en ${KEY_NAMES[s.key]}${mode} · ${SCALES[s.scale].name}`;
+  $('ibChord').textContent = '';
+  $('ibNext').textContent = 'Décompte…';
+  $('ibBar').textContent = '';
+  $('ibTempo').textContent = s.bpm;
+  $('ibTip').textContent = IMPROV_TIPS[improv.tip];
+  document.querySelector('.ib-blue').hidden = !SCALES[s.scale].blue;
+  for (const b of $('improvBar').querySelectorAll('[data-mute]')) b.classList.toggle('on', !backing.mute[b.dataset.mute]);
+  $('improvBar').hidden = false;
+  backing.start({ style: s.style, key: s.key, bpm: s.bpm });
+  requestWakeLock();
+}
+
+function stopImprov() {
+  if (!improv.on) return;
+  improv.on = false;
+  backing.stop();
+  releaseWakeLock();
+  document.body.classList.remove('improv');
+  $('improvBar').hidden = true;
+  $('songTitle').textContent = freePlay.on ? 'Jeu libre' : player.song?.name || 'Aucun morceau';
+  const s = improv.stats;
+  const minutes = (performance.now() - s.t0) / 60000;
+  if (s.notes >= 10) {
+    const pct = Math.round((s.inScale / s.notes) * 100);
+    const chordPct = s.strong ? Math.round((s.chordOnStrong / s.strong) * 100) : 0;
+    progress.record({ kind: 'improv', title: `${STYLES[improv.style].name} en ${KEY_NAMES[improv.key]}`, pct, level: drillPrefs.impScale ?? 0, mode: improv.style });
+    toast(`${s.notes} notes en ${Math.max(1, Math.round(minutes))} min · ${pct} % dans la gamme · ${chordPct} % de notes de l’accord sur les temps forts.`);
+  }
+}
+
+$('btnImpStart').onclick = startImprov;
+$('btnIbStop').onclick = () => {
+  stopImprov();
+  showLibrary(true);
+  setLibTab('drills');
+};
+const changeImprovTempo = (d) => {
+  const bpm = Math.max(50, Math.min(180, backing.bpm + d));
+  backing.setTempo(bpm);
+  drillPrefs.impBpm = bpm;
+  saveDrillPrefs();
+  $('ibTempo').textContent = bpm;
+};
+$('btnIbSlower').onclick = () => changeImprovTempo(-4);
+$('btnIbFaster').onclick = () => changeImprovTempo(4);
+$('improvBar').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mute]');
+  if (!b) return;
+  backing.mute[b.dataset.mute] = !backing.mute[b.dataset.mute];
+  b.classList.toggle('on', !backing.mute[b.dataset.mute]);
+});
+
+// Note jouée pendant l'improvisation : couleur et statistiques
+function improvNoteHand(midi) {
+  const pos = backing.position();
+  const inScale = improv.marks.has(midi);
+  const chordTone = !!pos?.pcs?.has(midi % 12);
+  const s = improv.stats;
+  if (pos && !pos.countIn) {
+    s.notes++;
+    if (inScale) s.inScale++;
+    // Temps forts (1 et 3), à une double croche près
+    const b = pos.beat % 2;
+    if (b < 0.25 || b > 1.85) {
+      s.strong++;
+      if (chordTone) s.chordOnStrong++;
+    }
+  }
+  return chordTone ? 'C' : inScale ? 'P' : 'O';
+}
+
+// À chaque image : accord, temps, conseils
+function updateImprov() {
+  if (!improv.on) return;
+  const pos = backing.position();
+  if (!pos) return;
+  const beat = Math.floor(pos.beat);
+  if (pos.bar !== improv.shownBar) {
+    improv.shownBar = pos.bar;
+    if (pos.countIn) {
+      $('ibChord').textContent = '';
+      $('ibNext').textContent = `Prêt ? On commence sur ${backing.nextChord(-1)}`;
+    } else {
+      $('ibChord').textContent = pos.symbol;
+      const next = backing.nextChord(pos.bar);
+      $('ibNext').textContent = next !== pos.symbol ? `puis ${next}` : '';
+      $('ibBar').textContent = `Mesure ${(pos.bar % pos.grid) + 1}/${pos.grid}`;
+      if (pos.bar > 0 && pos.bar % 4 === 0) {
+        improv.tip = (improv.tip + 1) % IMPROV_TIPS.length;
+        $('ibTip').textContent = IMPROV_TIPS[improv.tip];
+      }
+    }
+  }
+  if (beat !== improv.beat) {
+    improv.beat = beat;
+    [...$('ibBeats').children].forEach((d, i) => d.classList.toggle('on', i === beat));
+  }
+}
+
 // Étendue du clavier : les 88 touches, ou seulement celles utilisées par le morceau
 function applyKeyboardRange() {
   const song = player.song;
@@ -3259,6 +3438,7 @@ function releaseWakeLock() {
   wakeLock = null;
 }
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopImprov();
   if (document.hidden && player.playing) {
     player.pause();
     updatePlayButton();
@@ -3288,6 +3468,7 @@ function frame(now) {
   player.update(dt);
   trackTake();
   updateChordStrip();
+  updateImprov();
   tickEditorPlay(dt);
   tickMetronome(now);
   effects.update(dt);
@@ -3309,6 +3490,8 @@ function frame(now) {
     notes: reading.trainer || drill.trainer || freePlay.on || view === 'score' ? null : player.song?.notes,
     ghosts: review ? player.song?.ghosts : null,
     rising: freePlay.on ? freePlay.rising : null,
+    marks: improv.on ? improv.marks : null,
+    chordPcs: improv.on ? backing.position()?.pcs : null,
     now: now / 1000,
     // En mode écoute, toutes les notes sont affichées pleinement
     isPracticed: (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A'),
@@ -3360,7 +3543,7 @@ library
   });
 
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }), editor, openEditor, saveEditor, closeEditor, startReview, exitReview, lastTake: () => lastTake, startFreePlay, freePlay, startAccompaniment, drillPrefs, shareEntry, sendFile };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }), editor, openEditor, saveEditor, closeEditor, startReview, exitReview, lastTake: () => lastTake, startFreePlay, freePlay, startAccompaniment, drillPrefs, backing, improv, startImprov, stopImprov, shareEntry, sendFile };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

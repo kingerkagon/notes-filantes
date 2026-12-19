@@ -1269,3 +1269,52 @@ body.in-editor .chrome { display: none; }
   .chord-strip b { font-size: 24px; }
   .free-chord .fc-symbol { font-size: 40px; }
 }
+
+/* --- Improvisation --- */
+.imp-tempo { display: flex; align-items: center; gap: 10px; }
+.imp-tempo input { width: 160px; }
+.imp-tempo b { min-width: 3ch; font: 600 14px var(--font); }
+#impStyle, #impKey { background: var(--fill); color: var(--label); border: 0; border-radius: 8px; padding: 6px 10px; font: 500 14px var(--font); }
+.improv-bar {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--chrome-h) + 10px);
+  z-index: 7;
+  width: min(620px, calc(100% - 24px));
+  transform: translateX(-50%);
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: rgba(28, 28, 30, 0.84);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+}
+.ib-top { display: flex; align-items: center; gap: 16px; }
+.ib-chord { flex: 1; min-width: 0; }
+.ib-info { font: 600 11px var(--font); color: var(--label-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.ib-chord b { font: 700 34px/1.1 var(--font-display); color: var(--yellow); margin-right: 10px; }
+.ib-next { font: 600 15px var(--font); color: var(--label-2); }
+.ib-beats { display: flex; gap: 6px; }
+.ib-beats i { width: 12px; height: 12px; border-radius: 50%; background: var(--fill); transition: background 0.06s; }
+.ib-beats i.on { background: var(--yellow); }
+.ib-beats i.on:first-child { background: #fff; }
+.ib-bar { font: 600 13px var(--font); color: var(--label-2); min-width: 7ch; text-align: right; }
+.ib-tip { margin: 6px 0; font: 14px var(--font); color: var(--label-2); min-height: 1.3em; }
+.ib-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 500 12px var(--font); color: var(--label-2); }
+.ib-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.dot.root { background: #FFD60A; }
+.dot.scale { background: #30D1A0; }
+.dot.blue { background: #5E9BFF; }
+.dot.ring { border: 2px solid #fff; width: 12px; height: 12px; }
+.ib-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.ib-controls .pill { opacity: 0.5; }
+.ib-controls .pill.on { opacity: 1; }
+.ib-tempo { font: 500 13px var(--font); color: var(--label-2); min-width: 7ch; text-align: center; }
+.ib-tempo b { color: var(--label); }
+#btnIbStop { margin-left: auto; }
+body.improv .free-chord, body.in-library .improv-bar { display: none !important; }
+@media (max-width: 640px) {
+  .ib-chord b { font-size: 26px; }
+  .ib-legend { display: none; }
+}
