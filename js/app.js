@@ -4,7 +4,7 @@ import { buildSong, guessAssignment, demoParts, ASSIGN_LABELS } from './song.js'
 import { Player } from './player.js';
 import { Renderer, noteName, HAND_COLORS } from './renderer.js';
 import { Effects } from './effects.js';
-import { CATALOG, LEVELS, catalogParts } from './catalog.js';
+import { CATALOG, LEVELS, catalogParts, loadCatalogFile } from './catalog.js';
 import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
@@ -253,8 +253,8 @@ let current = null; // entrée de la bibliothèque en cours de lecture
 
 function partsOf(entry) {
   if (entry.id === DEMO_ID) return demoParts();
-  if (entry.catalog) return catalogParts(entry.catalog);
-  return parseMidi(entry.data).parts;
+  if (entry.data) return parseMidi(entry.data).parts;
+  return catalogParts(entry.catalog);
 }
 
 async function openEntry(entry) {
@@ -458,7 +458,7 @@ function renderCatalog(entries) {
     pieces.forEach((p, i) => {
       const added = inLibrary.has(catalogId(p.id));
       const [ca, cb] = artColors(p.title);
-      const song = buildSong(p.title, catalogParts(p.id), ['R', 'L']);
+      const duration = p.file ? p.duration : buildSong(p.title, catalogParts(p.id), ['R', 'L']).duration;
       const item = document.createElement('div');
       item.className = 'lib-item';
       item.style.animationDelay = `${i * 25}ms`;
@@ -472,7 +472,15 @@ function renderCatalog(entries) {
         </button>
         <button class="cat-add${added ? ' added' : ''}">${added ? 'Ajouté' : 'Ajouter'}</button>`;
       item.querySelector('.lib-title').textContent = p.title;
-      item.querySelector('.lib-meta').textContent = [p.composer, p.note, fmt(song.duration)].filter(Boolean).join(' · ');
+      item.querySelector('.lib-meta').textContent = [p.composer, p.note, fmt(duration)].filter(Boolean).join(' · ');
+      if (p.file) {
+        const credit = document.createElement('div');
+        credit.className = 'lib-meta cat-credit';
+        credit.innerHTML = `Mutopia · ${p.license} · <a target="_blank" rel="noopener">source</a>`;
+        credit.querySelector('a').href = p.url;
+        credit.querySelector('a').onclick = (ev) => ev.stopPropagation();
+        item.querySelector('.lib-text').append(credit);
+      }
       item.querySelector('.lib-open').onclick = () => addFromCatalog(p, true);
       item.querySelector('.cat-add').onclick = () => (added ? addFromCatalog(p, true) : addFromCatalog(p, false));
       list.append(item);
@@ -485,17 +493,30 @@ async function addFromCatalog(piece, open) {
   const id = catalogId(piece.id);
   let entry = await library.get(id);
   if (!entry) {
-    const song = buildSong(piece.title, catalogParts(piece.id), ['R', 'L']);
+    let data = null;
+    let parts;
+    try {
+      if (piece.file) {
+        toast(`Chargement de « ${piece.title} »…`);
+        data = await loadCatalogFile(piece.id);
+        parts = parseMidi(data).parts;
+      } else parts = catalogParts(piece.id);
+    } catch (err) {
+      toast(err.message || 'Impossible de charger ce morceau.');
+      return;
+    }
+    const assign = piece.file ? guessAssignment(parts) : ['R', 'L'];
+    const song = buildSong(piece.title, parts, assign);
     entry = {
       id,
       catalog: piece.id,
       builtin: false,
       title: piece.title,
-      data: null,
-      size: 0,
+      data,
+      size: data ? data.byteLength : 0,
       addedAt: Date.now(),
       lastPlayed: null,
-      assign: ['R', 'L'],
+      assign,
       settings: null,
       best: {},
       duration: song.duration,

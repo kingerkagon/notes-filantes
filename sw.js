@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v6';
+const CACHE = 'notes-filantes-v7';
 const ASSETS = [
   './',
   'index.html',
@@ -19,6 +19,13 @@ const ASSETS = [
   'js/catalog.js',
   'js/midi-writer.js',
   'js/recorder.js',
+  'songs/bach-invention-01.mid',
+  'songs/gymnopedie_1.mid',
+  'songs/Chop-28-4.mid',
+  'songs/K545-1.mid',
+  'songs/moonlight1.mid',
+  'songs/chopin_nocturne_op9_n2.mid',
+  'songs/KV331_3_RondoAllaTurca.mid',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',

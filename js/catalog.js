@@ -202,11 +202,24 @@ function preludeVoices(beat) {
   return { right, left, beats: end + 4 };
 }
 
+// Morceaux avancés : fichiers MIDI du Mutopia Project (https://www.mutopiaproject.org),
+// partitions du domaine public saisies par des bénévoles. Licence propre à chaque fichier.
+const MUTOPIA = [
+  { id: 'invention-1', title: 'Invention n° 1 en do majeur (BWV 772)', composer: 'J.-S. Bach', file: 'bach-invention-01.mid', mutopia: 40, license: 'CC BY-SA 3.0', by: 'Jeff Covey', duration: 66 },
+  { id: 'gymnopedie-1', title: 'Gymnopédie n° 1', composer: 'E. Satie', file: 'gymnopedie_1.mid', mutopia: 37, license: 'Domaine public', by: 'Evin Robertson', duration: 141 },
+  { id: 'prelude-op28-4', title: 'Prélude en mi mineur (op. 28 n° 4)', composer: 'F. Chopin', file: 'Chop-28-4.mid', mutopia: 468, license: 'Domaine public', by: 'Magnus Lewis-Smith', duration: 108 },
+  { id: 'sonate-facile', title: 'Sonate facile (K. 545), 1er mouvement', composer: 'W. A. Mozart', file: 'K545-1.mid', mutopia: 998, license: 'CC BY-SA 3.0', by: 'Alejandro Sierra', duration: 132 },
+  { id: 'clair-de-lune-beethoven', title: 'Sonate « Clair de lune », 1er mouvement', composer: 'L. van Beethoven', file: 'moonlight1.mid', mutopia: 276, license: 'CC BY-SA 2.5', by: 'Stewart Holmes', duration: 276 },
+  { id: 'nocturne-op9-2', title: 'Nocturne en mi bémol (op. 9 n° 2)', composer: 'F. Chopin', file: 'chopin_nocturne_op9_n2.mid', mutopia: 1590, license: 'CC BY-SA 3.0', by: 'Renato Biolcati Rinaldi', duration: 202 },
+  { id: 'marche-turque', title: 'Marche turque (K. 331)', composer: 'W. A. Mozart', file: 'KV331_3_RondoAllaTurca.mid', mutopia: 108, license: 'Domaine public', by: 'Rune Zedeler et Chris Sawer', duration: 255 },
+].map((p) => ({ ...p, level: 3, file: `songs/${p.file}`, url: `https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=${p.mutopia}` }));
+PIECES.push(...MUTOPIA);
+
 export const _PIECES = PIECES; // pour les tests
 
 export const LEVELS = { 1: 'Débutant', 2: 'Intermédiaire', 3: 'Avancé' };
 
-export const CATALOG = PIECES.map(({ id, title, composer, note, level }) => ({ id, title, composer, note, level }));
+export const CATALOG = PIECES.map(({ id, title, composer, note, level, file, license, by, url, duration }) => ({ id, title, composer, note, level, file, license, by, url, duration }));
 
 export function catalogPiece(id) {
   return PIECES.find((p) => p.id === id) || null;
@@ -216,6 +229,7 @@ export function catalogPiece(id) {
 export function catalogParts(id) {
   const p = catalogPiece(id);
   if (!p) throw new Error('Morceau introuvable dans le catalogue.');
+  if (p.file) throw new Error('Ce morceau est un fichier MIDI : chargez-le avec loadCatalogFile().');
   let right;
   let left;
   if (p.generate) ({ right, left } = p.generate(p.beat));
@@ -232,9 +246,18 @@ export function catalogParts(id) {
 // Longueur en temps des deux mains (pour les tests de cohérence des transcriptions)
 export function catalogBeats(id) {
   const p = catalogPiece(id);
+  if (p.file) return null;
   if (p.generate) {
     const g = p.generate(p.beat);
     return { right: g.beats, left: g.beats };
   }
   return { right: voice(p.right, 1).beats, left: voice(p.left, 1).beats };
+}
+
+// Télécharge le fichier MIDI d'un morceau du catalogue (mis en cache hors ligne par le service worker)
+export async function loadCatalogFile(id) {
+  const p = catalogPiece(id);
+  const res = await fetch(p.file);
+  if (!res.ok) throw new Error('Téléchargement du morceau impossible. Vérifiez la connexion.');
+  return res.arrayBuffer();
 }

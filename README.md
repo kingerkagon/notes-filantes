@@ -10,7 +10,8 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   recherche, tri, renommage, suppression ; chaque morceau retient ses pistes, son mode, ses mains,
   son tempo, sa boucle et son record de précision
 - **Catalogue intégré** d'œuvres du domaine public classées par niveau (Au clair de la lune,
-  Frère Jacques, Menuet en sol, Lettre à Élise, Prélude en do de Bach…), ajoutées en un clic
+  Frère Jacques, Menuet en sol, Lettre à Élise, Prélude en do de Bach…), ajoutées en un clic ;
+  niveau avancé : Bach, Satie, Chopin, Mozart, Beethoven (fichiers du Mutopia Project, voir Crédits)
 - **Enregistrement** de votre jeu (notes et pédale forte), réécoute avec les notes qui tombent,
   sur l'appareil ou sur le piano
 - **Export `.mid`** de n'importe quel morceau ou enregistrement
@@ -67,9 +68,24 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/synth.js` | Synthé intégré (Web Audio) |
 | `js/inputs.js` | Piano MIDI et clavier d'ordinateur |
 | `js/library.js` | Bibliothèque de morceaux (IndexedDB) |
-| `js/catalog.js` | Catalogue de morceaux du domaine public |
+| `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |
 | `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
 | `js/effects.js` | Effets visuels |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installation et hors ligne (PWA) |
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |
+
+## Crédits
+
+Les morceaux avancés du catalogue (dossier `songs/`) sont des fichiers MIDI du
+[Mutopia Project](https://www.mutopiaproject.org), redistribués sans modification :
+
+| Morceau | Saisie | Licence |
+|---|---|---|
+| Bach, Invention n° 1 BWV 772 ([n° 40](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=40)) | Jeff Covey | CC BY-SA 3.0 |
+| Satie, Gymnopédie n° 1 ([n° 37](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37)) | Evin Robertson | Domaine public |
+| Chopin, Prélude op. 28 n° 4 ([n° 468](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=468)) | Magnus Lewis-Smith | Domaine public |
+| Mozart, Sonate facile K. 545, 1er mvt ([n° 998](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=998)) | Alejandro Sierra | CC BY-SA 3.0 |
+| Beethoven, Sonate « Clair de lune », 1er mvt ([n° 276](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=276)) | Stewart Holmes | CC BY-SA 2.5 |
+| Chopin, Nocturne op. 9 n° 2 ([n° 1590](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1590)) | Renato Biolcati Rinaldi | CC BY-SA 3.0 |
+| Mozart, Marche turque K. 331 ([n° 108](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108)) | Rune Zedeler, Chris Sawer | Domaine public |

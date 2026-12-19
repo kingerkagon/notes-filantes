@@ -1,3 +1,4 @@
+import { readFileSync } from 'fs';
 // Tests sans dépendance : node tests/run-tests.js
 import assert from 'assert';
 import { parseMidi } from '../js/midi-file.js';
@@ -235,7 +236,7 @@ test('boucle : B avant A refusé, effacement', () => {
 // --- Catalogue ---
 test('catalogue : chaque mesure a la bonne durée, aux deux mains', () => {
   for (const p of _PIECES) {
-    if (p.generate) continue;
+    if (p.generate || p.file) continue;
     for (const hand of ['right', 'left']) {
       let dur = 1;
       p[hand].split('|').forEach((bar, i) => {
@@ -255,7 +256,8 @@ test('catalogue : chaque mesure a la bonne durée, aux deux mains', () => {
 });
 
 test('catalogue : tous les morceaux se construisent avec deux mains', () => {
-  for (const { id } of CATALOG) {
+  for (const { id, file } of CATALOG) {
+    if (file) continue;
     const song = buildSong(id, catalogParts(id), ['R', 'L']);
     assert.ok(song.notes.some((n) => n.hand === 'R') && song.notes.some((n) => n.hand === 'L'), id);
     assert.ok(song.minMidi >= 21 && song.maxMidi <= 108, id);
@@ -264,6 +266,20 @@ test('catalogue : tous les morceaux se construisent avec deux mains', () => {
   assert.strictEqual(noteToMidi('F#4'), 66);
   assert.strictEqual(noteToMidi('Bb3'), 58);
   assert.strictEqual(noteToMidi('A0'), 21);
+});
+
+test('catalogue avancé : fichiers Mutopia présents, lisibles, deux mains bien attribuées', () => {
+  const files = CATALOG.filter((p) => p.file);
+  assert.ok(files.length >= 7);
+  for (const p of files) {
+    const b = readFileSync(new URL(`../${p.file}`, import.meta.url));
+    const { parts } = parseMidi(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    const assign = guessAssignment(parts);
+    const song = buildSong(p.title, parts, assign);
+    assert.deepStrictEqual(assign, ['R', 'L'], `${p.id} : ${assign}`);
+    assert.ok(Math.abs(song.duration - p.duration) < 3, `${p.id} : durée ${song.duration}`);
+    assert.ok(p.license && p.url.includes(`id=`), p.id);
+  }
 });
 
 // --- Écriture MIDI, pédale, enregistrement ---
