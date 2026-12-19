@@ -5,12 +5,15 @@ const CHORD_GAP = 0.04; // notes à moins de 40 ms d'écart = même accord
 const EARLY = 0.3; // on peut jouer une note jusqu'à 0,3 s avant son arrivée (mode attente)
 const RHYTHM_TOL = 0.25; // tolérance de justesse rythmique (mode en rythme)
 const LEAD_IN = 2.5; // secondes de décompte avant la première note
+const LOOP_PREROLL = 1.5; // secondes affichées avant le début de la boucle (les notes arrivent)
 
 export class Player {
-  constructor({ onNoteOn, onNoteOff, onEnd }) {
+  constructor({ onNoteOn, onNoteOff, onEnd, onLoop }) {
     this.onNoteOn = onNoteOn;
     this.onNoteOff = onNoteOff;
     this.onEnd = onEnd;
+    this.onLoop = onLoop;
+    this.loop = { a: null, b: null, on: false, pass: 1 };
     this.song = null;
     this.mode = 'wait';
     this.hands = { R: true, L: true };
@@ -25,8 +28,63 @@ export class Player {
   load(song) {
     this.pause();
     this.song = song;
+    this.clearLoop();
     this.rebuild();
     this.restart();
+  }
+
+  // --- Boucle A → B ---
+  get loopActive() {
+    const { a, b, on } = this.loop;
+    return on && a !== null && b !== null && b > a;
+  }
+
+  setLoopA(t = this.time) {
+    this.loop.a = Math.max(this.startTime, t);
+    if (this.loop.b !== null && this.loop.b <= this.loop.a + 0.2) this.loop.b = null;
+    this.loop.on = this.loop.b !== null;
+    this.loop.pass = 1;
+  }
+
+  setLoopB(t = this.time) {
+    if (this.loop.a === null) this.loop.a = this.startTime;
+    if (t <= this.loop.a + 0.2) return false;
+    this.loop.b = Math.min(t, this.endTime);
+    this.loop.on = true;
+    this.loop.pass = 1;
+    this.passStart = { ...this.stats };
+    return true;
+  }
+
+  toggleLoop() {
+    if (this.loop.a === null || this.loop.b === null) return false;
+    this.loop.on = !this.loop.on;
+    this.loop.pass = 1;
+    return true;
+  }
+
+  clearLoop() {
+    this.loop = { a: null, b: null, on: false, pass: 1 };
+  }
+
+  // Revient au début de la boucle, avec quelques secondes d'avance pour voir les notes arriver.
+  jumpToLoopStart() {
+    this.seek(this.loop.a - LOOP_PREROLL);
+  }
+
+  finishLoopPass() {
+    const s = this.stats;
+    const p = this.passStart || { correct: 0, wrong: 0, missed: 0 };
+    const pass = {
+      number: this.loop.pass,
+      correct: s.correct - p.correct,
+      wrong: s.wrong - p.wrong,
+      missed: s.missed - p.missed,
+    };
+    pass.clean = this.mode !== 'listen' && pass.correct > 0 && pass.wrong === 0 && pass.missed === 0;
+    this.loop.pass++;
+    this.jumpToLoopStart();
+    this.onLoop?.(pass);
   }
 
   get startTime() {
@@ -73,23 +131,29 @@ export class Player {
 
   restart() {
     this.resetStats();
-    this.seek(this.startTime);
+    if (this.loopActive) {
+      this.loop.pass = 1;
+      this.jumpToLoopStart();
+    } else this.seek(this.startTime);
   }
 
   seek(t) {
     this.stopAuto();
     this.time = Math.max(this.startTime, Math.min(t, this.endTime));
     this.waiting = false;
+    this.passStart = { ...this.stats };
     if (!this.song) return;
+    // Avec une boucle active, les notes situées avant A ne sont ni jouées ni attendues.
+    const from = this.loopActive ? Math.max(this.time, this.loop.a) : this.time;
     const notes = this.song.notes;
     this.autoIdx = 0;
-    while (this.autoIdx < notes.length && notes[this.autoIdx].start < this.time - 0.001) this.autoIdx++;
+    while (this.autoIdx < notes.length && notes[this.autoIdx].start < from - 0.001) this.autoIdx++;
     for (let i = this.autoIdx; i < notes.length; i++) {
       notes[i].hit = false;
       notes[i].missed = false;
     }
     this.groupIdx = 0;
-    while (this.groupIdx < this.groups.length && this.groups[this.groupIdx].time < this.time - 0.001) this.groupIdx++;
+    while (this.groupIdx < this.groups.length && this.groups[this.groupIdx].time < from - 0.001) this.groupIdx++;
   }
 
   play() {
@@ -115,10 +179,16 @@ export class Player {
 
     if (this.mode === 'wait') {
       const g = this.groups[this.groupIdx];
-      this.waiting = !!g && next >= g.time;
+      const afterLoop = g && this.loopActive && g.time >= this.loop.b;
+      this.waiting = !!g && !afterLoop && next >= g.time;
       if (this.waiting) next = g.time;
     }
     this.time = next;
+
+    if (this.loopActive && this.time >= this.loop.b) {
+      this.finishLoopPass();
+      return;
+    }
 
     // Notes jouées automatiquement (accompagnement, autre main, mode écoute)
     const notes = this.song.notes;

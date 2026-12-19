@@ -133,7 +133,8 @@ export class Renderer {
       const x = k.x + pad;
       const nw = k.w - pad * 2;
 
-      ctx.globalAlpha = n.missed ? 0.3 : practiced || n.hand === 'A' ? 1 : 0.45;
+      const outsideLoop = s.loop && (n.start < s.loop.a - 0.001 || n.start >= s.loop.b);
+      ctx.globalAlpha = outsideLoop ? 0.15 : n.missed ? 0.3 : practiced || n.hand === 'A' ? 1 : 0.45;
       if (n.hit) {
         ctx.shadowColor = PRESS.good;
         ctx.shadowBlur = 14;
@@ -155,6 +156,30 @@ export class Renderer {
       }
     }
     ctx.globalAlpha = 1;
+
+    if (s.loop) {
+      this.drawLoopMarker(s.loop.a, s.time, pps, 'Début de la boucle');
+      this.drawLoopMarker(s.loop.b, s.time, pps, 'Fin de la boucle');
+    }
+  }
+
+  drawLoopMarker(t, now, pps, label) {
+    const y = this.kbTop - (t - now) * pps;
+    if (y < 0 || y > this.kbTop) return;
+    const { ctx } = this;
+    ctx.strokeStyle = 'rgba(255,214,102,0.8)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(this.w, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ffd666';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(label, 8, y - 4);
   }
 
   keyColor(m, s) {

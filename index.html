@@ -67,8 +67,20 @@
 
   <div class="progress">
     <span id="timeLabel">0:00</span>
-    <input type="range" id="seek" min="0" max="1000" value="0" disabled aria-label="Position dans le morceau">
+    <div class="seek-wrap">
+      <div class="loop-band" id="loopBand" hidden></div>
+      <input type="range" id="seek" min="0" max="1000" value="0" disabled aria-label="Position dans le morceau">
+    </div>
     <span id="durationLabel">0:00</span>
+    <div class="loop-controls" role="group" aria-label="Boucle">
+      <button class="btn small" id="btnLoopA" disabled title="Début de la boucle à la position actuelle">A</button>
+      <button class="btn small" id="btnLoopB" disabled title="Fin de la boucle à la position actuelle">B</button>
+      <button class="btn small loop-toggle" id="btnLoop" disabled title="Activer / désactiver la boucle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg>
+        <span>Boucle</span>
+      </button>
+      <button class="btn small icon-sm" id="btnLoopClear" hidden title="Effacer la boucle" aria-label="Effacer la boucle">✕</button>
+    </div>
   </div>
 
   <main class="stage" id="stage">
@@ -131,6 +143,11 @@
       <label class="slider">Volume du son intégré
         <input type="range" id="volume" min="0" max="1" step="0.05" value="0.7">
       </label>
+
+      <h3>Boucle</h3>
+      <label class="check"><input type="checkbox" id="loopSpeedUp">
+        Accélérer de 5 % à chaque tour sans faute (jusqu'à 100 %)</label>
+      <p class="muted">Placez <b>A</b> au début du passage difficile et <b>B</b> à la fin : le passage se répète automatiquement.</p>
 
       <h3>Affichage</h3>
       <label class="check"><input type="checkbox" id="showNames" checked> Afficher le nom des notes</label>

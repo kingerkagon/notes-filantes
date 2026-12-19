@@ -145,6 +145,7 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 .stats { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; gap: 12px; }
 .stats .good { color: var(--good); }
 .stats .bad { color: var(--bad); }
+.stats .loop { color: #ffd666; }
 
 input[type="range"] { accent-color: var(--accent); width: 100%; }
 
@@ -159,6 +160,29 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+
+.seek-wrap { position: relative; flex: 1; display: flex; align-items: center; }
+.seek-wrap input { position: relative; z-index: 1; }
+.loop-band {
+  position: absolute;
+  top: 50%;
+  height: 14px;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: rgba(255, 214, 102, 0.4);
+  border-left: 3px solid #ffd666;
+  border-right: 3px solid #ffd666;
+  pointer-events: none;
+  z-index: 2;
+}
+.loop-band.off { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.3); }
+.loop-band[hidden] { display: none; }
+
+.loop-controls { display: flex; gap: 6px; }
+.loop-controls .btn { min-height: 30px; padding: 0 10px; }
+.loop-controls .btn.set { border-color: #ffd666; color: #ffd666; }
+.loop-toggle.active { background: rgba(255, 214, 102, 0.2); border-color: #ffd666; color: #ffd666; }
+.icon-sm { width: 30px; padding: 0 !important; }
 
 /* --- Scène --- */
 .stage { position: relative; flex: 1; min-height: 0; }
@@ -273,6 +297,9 @@ dialog::backdrop { background: rgba(5, 6, 14, 0.7); }
   .tempo { min-width: 120px; flex: 1; }
   .stats { width: 100%; margin-left: 0; justify-content: center; }
   .chip { max-width: 120px; }
+  .progress { flex-wrap: wrap; }
+  .seek-wrap { flex-basis: 50%; }
+  .loop-controls { width: 100%; justify-content: center; }
 }
 @media (max-height: 500px) {
   .stats { display: none; }

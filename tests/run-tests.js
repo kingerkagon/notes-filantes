@@ -152,5 +152,68 @@ test('retour en arrière : les notes redeviennent à jouer', () => {
   assert.strictEqual(p.groupIdx, 0);
 });
 
+// Démo : mesures de 2,4 s (100 BPM). Mesure 2 = de 2,4 s à 4,8 s.
+test('boucle : retour au début du passage avec notes réinitialisées', () => {
+  const passes = [];
+  const p = new Player({ onNoteOn() {}, onNoteOff() {}, onEnd() {}, onLoop: (x) => passes.push(x) });
+  p.load(buildSong('Démo', demoParts(), ['R', 'L']));
+  p.setMode('listen');
+  p.setLoopA(2.4);
+  assert.strictEqual(p.loopActive, false, 'B pas encore placé');
+  assert.ok(p.setLoopB(4.8));
+  assert.strictEqual(p.loopActive, true);
+  p.jumpToLoopStart();
+  assert.ok(Math.abs(p.time - 0.9) < 1e-9, 'pré-roulement de 1,5 s');
+  p.play();
+  for (let i = 0; i < 90; i++) p.update(0.05); // 4,5 s
+  assert.strictEqual(passes.length, 1);
+  assert.ok(p.time < 2.4 + 1, `revenu au début (${p.time})`);
+  assert.strictEqual(p.loop.pass, 2);
+});
+
+test('boucle en mode attente : tour sans faute détecté', () => {
+  const passes = [];
+  const p = new Player({ onNoteOn() {}, onNoteOff() {}, onEnd() {}, onLoop: (x) => passes.push(x) });
+  const song = buildSong('Démo', demoParts(), ['R', 'L']);
+  p.load(song);
+  p.setHands({ R: true, L: false });
+  p.setLoopA(2.4);
+  p.setLoopB(4.8);
+  p.jumpToLoopStart();
+  p.play();
+  // Joue chaque note de la main droite au moment où le morceau l'attend
+  for (let i = 0; i < 400 && !passes.length; i++) {
+    p.update(0.05);
+    if (p.waiting) for (const n of p.groups[p.groupIdx].notes) p.userNoteOn(n.midi);
+  }
+  assert.strictEqual(passes.length, 1);
+  assert.strictEqual(passes[0].clean, true);
+  assert.strictEqual(passes[0].correct, 4, '4 noires dans la mesure 2');
+  assert.ok(song.notes.filter((n) => n.start >= 2.4 && n.start < 4.8).every((n) => !n.hit), 'notes remises à zéro');
+});
+
+test('boucle : changer de mode pendant l’élan n’attend pas de note avant A', () => {
+  const p = new Player({ onNoteOn() {}, onNoteOff() {}, onEnd() {} });
+  p.load(buildSong('Démo', demoParts(), ['R', 'L']));
+  p.setMode('listen');
+  p.setLoopA(2.4);
+  p.setLoopB(4.8);
+  p.jumpToLoopStart(); // temps = 0,9 s, des notes existent entre 0,9 et 2,4
+  p.setMode('wait');
+  assert.ok(p.groups[p.groupIdx].time >= 2.4 - 0.001);
+  p.play();
+  for (let i = 0; i < 40; i++) p.update(0.05);
+  assert.ok(Math.abs(p.time - 2.4) < 1e-9, `attend au début de la boucle (${p.time})`);
+});
+
+test('boucle : B avant A refusé, effacement', () => {
+  const p = new Player({ onNoteOn() {}, onNoteOff() {}, onEnd() {} });
+  p.load(buildSong('Démo', demoParts(), ['R', 'L']));
+  p.setLoopA(5);
+  assert.strictEqual(p.setLoopB(3), false);
+  p.clearLoop();
+  assert.strictEqual(p.loop.a, null);
+});
+
 console.log(failed ? `\n${failed} test(s) en échec` : '\nTous les tests passent ✔');
 process.exit(failed ? 1 : 0);

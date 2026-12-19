@@ -42,6 +42,16 @@ const player = new Player({
     updatePlayButton();
     showEnd(stats);
   },
+  onLoop(pass) {
+    updateStats();
+    if (pass.clean && $('loopSpeedUp').checked && player.speed < 1) {
+      const pct = Math.min(100, Math.round(player.speed * 100) + 5);
+      setTempo(pct);
+      toast(`Tour sans faute ! Tempo augmenté à ${pct} %`);
+    } else if (pass.clean) {
+      toast('Tour sans faute ! 👏');
+    }
+  },
 });
 
 // --- Notes jouées par l'utilisateur ---
@@ -151,6 +161,9 @@ function loadSong(song) {
   $('btnPlay').disabled = false;
   $('btnRestart').disabled = false;
   $('seek').disabled = false;
+  $('btnLoopA').disabled = false;
+  $('btnLoopB').disabled = false;
+  updateLoopUI();
   $('durationLabel').textContent = fmt(song.duration);
   updatePlayButton();
   updateStats();
@@ -245,10 +258,62 @@ $('handSeg').addEventListener('click', (e) => {
   player.setHands({ R: h.includes('R'), L: h.includes('L') });
 });
 
-$('tempo').addEventListener('input', (e) => {
-  player.speed = e.target.value / 100;
-  $('tempoLabel').textContent = `${e.target.value} %`;
-});
+function setTempo(pct) {
+  $('tempo').value = pct;
+  player.speed = pct / 100;
+  $('tempoLabel').textContent = `${pct} %`;
+}
+$('tempo').addEventListener('input', (e) => setTempo(+e.target.value));
+
+// --- Boucle A → B ---
+function updateLoopUI() {
+  const { a, b, on } = player.loop;
+  const hasA = a !== null;
+  const hasB = b !== null;
+  $('btnLoopA').classList.toggle('set', hasA);
+  $('btnLoopB').classList.toggle('set', hasB);
+  $('btnLoop').disabled = !(hasA && hasB);
+  $('btnLoop').classList.toggle('active', player.loopActive);
+  $('btnLoopClear').hidden = !hasA && !hasB;
+
+  const band = $('loopBand');
+  band.hidden = !player.song || !hasA;
+  if (!band.hidden) {
+    const span = player.endTime - player.startTime;
+    const pos = (t) => ((t - player.startTime) / span) * 100;
+    const end = hasB ? pos(b) : pos(a) + 0.6;
+    band.style.left = `${pos(a)}%`;
+    band.style.width = `${Math.max(0.6, end - pos(a))}%`;
+    band.classList.toggle('off', !on || !hasB);
+  }
+}
+
+$('btnLoopA').onclick = () => {
+  player.setLoopA();
+  updateLoopUI();
+  if (player.loop.b === null) toast('Début placé. Avancez jusqu’à la fin du passage puis touchez B.');
+};
+$('btnLoopB').onclick = () => {
+  if (!player.setLoopB()) {
+    toast('La fin de la boucle doit être après le début (A).');
+    return;
+  }
+  player.jumpToLoopStart();
+  updateLoopUI();
+  updateStats();
+  toast('Boucle activée : le passage va se répéter.');
+};
+$('btnLoop').onclick = () => {
+  player.toggleLoop();
+  if (player.loopActive) player.jumpToLoopStart();
+  updateLoopUI();
+  updateStats();
+};
+$('btnLoopClear').onclick = () => {
+  player.clearLoop();
+  updateLoopUI();
+  updateStats();
+};
 
 let seeking = false;
 $('seek').addEventListener('input', (e) => {
@@ -267,7 +332,8 @@ function updateStats() {
     return;
   }
   const missed = player.mode === 'rhythm' ? `<span>Ratées <b>${s.missed}</b></span>` : '';
-  $('stats').innerHTML = `<span class="good">Justes <b>${s.correct}</b></span>
+  const pass = player.loopActive ? `<span class="loop">Tour <b>${player.loop.pass}</b></span>` : '';
+  $('stats').innerHTML = `${pass}<span class="good">Justes <b>${s.correct}</b></span>
     <span class="bad">Fausses <b>${s.wrong}</b></span>${missed}`;
 }
 
@@ -383,11 +449,13 @@ function frame(now) {
   renderer.draw({
     time: player.time,
     notes: player.song?.notes,
-    isPracticed: (n) => player.isPracticed(n),
+    // En mode écoute, toutes les notes sont affichées pleinement
+    isPracticed: (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A'),
     pressed,
     auto,
     expected: player.expected(),
     waiting: player.waiting,
+    loop: player.loopActive ? player.loop : null,
   });
 
   $('waitBanner').hidden = !(player.playing && player.waiting);
@@ -405,6 +473,9 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 midi_.connect();
+
+// Accès de débogage, uniquement en local
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
