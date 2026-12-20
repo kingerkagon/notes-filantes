@@ -3398,6 +3398,37 @@ function savePrefs() {
 }
 for (const id of PREFS) $(id).addEventListener($(id).type === 'checkbox' || $(id).tagName === 'SELECT' ? 'change' : 'input', savePrefs);
 loadPrefs();
+
+// Barre du haut réduite : seuls la lecture et la progression restent visibles,
+// pour voir arriver les notes plus tôt (téléphone en paysage). Réduite par défaut sur les écrans bas.
+const COMPACT_KEY = 'notes-filantes-compact';
+function setCompactChrome(on, save = true) {
+  document.body.classList.toggle('chrome-compact', on);
+  const btn = $('btnChromeToggle');
+  const label = on ? 'Afficher toute la barre du haut' : 'Réduire la barre du haut';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('aria-pressed', String(on));
+  if (save) {
+    try {
+      localStorage.setItem(COMPACT_KEY, on ? '1' : '0');
+    } catch {
+      /* stockage indisponible */
+    }
+  }
+}
+{
+  let saved = null;
+  try {
+    saved = localStorage.getItem(COMPACT_KEY);
+  } catch {
+    /* stockage indisponible */
+  }
+  setCompactChrome(saved === null ? matchMedia('(max-height: 520px)').matches : saved === '1', false);
+}
+$('btnChromeToggle').addEventListener('click', () => {
+  setCompactChrome(!document.body.classList.contains('chrome-compact'));
+});
 applyKeyboardRange();
 
 for (const el of document.querySelectorAll('input[type=range]')) paintRange(el);

@@ -108,6 +108,46 @@ svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
 body.in-library .controls,
 body.in-library .progress { display: none; }
 
+/* ---------- Barre réduite (téléphone en paysage) ---------- */
+.chrome-toggle {
+  position: absolute;
+  top: 100%;
+  right: max(12px, env(safe-area-inset-right));
+  width: 48px;
+  height: 22px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--glass);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  border: 0.5px solid var(--hairline);
+  border-top: 0;
+  color: var(--label-2);
+  cursor: pointer;
+}
+.chrome-toggle svg { transition: transform 0.25s var(--ease); }
+.chrome-toggle:hover { color: var(--label); }
+body.in-library .chrome-toggle,
+body.in-reading .chrome-toggle { display: none; }
+
+body.chrome-compact:not(.in-library):not(.in-reading) .chrome {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+body.chrome-compact:not(.in-library):not(.in-reading) .topbar,
+body.chrome-compact:not(.in-library):not(.in-reading) .controls > :not(.transport),
+body.chrome-compact:not(.in-library):not(.in-reading) .loop-controls { display: none; }
+body.chrome-compact:not(.in-library):not(.in-reading) .controls { flex: none; flex-wrap: nowrap; padding: 5px 0; }
+body.chrome-compact:not(.in-library):not(.in-reading) .transport { gap: 8px; }
+body.chrome-compact:not(.in-library):not(.in-reading) .progress { flex: 1; flex-wrap: nowrap; padding: 0; min-width: 0; }
+body.chrome-compact:not(.in-library):not(.in-reading) .seek-wrap { flex-basis: auto; }
+body.chrome-compact .chrome-toggle svg { transform: rotate(180deg); }
+
 /* ---------- Boutons ---------- */
 .btn {
   display: inline-flex;
