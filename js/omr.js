@@ -13,7 +13,7 @@ const SONATA = {
   '#': ['acc', 1], b: ['acc', -1], n: ['acc', 0], 'Ü': ['acc', 2], 'º': ['acc', -2],
   'Œ': ['rest', 1], '∑': ['rest', 'bar'], 'î': ['rest', 4], '·': ['rest', 'bar'], '‰': ['rest', 0.5], '≈': ['rest', 0.25], '®': ['rest', 0.125],
   j: ['flag', 1], J: ['flag', 1], r: ['flag', 2], R: ['flag', 2], 'Â': ['flag', 3], 'Ê': ['flag', 3],
-  '.': ['dot'], k: ['dot'], c: ['common'], C: ['cut'],
+  '.': ['dot'], k: ['dot'], c: ['common'], C: ['cut'], '%': ['segno'], 'Þ': ['coda'],
   q: ['note', 1], Q: ['note', 1], h: ['note', 2], H: ['note', 2], e: ['note', 0.5], E: ['note', 0.5], x: ['note', 0.25], X: ['note', 0.25],
 };
 // Police « Special » d'Opus (têtes de notes de Sibelius)
@@ -27,7 +27,7 @@ const SMUFL = {
   0xe1e7: ['dot'],
   0xe4e3: ['rest', 4], 0xe4e4: ['rest', 2], 0xe4e5: ['rest', 1], 0xe4e6: ['rest', 0.5], 0xe4e7: ['rest', 0.25], 0xe4e8: ['rest', 0.125],
   0xe240: ['flag', 1], 0xe241: ['flag', 1], 0xe242: ['flag', 2], 0xe243: ['flag', 2], 0xe244: ['flag', 3], 0xe245: ['flag', 3],
-  0xe08a: ['common'], 0xe08b: ['cut'], 0xe000: ['brace'],
+  0xe08a: ['common'], 0xe08b: ['cut'], 0xe000: ['brace'], 0xe047: ['segno'], 0xe048: ['coda'], 0xe043: ['rdots'], 0xe044: ['dot'],
   0xe1d2: ['note', 4], 0xe1d3: ['note', 2], 0xe1d4: ['note', 2], 0xe1d5: ['note', 1], 0xe1d6: ['note', 1], 0xe1d7: ['note', 0.5], 0xe1d8: ['note', 0.5],
 };
 for (let d = 0; d <= 9; d++) SMUFL[0xe080 + d] = ['digit', d];
@@ -177,7 +177,7 @@ export function recognize(pages) {
     }
     for (const s of sys) systems.push(readSystem(s, glyphs, verticals, page));
   }
-  if (!systems.length || musicGlyphs < 4) {
+  if (!systems.length || musicGlyphs < 2) {
     throw Object.assign(new Error('Ce PDF ne contient pas de partition lisible directement (scan ou photo ?).'), { scanned: true });
   }
   return assemble(systems, { title, bpm, beatUnit });
@@ -255,9 +255,12 @@ function readSystem(staves, allGlyphs, verticals, page) {
   const stems = verticals.filter((v) => v.y1 - v.y0 > s * 1.5 && v.y1 - v.y0 < s * 14 && !bars.includes(v.x) && v.w < s * 0.3);
   const beams = page.fills.filter((f) => !f.rect || (f.h > s * 0.25 && f.w > s * 0.8)).filter((f) => f.x > x0 && f.x < x1 && f.y > yTop && f.y < yBot && f.h < s * 3 && f.w > s * 0.8);
 
+  // Reprises, fins (1., 2.), D.C. / D.S. / Fine / Coda
+  const marks = readMarks({ staves, glyphs, page, barXs, bounds, s, x0, x1 });
+
   // Début de la musique : après clé, armure et chiffrage
   const staffInfo = staves.map((st, k) => {
-    const mine = glyphs.filter((g) => staffOf(g) === k);
+    const mine = glyphs.filter((g) => staffOf(g) === k && !marks.used.has(g));
     const clefs = mine.filter((g) => g.kind === 'clef').sort((a, b) => a.x - b.x);
     return { st, mine, clefs };
   });
@@ -285,7 +288,7 @@ function readSystem(staves, allGlyphs, verticals, page) {
   }
 
   const tieCurves = page.curves.filter((c) => c.minX > x0 - s && c.maxX < x1 + s * 2 && c.minY > yTop && c.maxY < yBot && c.maxX - c.minX > s * 1.2 && c.maxY - c.minY < s * 2.5);
-  const out = { staves: [], bounds, s, time, x0, x1, tieCurves };
+  const out = { staves: [], bounds, s, time, x0, x1, tieCurves, flags: marks.flags };
   staffInfo.forEach(({ st, mine, clefs }, k) => {
     const clef = clefs[0] || { val: k === 0 || staves.length === 1 ? 'G' : 'F', x: x0, glyph: false };
     const firstX = Math.min(...heads.filter((h) => staffOf(h) === k).map((h) => h.x), bounds[0]);
@@ -297,6 +300,176 @@ function readSystem(staves, allGlyphs, verticals, page) {
   const ka = out.staves[0]?.keyAlter || [];
   out.fifths = ka.length && ka.every((a) => a === 1) ? ka.length : ka.length && ka.every((a) => a === -1) ? -ka.length : 0;
   return out;
+}
+
+// --- Reprises et indications de parcours ---
+function readMarks({ staves, glyphs, page, barXs, bounds, s, x0, x1 }) {
+  const flags = bounds.map(() => ({}));
+  const used = new Set();
+  const measureAt = (x) => {
+    const i = bounds.findIndex((b) => x < b);
+    return i < 0 ? bounds.length - 1 : i;
+  };
+
+  // Points de reprise : deux points dans les 2e et 3e interlignes, contre une barre
+  const spots = [];
+  for (const g of glyphs) {
+    if (g.kind === 'dot') spots.push({ x: g.x + s * 0.2, y: g.y, g });
+    else if (g.kind === 'rdots') spots.push({ x: g.x + s * 0.2, y: null, g, pair: true });
+  }
+  for (const c of page.curves) {
+    const w = c.maxX - c.minX;
+    const h = c.maxY - c.minY;
+    if (c.fill && w > s * 0.2 && w < s * 0.8 && h > s * 0.2 && h < s * 0.8) spots.push({ x: (c.minX + c.maxX) / 2, y: (c.minY + c.maxY) / 2 });
+  }
+  for (const st of staves) {
+    const near = (sp, k) => sp.y !== null && Math.abs(sp.y - (st.top + (k + 0.5) * s)) < s * 0.3;
+    const upper = spots.filter((sp) => near(sp, 1));
+    const lower = spots.filter((sp) => near(sp, 2));
+    const pairs = [];
+    for (const a of upper) {
+      const b = lower.find((b) => Math.abs(b.x - a.x) < s * 0.4);
+      if (b) pairs.push({ x: a.x, items: [a, b] });
+    }
+    for (const sp of spots.filter((sp) => sp.pair && sp.g.y > st.top - s && sp.g.y < st.bottom + s)) pairs.push({ x: sp.x, items: [sp] });
+    const heads = glyphs.filter((g) => g.kind === 'head');
+    for (const p of pairs) {
+      // points de prolongation d'un accord juste avant la barre : ce ne sont pas des points de reprise
+      if (p.items.every((it) => heads.some((h) => Math.abs(h.y - it.y) < s * 0.7 && it.x - h.x > s * 0.8 && it.x - h.x < s * 3.6))) continue;
+      const bar = barXs.filter((b) => Math.abs(b - p.x) < s * 2.2).sort((a, b) => Math.abs(a - p.x) - Math.abs(b - p.x))[0] ?? (p.x - x0 < s * 12 ? null : undefined);
+      if (bar === undefined) continue;
+      for (const it of p.items) if (it.g) used.add(it.g);
+      if (bar !== null && p.x < bar) flags[measureAt(p.x)].endRepeat = true;
+      else flags[measureAt(p.x)].startRepeat = true;
+    }
+  }
+
+  // Fins de reprise : trait horizontal au-dessus de la portée, commençant par « 1. » ou « 2. »
+  const top = staves[0].top;
+  const hlines = page.lines.filter((l) => Math.abs(l.y1 - l.y2) < 0.3 && Math.abs(l.x2 - l.x1) > s * 2.5 && l.y1 < top - s * 0.8 && l.y1 > top - s * 8 && Math.min(l.x1, l.x2) > x0 - s && Math.max(l.x1, l.x2) < x1 + s);
+  const digits = glyphs.filter((g) => /^[1-9]$/.test(g.ch) && g.y < top);
+  for (const l of hlines) {
+    const lx0 = Math.min(l.x1, l.x2);
+    const lx1 = Math.max(l.x1, l.x2);
+    const ds = digits.filter((d) => d.x >= lx0 - s * 0.5 && d.x < lx0 + s * 3 && d.y > l.y1 && d.y < l.y1 + s * 3.5).sort((a, b) => a.x - b.x);
+    if (!ds.length) continue;
+    const after = glyphs.some((g) => /^[.,]$/.test(g.ch) && Math.abs(g.y - ds[0].y) < s && g.x > ds[0].x && g.x < ds[ds.length - 1].x + s * 2);
+    if (!after) continue;
+    const nums = [...new Set(ds.map((d) => +d.ch))];
+    ds.forEach((d) => used.add(d));
+    for (let i = 0; i < bounds.length; i++) {
+      const mx0 = i ? bounds[i - 1] : x0;
+      const mid = (mx0 + bounds[i]) / 2;
+      if (mid > lx0 && mid < lx1 + s) flags[i].ending = nums;
+    }
+  }
+
+  // Textes : D.C., D.S., Fine, Coda (mots formés des caractères voisins)
+  const texts = glyphs.filter((g) => (!isMusicFont(g.font) || isMusicText(g.font)) && /\S/.test(g.ch)).sort((a, b) => a.y - b.y || a.x - b.x);
+  const words = [];
+  for (const g of texts) {
+    const w = words.find((w) => Math.abs(w.y - g.y) < g.size * 0.35 && g.x - w.x1 < g.size * 0.9 && g.x >= w.x0 - 1);
+    if (w) {
+      w.text += g.x - w.x1 > g.size * 0.25 ? ` ${g.ch}` : g.ch;
+      w.x1 = g.x + g.size * 0.5;
+      w.glyphs.push(g);
+    } else words.push({ text: g.ch, x0: g.x, x1: g.x + g.size * 0.5, y: g.y, glyphs: [g] });
+  }
+  for (const w of words) {
+    const t = w.text.toLowerCase().replace(/\s+/g, ' ').trim();
+    const end = flags[measureAt(Math.min(w.x1, x1 - 1))];
+    const alFine = /al fine/.test(t);
+    const alCoda = /al coda/.test(t);
+    if (/^(d\.\s?c\.?|da capo)/.test(t)) Object.assign(end, { jump: 'dc', alFine, alCoda });
+    else if (/^(d\.\s?s\.?|dal segno)/.test(t)) Object.assign(end, { jump: 'ds', alFine, alCoda });
+    else if (/^fine\b/.test(t)) end.fine = true;
+    else if (/^(to|vers la) coda/.test(t)) end.toCoda = true;
+    else if (/^coda$/.test(t)) flags[measureAt(w.x0)].codaWord = true;
+  }
+  // Signes de segno et de coda
+  for (const g of glyphs.filter((g) => g.kind === 'segno' && g.y < top)) {
+    flags[measureAt(g.x + s)].segno = true;
+    used.add(g);
+  }
+  for (const g of glyphs.filter((g) => g.kind === 'coda' && g.y < top)) {
+    flags[measureAt(g.x + s)].codaSign = (flags[measureAt(g.x + s)].codaSign || 0) + 1;
+    used.add(g);
+  }
+  return { flags, used };
+}
+
+/**
+ * Ordre de jeu des mesures : reprises (avec fins 1. / 2.), puis D.C. / D.S. jusqu'à Fine ou vers la Coda.
+ * Après un renvoi, on ne refait pas les reprises et on prend la dernière fin.
+ */
+export function playOrder(flags) {
+  const n = flags.length;
+  // groupes de fins consécutives : numéro le plus haut du groupe
+  const lastEnding = new Array(n).fill(0);
+  for (let i = 0; i < n; ) {
+    if (!flags[i].ending) {
+      i++;
+      continue;
+    }
+    let j = i;
+    let max = 0;
+    while (j < n && flags[j].ending) max = Math.max(max, ...flags[j++].ending);
+    for (let k = i; k < j; k++) lastEnding[k] = max;
+    i = j;
+  }
+  // coda : la mesure qui porte le dernier signe (ou le mot « Coda ») ; le premier signe est le renvoi
+  const codaMarks = [];
+  flags.forEach((f, i) => {
+    for (let k = 0; k < (f.codaSign || 0); k++) codaMarks.push(i);
+    if (f.codaWord && !f.codaSign) codaMarks.push(i);
+  });
+  const codaStart = codaMarks.length >= 2 ? codaMarks[codaMarks.length - 1] : -1;
+  const toCoda = flags.map((f, i) => f.toCoda || (codaMarks.length >= 2 && i === codaMarks[0] && f.codaSign));
+  const segno = flags.findIndex((f) => f.segno);
+
+  const order = [];
+  let i = 0;
+  let pass = 1;
+  let repeatStart = 0;
+  let jumped = false;
+  const done = new Set(); // renvois déjà faits
+  while (i < n && order.length < n * 6) {
+    const f = flags[i];
+    if (f.startRepeat && !jumped && i !== repeatStart) {
+      repeatStart = i;
+      pass = 1;
+    }
+    if (f.ending) {
+      const ok = jumped ? f.ending.includes(lastEnding[i]) : f.ending.includes(pass);
+      if (!ok) {
+        i++;
+        continue;
+      }
+    } else if (i > 0 && flags[i - 1].ending && !jumped) pass = 1;
+    order.push(i);
+    if (jumped && f.fine) break;
+    if (jumped && toCoda[i] && codaStart > i) {
+      i = codaStart;
+      continue;
+    }
+    if (f.endRepeat && !jumped && pass < 2) {
+      pass++;
+      i = repeatStart;
+      continue;
+    }
+    if (f.endRepeat && !flags[i + 1]?.ending) {
+      repeatStart = i + 1;
+      pass = 1;
+    }
+    if (f.jump && !done.has(i) && !jumped) {
+      done.add(i);
+      jumped = true;
+      i = f.jump === 'ds' && segno >= 0 ? segno : 0;
+      continue;
+    }
+    i++;
+  }
+  return order;
 }
 
 function stepAt(y, clef, st) {
@@ -460,6 +633,7 @@ function assemble(systems, { title, bpm, beatUnit }) {
       for (const e of placed) if (e.d === 'bar') m.staves[e.staff].push({ t: 0, d: full, rest: true, notes: [] });
       if (len > full + 1e-6) warnings.push(`mesure ${measures.length + 1} : durées incohérentes`);
       m.sys = sy;
+      m.flags = sy.flags?.[mi] || {};
       measures.push(m);
     }
   }
@@ -484,12 +658,7 @@ function assemble(systems, { title, bpm, beatUnit }) {
 
   const first = measures[0];
   const pickup = first.len < first.full - 1e-6 ? first.len : 0;
-  return {
-    title,
-    bpm: bpm ? bpm * beatUnit : null,
-    staves: nStaves,
-    pickup,
-    measures: measures.map((m, i) => ({
+  const written = measures.map((m, i) => ({
       num: m.num,
       den: m.den,
       fifths: m.fifths,
@@ -503,7 +672,18 @@ function assemble(systems, { title, bpm, beatUnit }) {
           notes: e.notes.map((n) => ({ midi: n.midi, step: n.step, alter: n.alter, finger: n.finger, tieStart: !!n.tieStart, tieStop: !!n.tieStop })),
         })),
       ),
-    })),
+  }));
+  // Reprises déroulées dans l'ordre de jeu
+  const order = playOrder(measures.map((m) => m.flags));
+  const repeats = order.length !== measures.length || order.some((x, k) => x !== k);
+  return {
+    title,
+    bpm: bpm ? bpm * beatUnit : null,
+    staves: nStaves,
+    pickup,
+    measures: order.map((k) => written[k]),
+    written: measures.length,
+    repeats,
     warnings,
   };
 }
@@ -602,4 +782,4 @@ function linkTies(measures) {
   }
 }
 
-export const _test = { classify, findStaves, placeEvents };
+export const _test = { classify, findStaves, placeEvents, playOrder };

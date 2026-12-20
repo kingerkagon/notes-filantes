@@ -651,7 +651,8 @@ async function importScore(files) {
     await library.put(entry);
     $('omrDialog').close();
     const warn = model.warnings?.length ? ' Quelques passages sont douteux : écoutez-le et corrigez avec « Modifier les notes ».' : ' Écoutez-le pour vérifier ; « Modifier les notes » permet de corriger.';
-    toast(`Partition lue${how === 'ai' ? ' par l’IA' : ''} : ${built.measures} mesures, ${built.noteCount} notes.${warn}`);
+    const bars = model.repeats ? `${model.written} mesures écrites, ${built.measures} jouées avec les reprises` : `${built.measures} mesures`;
+    toast(`Partition lue${how === 'ai' ? ' par l’IA' : ''} : ${bars}, ${built.noteCount} notes.${warn}`);
     await openEntry(entry);
   } catch (err) {
     $('omrDialog').close();

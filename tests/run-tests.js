@@ -7,7 +7,7 @@ import { noteName, pcName, spelledLabel, setNaming } from '../js/names.js';
 import { voice } from '../js/catalog.js';
 import { MidiConnection } from '../js/inputs.js';
 import { parseSheet, buildSheetSong, parseChord, chordLabel } from '../js/sheet.js';
-import { readScorePdf } from '../js/omr.js';
+import { readScorePdf, playOrder } from '../js/omr.js';
 import { aiToModel, modelToSong, parseVoice } from '../js/score-model.js';
 import { Player } from '../js/player.js';
 import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
@@ -1183,6 +1183,87 @@ test('partition PDF : portées, clés, armure, rythmes, accords, liaison, doigt�
   const mi = song.parts[0].notes.filter((n) => n.midi === 64);
   assert.strictEqual(mi.length, 2, 'le mi lié se prolonge sur la mesure 3');
   assert.ok(Math.abs(mi[1].end - 9) < 0.1);
+});
+
+// PDF d'une portée de sol en 4/4, une ronde par mesure (hauteurs données), plus des ajouts (reprises…)
+function makeLinePdf(pitchYs, extra = () => []) {
+  const H = 842;
+  const s = 6;
+  const top = 100;
+  const ops = [];
+  for (let k = 0; k < 5; k++) ops.push(`50 ${H - (top + k * s)} m 550 ${H - (top + k * s)} l S`);
+  const step = 450 / pitchYs.length;
+  const barX = (i) => 100 + step * i; // barre de fin de la mesure i-1
+  ops.push(`50 ${H - top} m 50 ${H - top - 4 * s} l S`);
+  for (let i = 1; i <= pitchYs.length; i++) ops.push(`${barX(i)} ${H - top} m ${barX(i)} ${H - top - 4 * s} l S`);
+  const glyph = (font, ch, x, y, size = 24) => ops.push(`BT /${font} ${size} Tf 1 0 0 1 ${x} ${H - y} Tm (${ch}) Tj ET`);
+  glyph('F1', '&', 55, top + 3 * s);
+  glyph('F1', '4', 80, top + s);
+  glyph('F1', '4', 80, top + 3 * s);
+  pitchYs.forEach((y, i) => glyph('F2', 'w', barX(i) + step / 2 - 4, y));
+  ops.push(...extra({ H, s, top, barX, glyph }));
+  const content = ops.join('\n');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /OpusStd >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /OpusSpecialStd >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /TimesNewRoman-Italic >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  objs.forEach((o, i) => (pdf += `${i + 1} 0 obj\n${o}\nendobj\n`));
+  pdf += 'trailer\n<< /Root 1 0 R >>\n%%EOF';
+  return Uint8Array.from(pdf, (c) => c.charCodeAt(0)).buffer;
+}
+const inflateNode = async (b) => new Uint8Array(zlib.inflateSync(Buffer.from(b)));
+// do5, si4, la4, sol4, fa4 : une hauteur par mesure pour reconnaître l'ordre joué
+const LINE = [100 + 6 * 0.5 * 3, 100 + 6 * 2, 100 + 6 * 2.5, 100 + 6 * 3, 100 + 6 * 3.5];
+const NOTE_OF = { 72: 'do', 71: 'si', 69: 'la', 67: 'sol', 65: 'fa' };
+const playedNames = (model) => model.measures.map((m) => NOTE_OF[m.staves[0][0].notes[0].midi]);
+
+test('partition PDF : reprises, fins 1 et 2, D.C. al Fine', async () => {
+  // |: do si :| la  — points de reprise en caractères
+  let model = await readScorePdf(makeLinePdf(LINE.slice(0, 3), ({ barX, glyph, top, s }) => {
+    glyph('F1', '.', barX(2) - 6, top + 1.5 * s);
+    glyph('F1', '.', barX(2) - 6, top + 2.5 * s);
+    return [];
+  }), inflateNode);
+  assert.deepStrictEqual(playedNames(model), ['do', 'si', 'do', 'si', 'la']);
+  assert.strictEqual(model.written, 3);
+  assert.ok(model.repeats);
+
+  // do |: si [1. la :|] [2. sol] fa — points dessinés (cercles pleins), fins entre crochets au-dessus
+  const dot = (H, x, y) => `${x - 1.2} ${H - y} m ${x - 1.2} ${H - y + 1.6} ${x + 1.2} ${H - y + 1.6} ${x + 1.2} ${H - y} c ${x + 1.2} ${H - y - 1.6} ${x - 1.2} ${H - y - 1.6} ${x - 1.2} ${H - y} c f`;
+  model = await readScorePdf(makeLinePdf(LINE, ({ H, barX, glyph, top, s }) => {
+    const ops = [dot(H, barX(1) + 5, top + 1.5 * s), dot(H, barX(1) + 5, top + 2.5 * s), dot(H, barX(3) - 5, top + 1.5 * s), dot(H, barX(3) - 5, top + 2.5 * s)];
+    ops.push(`${barX(2) + 2} ${H - top + 30} m ${barX(3) - 2} ${H - top + 30} l S`, `${barX(3) + 2} ${H - top + 30} m ${barX(4) - 2} ${H - top + 30} l S`);
+    glyph('F3', '1', barX(2) + 4, top - 22, 10);
+    glyph('F3', '.', barX(2) + 10, top - 22, 10);
+    glyph('F3', '2', barX(3) + 4, top - 22, 10);
+    glyph('F3', '.', barX(3) + 10, top - 22, 10);
+    return ops;
+  }), inflateNode);
+  assert.deepStrictEqual(playedNames(model), ['do', 'si', 'la', 'si', 'sol', 'fa']);
+
+  // do si(Fine) la sol « D.C. al Fine »
+  model = await readScorePdf(makeLinePdf(LINE.slice(0, 4), ({ barX, glyph, top }) => {
+    [...'Fine'].forEach((c, k) => glyph('F3', c, barX(2) - 22 + k * 5, top + 40, 10));
+    [...'D.C. al Fine'].forEach((c, k) => c !== ' ' && glyph('F3', c, barX(4) - 70 + k * 5, top + 40, 10));
+    return [];
+  }), inflateNode);
+  assert.deepStrictEqual(playedNames(model), ['do', 'si', 'la', 'sol', 'do', 'si']);
+});
+
+test('ordre de jeu : D.S. al Coda, reprise sans début marqué', () => {
+  const f = (o) => o;
+  // 0 1(segno) 2(vers coda) 3 « D.S. al Coda » 4(coda)
+  assert.deepStrictEqual(playOrder([{}, f({ segno: true }), f({ codaSign: 1 }), f({ jump: 'ds', alCoda: true }), f({ codaSign: 1 })]), [0, 1, 2, 3, 1, 2, 4]);
+  // A A B B : deux reprises successives
+  assert.deepStrictEqual(playOrder([{}, { endRepeat: true }, {}, { endRepeat: true }]), [0, 1, 0, 1, 2, 3, 2, 3]);
+  // sans aucune indication : ordre écrit
+  assert.deepStrictEqual(playOrder([{}, {}, {}]), [0, 1, 2]);
 });
 
 test('partition lue par l’IA : voix, accords, liaisons et anacrouse', () => {
