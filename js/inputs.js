@@ -1,7 +1,8 @@
 // Entrées : piano via Web MIDI (USB ou Bluetooth) et clavier d'ordinateur.
 
 export class MidiConnection {
-  constructor({ onNoteOn, onNoteOff, onPedal, onChange, onProgram }) {
+  constructor({ onNoteOn, onNoteOff, onPedal, onChange, onProgram, onPedalCommand }) {
+    this.onPedalCommand = onPedalCommand; // pédales gauche (una corda) et du milieu (sostenuto)
     this.onProgram = onProgram; // le piano annonce le son choisi sur son panneau
     this.bank = { msb: 0, lsb: 0 };
     this.onNoteOn = onNoteOn;
@@ -48,6 +49,8 @@ export class MidiConnection {
     if (type === 0x90 && data[2] > 0) this.onNoteOn(data[1], data[2]);
     else if (type === 0x80 || type === 0x90) this.onNoteOff(data[1]);
     else if (type === 0xb0 && data[1] === 64) this.onPedal?.(data[2] >= 64); // pédale forte
+    else if (type === 0xb0 && data[1] === 67) this.onPedalCommand?.('left', data[2] >= 64);
+    else if (type === 0xb0 && data[1] === 66) this.onPedalCommand?.('middle', data[2] >= 64);
     else if ((data[0] & 0x0f) === 0) {
       // Changement de son sur le canal 1 : sélection de banque puis numéro de programme
       if (type === 0xb0 && data[1] === 0) this.bank.msb = data[2];

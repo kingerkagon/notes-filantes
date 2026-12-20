@@ -1402,3 +1402,91 @@ body.finger-edit .combo, body.finger-edit #waitBanner { display: none; }
   .fb-digits button { width: 34px; height: 34px; font-size: 15px; }
 }
 #learnVoiceHint.waiting { color: var(--yellow); }
+
+/* ---------- Partition en pages (pupitre) ---------- */
+.page-wrap {
+  position: absolute;
+  top: calc(var(--chrome-h) + 6px);
+  left: max(6px, env(safe-area-inset-left));
+  right: max(6px, env(safe-area-inset-right));
+  bottom: max(6px, env(safe-area-inset-bottom));
+  z-index: 2;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fbfaf7;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  animation: fadeIn 0.3s var(--ease);
+}
+#pageCanvas { width: 100%; height: 100%; display: block; touch-action: manipulation; }
+body.in-library .page-wrap, body.in-reading .page-wrap, body.free-play .page-wrap { display: none !important; }
+body.page-view .combo, body.page-view .chrome-toggle { z-index: 11; }
+
+/* Retour visuel des commandes aux pédales */
+.pedal-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--kb-h, 160px) + 24px);
+  z-index: 30;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 18px;
+  background: rgba(28, 28, 30, 0.9);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.pedal-hint.show { animation: fadeIn 0.2s var(--ease); }
+body.page-view .pedal-hint { bottom: 28px; }
+
+/* ---------- Grilles d'accords ---------- */
+.sheet-dialog { max-width: 640px; }
+.sheet-text {
+  height: auto;
+  min-height: 180px;
+  padding: 10px 12px;
+  font: 14px/1.35 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#sheetTitle { user-select: text; -webkit-user-select: text; }
+.sheet-check { min-height: 18px; margin: 8px 2px 4px; font-size: 13px; color: var(--label-2); }
+.sheet-check.bad { color: var(--orange); }
+.sheet-opts { margin: 4px 0 8px; }
+.inline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--label-2); }
+.num-input { width: 70px; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--fill); }
+
+.sheet-wrap {
+  position: absolute;
+  top: calc(var(--chrome-h) + 8px);
+  left: 10px;
+  right: 10px;
+  height: var(--score-h, 220px);
+  z-index: 1;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fbfaf7;
+  color: #1d1d1f;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  animation: fadeIn 0.35s var(--ease);
+}
+.sheet-wrap.full { bottom: max(6px, env(safe-area-inset-bottom)); height: auto; z-index: 2; }
+.sheet-lines { height: 100%; overflow-y: auto; padding: 14px 20px 40vh; font-size: var(--sheet-fs, 19px); line-height: 1.25; scroll-behavior: smooth; }
+.sl { min-height: 0.6em; margin: 2px 0; padding: 2px 6px; border-radius: 8px; transition: background 0.2s; }
+.sl.cur { background: rgba(94, 92, 230, 0.08); }
+.sl-blank { height: 0.7em; }
+.sl-label { margin-top: 10px; font-size: 0.72em; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #8e8e93; }
+.seg { display: inline-flex; flex-direction: column; vertical-align: bottom; white-space: pre; }
+.seg .ch { align-self: flex-start; min-height: 1.15em; padding-right: 0.4em; font-weight: 700; font-size: 0.92em; color: #5e5ce6; border-radius: 6px; transition: background 0.15s, color 0.15s; }
+.seg .ch:empty { padding: 0; }
+.sl-lyric .seg:not(.has-chord) .ch { visibility: hidden; }
+.sl-grid .seg .ch, .sl-chords .seg .ch { padding: 0 0.5em; font-size: 1.05em; }
+.sbar { align-self: flex-end; padding: 0 0.3em; color: #c7c7cc; font-weight: 300; }
+.seg .ch.now { background: #5e5ce6; color: #fff; padding-left: 0.25em; }
+.seg .ch.next { background: rgba(94, 92, 230, 0.14); }
+.seg .ch.done { color: #a1a1a6; }
+.cs-played { margin-left: 10px; font-size: 13px; font-weight: 600; color: var(--label-2); }
+.cs-played.ok { color: var(--green); }
+body.in-library .sheet-wrap, body.in-reading .sheet-wrap, body.free-play .sheet-wrap { display: none !important; }

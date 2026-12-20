@@ -521,3 +521,257 @@ function drawBrace(ctx, x, y0, y1, sp, color) {
 }
 
 export { secAt };
+
+// --- Partition en pages (pupitre) ---
+// Systèmes de quelques mesures empilés sur toute la hauteur de l'écran, justifiés en largeur.
+// Tourne-page progressif : dès qu'un système est joué, sa place reçoit le système suivant
+// de la page d'après (le système en cours ne bouge jamais).
+export class PageView extends ScoreView {
+  constructor(canvas) {
+    super(canvas);
+    this.zoom = 1; // taille de la partition : 0,8 = petite, 1 = moyenne, 1,25 = grande
+  }
+
+  layout() {
+    const sp = Math.max(5, Math.min(14, (this.w / 140) * (this.zoom || 1)));
+    this.sp = sp;
+    this.margin = sp * 1.6;
+    this.sysH = sp * 20;
+    this.slots = Math.max(1, Math.floor((this.h - sp) / this.sysH));
+    this.slotGap = this.slots > 1 ? (this.h - sp - this.slots * this.sysH) / this.slots : 0;
+    if (this.score) this.paginate();
+  }
+
+  headerWidth(sf, first) {
+    return this.sp * (5.6 + Math.abs(sf) * 1.25 + (first ? 3.4 : 0.6));
+  }
+
+  // Découpe en systèmes : autant de mesures que la largeur permet, puis justification
+  paginate() {
+    const { sp, score } = this;
+    const bars = score.bars;
+    this.pxBeat = Math.max(sp * 4, Math.min(sp * 16, (sp * 3.2) / score.pxBeat));
+    const systems = [];
+    let cur = null;
+    bars.forEach((bar, i) => {
+      const fixed = bar.lead * sp + sp * 0.9;
+      const flex = bar.len * this.pxBeat;
+      const sf = keyAt(score.meta, bar.beat + 1e-6);
+      const headerW = this.headerWidth(sf, !systems.length || (bar.num !== bars[i - 1]?.num || bar.den !== bars[i - 1]?.den));
+      const avail = this.w - this.margin * 2 - (cur ? cur.headerW : headerW);
+      if (!cur || (cur.fixed + cur.flex + fixed + flex > avail && cur.bars.length)) {
+        cur = { bars: [], fixed: 0, flex: 0, headerW, sf, first: !systems.length };
+        systems.push(cur);
+      }
+      cur.bars.push(i);
+      cur.fixed += fixed;
+      cur.flex += flex;
+    });
+    this.barSystem = new Array(bars.length);
+    systems.forEach((sys, k) => {
+      const avail = this.w - this.margin * 2 - sys.headerW;
+      const last = k === systems.length - 1;
+      sys.scale = Math.max(0.5, (avail - sys.fixed) / Math.max(1, sys.flex));
+      if (last) sys.scale = Math.min(sys.scale, 1.3); // dernière ligne : pas d'étirement excessif
+      sys.x0 = this.margin + sys.headerW;
+      sys.barX = [];
+      let x = sys.x0;
+      for (const i of sys.bars) {
+        sys.barX.push(x);
+        this.barSystem[i] = k;
+        x += bars[i].lead * sp + sp * 0.9 + bars[i].len * this.pxBeat * sys.scale;
+      }
+      sys.x1 = last ? Math.min(this.w - this.margin, x) : this.w - this.margin;
+      sys.beat0 = bars[sys.bars[0]].beat;
+      const lb = bars[sys.bars[sys.bars.length - 1]];
+      sys.beat1 = lb.beat + lb.len;
+    });
+    this.systems = systems;
+  }
+
+  barIndexAt(beat) {
+    const bars = this.score.bars;
+    let lo = 0;
+    let hi = bars.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (bars[mid].beat <= beat + 1e-6) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  systemAt(beat) {
+    return this.barSystem[this.barIndexAt(Math.max(0, beat))] ?? 0;
+  }
+
+  // Abscisse d'un temps dans un système (hors du système : rejeté à gauche ou à droite)
+  xIn(sys, k, beat) {
+    const bars = this.score.bars;
+    const j = this.barIndexAt(beat);
+    const sj = this.barSystem[j];
+    if (sj < k) return sys.x0 - this.sp; // liaison venant de la ligne précédente
+    if (sj > k) return sys.x1 + this.sp * 1.5; // liaison vers la ligne suivante
+    const bar = bars[j];
+    const pos = sys.bars.indexOf(j);
+    return sys.barX[pos] + bar.lead * this.sp + (beat - bar.beat) * this.pxBeat * sys.scale;
+  }
+
+  // Systèmes visibles : { k (système), slot (place à l'écran) }
+  visible(nowBeat) {
+    const cur = this.systemAt(nowBeat);
+    const n = this.systems.length;
+    const first = Math.min(cur, Math.max(0, n - this.slots));
+    const out = [];
+    for (let k = first; k < Math.min(n, first + this.slots); k++) out.push({ k, slot: k % this.slots, ahead: k % this.slots < cur % this.slots && k > cur });
+    return { cur, out };
+  }
+
+  slotTop(slot) {
+    return this.sp * 0.5 + slot * (this.sysH + this.slotGap) + this.slotGap / 2;
+  }
+
+  // Mesure touchée (pour s'y rendre)
+  barAtPoint(x, y, nowSec) {
+    if (!this.score || !this.systems) return null;
+    const { out } = this.visible(beatAt(this.score.meta, nowSec));
+    for (const { k, slot } of out) {
+      const top = this.slotTop(slot);
+      if (y < top || y > top + this.sysH) continue;
+      const sys = this.systems[k];
+      let pos = 0;
+      sys.barX.forEach((bx, p) => {
+        if (x >= bx) pos = p;
+      });
+      const bar = this.score.bars[sys.bars[pos]];
+      return { ...bar, sec: secAt(this.score.meta, bar.beat) };
+    }
+    return null;
+  }
+
+  // Début du système situé `pages` écrans plus loin (pédale « page suivante / précédente »)
+  pageJump(nowSec, pages) {
+    if (!this.systems) return null;
+    const cur = this.systemAt(beatAt(this.score.meta, nowSec));
+    const k = Math.max(0, Math.min(this.systems.length - 1, cur + pages * this.slots));
+    return secAt(this.score.meta, this.systems[k].beat0);
+  }
+
+  draw(s) {
+    const { ctx, w, h, sp } = this;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, w, h);
+    if (!this.score || !this.systems) return;
+    const score = this.score;
+    const now = beatAt(score.meta, s.time);
+    this.now = now;
+    const { cur, out } = this.visible(now);
+    for (const { k, slot, ahead } of out) {
+      const top = this.slotTop(slot);
+      this.trebleTop = top + sp * 3.5;
+      this.bassTop = this.trebleTop + sp * 11;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, top, w, this.sysH);
+      ctx.clip();
+      if (ahead) {
+        // Page suivante déjà affichée à la place des lignes jouées
+        ctx.fillStyle = 'rgba(94,92,230,0.045)';
+        ctx.fillRect(0, top, w, this.sysH);
+      }
+      this.drawSystem(this.systems[k], k, s, k === cur);
+      ctx.restore();
+    }
+  }
+
+  drawSystem(sys, k, s, isCurrent) {
+    const { ctx, sp, score } = this;
+    const X = (beat) => this.xIn(sys, k, beat);
+    const yTop = this.trebleTop;
+    const yBot = this.bassTop + sp * 4;
+    const lineW = Math.max(1, sp * 0.13);
+
+    // Boucle A → B
+    if (s.loop) {
+      const xa = Math.max(sys.x0, X(beatAt(score.meta, s.loop.a)));
+      const xb = Math.min(sys.x1, X(beatAt(score.meta, s.loop.b)));
+      if (xb > xa) {
+        ctx.fillStyle = 'rgba(255,204,0,0.16)';
+        ctx.fillRect(xa, yTop - sp * 3, xb - xa, yBot - yTop + sp * 6);
+      }
+    }
+    for (const clef of ['treble', 'bass']) drawStaff(ctx, this.margin, sys.x1, this.topOf(clef), sp, INK);
+
+    // Accolade, clés, armure, chiffrage
+    const x0 = this.margin;
+    ctx.fillStyle = INK;
+    ctx.fillRect(x0, yTop, Math.max(1.5, sp * 0.16), yBot - yTop);
+    drawBrace(ctx, x0 - sp * 0.35, yTop, yBot, sp, INK);
+    const bar0 = score.bars[sys.bars[0]];
+    const prevBar = score.bars[sys.bars[0] - 1];
+    const showTime = sys.first || (prevBar && (prevBar.num !== bar0.num || prevBar.den !== bar0.den));
+    for (const clef of ['treble', 'bass']) {
+      const top = this.topOf(clef);
+      drawClef(ctx, clef, x0 + sp * 0.8, top, sp, INK);
+      const kw = drawKeySignature(ctx, x0 + sp * 4.6, keySignatureSteps(sys.sf, clef), sys.sf > 0 ? 1 : -1, clef, top, sp, INK);
+      if (showTime) drawTimeSignature(ctx, x0 + sp * 5.6 + Math.max(kw, sp * 0.2), bar0.num, bar0.den, top, sp, INK);
+    }
+
+    // Barres de mesure, numéro en début de ligne
+    sys.bars.forEach((i, p) => {
+      const x = sys.barX[p];
+      if (p > 0) {
+        ctx.fillStyle = INK;
+        ctx.fillRect(x - lineW / 2, yTop, lineW, yBot - yTop);
+      }
+      if (p === 0 && !(i === 0 && score.bars[0].pickup)) {
+        ctx.fillStyle = MUTED;
+        ctx.font = `italic 600 ${sp * 1.15}px Georgia, serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(String(score.bars[0].pickup ? i : i + 1), this.margin, yTop - sp * 2.2);
+      }
+    });
+    const isLast = k === this.systems.length - 1;
+    ctx.fillStyle = INK;
+    if (isLast) {
+      ctx.fillRect(sys.x1 - sp * 0.7, yTop, lineW, yBot - yTop);
+      ctx.fillRect(sys.x1 - sp * 0.4, yTop, sp * 0.4, yBot - yTop);
+    } else ctx.fillRect(sys.x1 - lineW, yTop, lineW, yBot - yTop);
+
+    // Notes et silences du système
+    const items = this.items;
+    const visibleBeams = new Set();
+    for (let i = lowerBound(items, sys.beat0 - 1e-6); i < items.length && items[i].it.beat < sys.beat1 - 1e-6; i++) {
+      const { clef, it } = items[i];
+      if (it.kind === 'rest') this.drawRestItem(it, clef, X, s);
+      else {
+        this.drawChord(it, clef, X, s);
+        if (it.beam) visibleBeams.add(it.beam);
+      }
+    }
+    for (const id of visibleBeams) this.drawBeamGroup(this.beams.get(id), X, s);
+
+    // Nuances
+    const marks = score.meta.dynamics || [];
+    ctx.fillStyle = INK;
+    ctx.font = `italic 700 ${sp * 1.9}px Georgia, "Times New Roman", serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const d of marks) {
+      if (d.beat < sys.beat0 || d.beat >= sys.beat1) continue;
+      ctx.fillText(d.mark, X(d.beat) - sp * 0.8, (this.trebleTop + sp * 4 + this.bassTop) / 2 + sp * 0.3);
+    }
+
+    // Curseur de lecture
+    if (isCurrent) {
+      const cx = X(this.now) + sp * 0.4;
+      const c = s.waiting ? '255,159,10' : '94,92,230';
+      ctx.fillStyle = `rgba(${c},0.12)`;
+      ctx.fillRect(cx - sp * 1.6, yTop - sp * 3, sp * 1.6, yBot - yTop + sp * 6);
+      ctx.fillStyle = `rgba(${c},0.85)`;
+      ctx.fillRect(cx - 1, yTop - sp * 3, 2, yBot - yTop + sp * 6);
+    }
+  }
+}

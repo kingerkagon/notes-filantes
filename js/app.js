@@ -3,12 +3,13 @@ import { Library, DEMO_ID } from './library.js';
 import { buildSong, guessAssignment, demoParts, demoMeta, ASSIGN_LABELS, INSTRUMENTS, defaultInstrument, applyFingers, fingerKey } from './song.js';
 import { Player } from './player.js';
 import { Renderer, noteName, HAND_COLORS } from './renderer.js';
-import { setNaming } from './names.js';
+import { setNaming, naming } from './names.js';
+import { parseSheet, buildSheetSong, SHEET_STYLES, chordLabel } from './sheet.js';
 import { HAND_PALETTE, DEFAULT_HANDS, BACKDROPS, applyHandColor, applyBackdrop } from './theme.js';
 import { Effects } from './effects.js';
 import { CATALOG, LEVELS, catalogParts, catalogMeta, loadCatalogFile } from './catalog.js';
 import { buildScore } from './score.js';
-import { ScoreView } from './score-view.js';
+import { ScoreView, PageView } from './score-view.js';
 import { ReadingTrainer, READING_LEVELS, readingName } from './reading.js';
 import { ReadingView } from './reading-view.js';
 import { LETTERS } from './score.js';
@@ -150,6 +151,7 @@ function userNoteOn(midi, velocity, fromPiano) {
   }
   else if (result === 'wrong') onWrongNote(midi);
   updateStats();
+  updatePlayedChord();
 }
 
 // --- Effets spéciaux et combo ---
@@ -222,6 +224,7 @@ function userNoteOff(midi, fromPiano) {
   if (freePlay.on) freeNoteOff(midi);
   pressed.delete(midi);
   drill.trainer?.noteOff?.(midi);
+  if (player.song?.sheet) updatePlayedChord();
 }
 
 const midi_ = new MidiConnection({
@@ -233,6 +236,7 @@ const midi_ = new MidiConnection({
     applyPianoVoice();
   },
   onProgram: (v) => pianoProgramChanged(v),
+  onPedalCommand: (which, down) => pedalCommand(which, down),
 });
 
 const keyboard = new ComputerKeyboard({
@@ -292,7 +296,7 @@ function setFingerEdit(on) {
   fingerEdit.note = null;
   if (on) {
     if (player.playing) togglePlay();
-    if (view === 'score') setView('both', false);
+    if (view === 'score' || view === 'pages') setView('both', false);
     $('settingsDialog').open && $('settingsDialog').close();
   }
   document.body.classList.toggle('finger-edit', on);
@@ -491,6 +495,11 @@ let current = null; // entrée de la bibliothèque en cours de lecture
 const isMusicXml = (entry) => entry.format === 'musicxml' || (entry.data && !isMidi(entry.data));
 function sourceOf(entry) {
   if (entry.id === DEMO_ID) return { parts: demoParts(), meta: demoMeta() };
+  if (entry.kind === 'sheet') {
+    const sheet = parseSheet(entry.sheet.text);
+    const b = buildSheetSong(sheet, { ...entry.sheet, letters: naming.letters });
+    return { parts: b.parts, meta: b.meta, chords: b.chords, sheet };
+  }
   if (entry.data && isMusicXml(entry)) return parseMusicXml(new TextDecoder('utf-8').decode(entry.data));
   if (entry.data) return parseMidi(entry.data);
   return { parts: catalogParts(entry.catalog), meta: catalogMeta(entry.catalog) };
@@ -501,10 +510,16 @@ async function openEntry(entry) {
   try {
     if (!launchingLesson) setLesson(null);
     leaveSight();
-    const { parts, meta } = sourceOf(entry);
+    const src = sourceOf(entry);
+    const { parts, meta } = src;
     if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
     const song = buildSong(entry.title, parts, entry.assign);
     song.meta = meta;
+    if (src.sheet) {
+      song.chords = src.chords;
+      song.sheet = src.sheet;
+      if (view === 'notes') setView('both', false); // les paroles s'affichent au-dessus des notes
+    }
     song.tracks = trackSettings(parts, entry.tracks);
     applyFingers(song, entry.fingers);
     current = entry;
@@ -771,6 +786,7 @@ async function renderLibrary() {
         <button data-act="rename" title="Renommer" aria-label="Renommer">${ICONS.pencil}</button>
         <button data-act="tracks" title="Choisir les pistes des mains" aria-label="Pistes">${ICONS.tracks}</button>
         ${canEdit(e) ? `<button data-act="edit" title="Modifier les notes" aria-label="Modifier les notes">${ICONS.edit}</button>` : ''}
+        ${e.kind === 'sheet' ? `<button data-act="sheet" title="Modifier la grille d’accords" aria-label="Modifier la grille">${ICONS.edit}</button>` : ''}
         ${e.builtin ? '' : `<button data-act="share" title="Envoyer vers un autre appareil" aria-label="Envoyer">${ICONS.share}</button>`}
         <button data-act="export" title="Exporter le fichier" aria-label="Exporter">${ICONS.export}</button>
         ${e.builtin ? '' : `<button data-act="delete" class="danger" title="Supprimer" aria-label="Supprimer">${ICONS.trash}</button>`}
@@ -781,6 +797,7 @@ async function renderLibrary() {
     item.querySelector('[data-act=tracks]').onclick = () => editTracks(e);
     item.querySelector('[data-act=export]').onclick = () => exportEntry(e);
     item.querySelector('[data-act=edit]')?.addEventListener('click', () => openEditor(e));
+    item.querySelector('[data-act=sheet]')?.addEventListener('click', () => openSheetDialog(e));
     item.querySelector('[data-act=share]')?.addEventListener('click', () => shareEntry(e));
     item.querySelector('[data-act=delete]')?.addEventListener('click', () => deleteEntry(e));
     box.append(item);
@@ -911,6 +928,10 @@ async function addFromCatalog(piece, open) {
 
 // --- Export en fichier .mid ---
 function exportEntry(e) {
+  if (e.kind === 'sheet') {
+    downloadFile(new File([e.sheet.text], `${safeName(e.title)}.txt`, { type: 'text/plain' }));
+    return;
+  }
   if (e.data && isMusicXml(e)) {
     // Partition MusicXML : on rend le fichier d'origine
     const url = URL.createObjectURL(new Blob([e.data], { type: 'application/vnd.recordare.musicxml+xml' }));
@@ -1448,6 +1469,7 @@ function paintRange(el) {
 }
 // --- Partition ---
 const scoreView = new ScoreView($('scoreCanvas'));
+const pageView = new PageView($('pageCanvas'));
 let view = 'notes'; // 'notes' | 'both' | 'score'
 let scoreFor = null; // morceau dont la partition est affichée
 
@@ -1469,7 +1491,9 @@ function ensureScore() {
   const song = player.song;
   if (!song || scoreFor === song) return;
   try {
-    scoreView.setScore(buildScore(song, song.meta));
+    const score = buildScore(song, song.meta);
+    scoreView.setScore(score);
+    pageView.setScore(score);
     scoreFor = song;
   } catch (err) {
     console.error(err);
@@ -1483,23 +1507,54 @@ function syncLayout() {
   const chromeH = $('chrome').getBoundingClientRect().height;
   const root = document.documentElement.style;
   root.setProperty('--kb-h', `${renderer.kbH}px`);
-  const showScore = view !== 'notes' && !!player.song && $('library').hidden && !reading.trainer;
+  const canScore = !!player.song && $('library').hidden && !reading.trainer;
+  const isSheet = !!player.song?.sheet;
+  const showSheet = isSheet && view !== 'notes' && canScore;
+  const showScore = (view === 'both' || view === 'score') && canScore && !isSheet;
+  const showPages = view === 'pages' && canScore && !isSheet;
+  $('sheetWrap').hidden = !showSheet;
+  $('sheetWrap').classList.toggle('full', showSheet && view === 'pages');
   $('scoreWrap').hidden = !showScore;
+  $('pageWrap').hidden = !showPages;
+  document.body.classList.toggle('page-view', showPages);
+  if (showPages) {
+    ensureScore();
+    pageView.resize();
+  }
   let inset = chromeH;
-  if (showScore) {
+  if (showScore || (showSheet && view !== 'pages')) {
     const avail = renderer.h - chromeH - renderer.kbH;
     const h = view === 'score'
       ? Math.max(130, Math.min(avail - 24, 440))
       : Math.max(130, Math.min(avail * 0.46, 300));
     root.setProperty('--score-h', `${Math.round(h)}px`);
     inset = chromeH + h + 16;
-    ensureScore();
-    scoreView.resize();
+    if (showScore) {
+      ensureScore();
+      scoreView.resize();
+    }
   }
   renderer.topInset = inset;
-  renderer.clipTop = showScore ? inset - 8 : 0;
+  renderer.clipTop = inset > chromeH ? inset - 8 : 0;
   root.setProperty('--notes-top', `${inset}px`);
 }
+
+// Partition en pages : toucher une mesure pour s'y rendre
+$('pageCanvas').addEventListener('pointerdown', (e) => {
+  if (!player.song || !scoreFor) return;
+  const r = $('pageCanvas').getBoundingClientRect();
+  const bar = pageView.barAtPoint(e.clientX - r.left, e.clientY - r.top, player.time);
+  if (!bar) return;
+  player.seek(Math.max(player.startTime, bar.sec - 0.05));
+  updateStats();
+});
+new ResizeObserver(() => {
+  if (!$('pageWrap').hidden) pageView.resize();
+}).observe($('pageWrap'));
+$('pageZoom').addEventListener('change', (e) => {
+  pageView.zoom = +e.target.value || 1;
+  pageView.layout();
+});
 
 // Toucher la partition : aller au début de cette mesure
 $('scoreCanvas').addEventListener('pointerdown', (e) => {
@@ -2926,6 +2981,7 @@ function updateChordStrip() {
   while (i + 1 < chords.length && chords[i + 1].start <= t) i++;
   if (i === chordIdx && !$('chordStrip').hidden) return;
   chordIdx = i;
+  if (player.song.sheet) highlightSheet(i);
   const now = chords[Math.max(0, i)];
   const next = chords.slice(Math.max(0, i) + 1).find((c) => c.symbol !== now.symbol);
   $('csNow').textContent = now.symbol;
@@ -2987,6 +3043,169 @@ function startAccompaniment() {
     : 'Jouez la mélodie : l’appli vous accompagne avec les accords.');
 }
 $('btnAccStart').onclick = startAccompaniment;
+
+// --- Grilles d'accords de chansons ---
+let sheetEditing = null; // entrée modifiée (null = nouvelle grille)
+$('sheetStyle').innerHTML = Object.entries(SHEET_STYLES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
+$('sheetTranspose').innerHTML = Array.from({ length: 13 }, (_, k) => k - 6)
+  .map((t) => `<option value="${t}">${t === 0 ? 'Aucune' : `${t > 0 ? '+' : '−'}${Math.abs(t)} demi-ton${Math.abs(t) > 1 ? 's' : ''}`}</option>`)
+  .join('');
+
+function openSheetDialog(entry = null) {
+  sheetEditing = entry;
+  const sh = entry?.sheet || { text: '', bpm: 90, num: 4, chordBars: 1, style: 'block', transpose: 0 };
+  $('sheetDialogTitle').textContent = entry ? 'Modifier la grille' : 'Nouvelle grille d’accords';
+  $('sheetTitle').value = entry?.title || '';
+  $('sheetText').value = sh.text;
+  $('sheetBpm').value = sh.bpm;
+  $('sheetNum').value = sh.num;
+  $('sheetBars').value = sh.chordBars;
+  $('sheetStyle').value = sh.style;
+  $('sheetTranspose').value = sh.transpose;
+  checkSheet();
+  $('sheetDialog').returnValue = '';
+  $('sheetDialog').showModal();
+}
+
+function checkSheet() {
+  const sheet = parseSheet($('sheetText').value);
+  const el = $('sheetCheck');
+  const shift = +$('sheetTranspose').value || 0;
+  if (!$('sheetText').value.trim()) {
+    el.textContent = '';
+    el.classList.remove('bad');
+  } else if (!sheet.events.length) {
+    el.textContent = 'Aucun accord reconnu pour l’instant.';
+    el.classList.add('bad');
+  } else {
+    const names = [...new Set(sheet.events.map((e) => chordLabel(e.chord, naming.letters, shift)))];
+    el.textContent = `${sheet.events.length} accord${sheet.events.length > 1 ? 's' : ''} reconnu${sheet.events.length > 1 ? 's' : ''} : ${names.slice(0, 12).join(', ')}${names.length > 12 ? '…' : ''}`;
+    el.classList.remove('bad');
+  }
+  if (!$('sheetTitle').value.trim() && sheet.title) $('sheetTitle').placeholder = sheet.title;
+  return sheet;
+}
+$('sheetText').addEventListener('input', checkSheet);
+$('sheetTranspose').addEventListener('change', checkSheet);
+$('btnNewSheet').onclick = () => openSheetDialog(null);
+$('sheetOk').addEventListener('click', (e) => {
+  if (!checkSheet().events.length) {
+    e.preventDefault();
+    $('sheetText').focus();
+  }
+});
+$('sheetDialog').addEventListener('close', async () => {
+  if ($('sheetDialog').returnValue !== 'ok') return;
+  const sheet = parseSheet($('sheetText').value);
+  if (!sheet.events.length) return;
+  const bpm = Math.max(30, Math.min(220, Math.round(+$('sheetBpm').value) || 90));
+  const data = {
+    text: $('sheetText').value,
+    bpm,
+    num: +$('sheetNum').value || 4,
+    chordBars: +$('sheetBars').value || 1,
+    style: $('sheetStyle').value,
+    transpose: +$('sheetTranspose').value || 0,
+  };
+  const title = $('sheetTitle').value.trim() || sheet.title || 'Chanson';
+  const entry = sheetEditing || { id: `sheet-${Date.now()}`, kind: 'sheet', addedAt: Date.now(), lastPlayed: null, best: {}, settings: null, data: null, size: 0 };
+  Object.assign(entry, { title, sheet: data, assign: ['R', 'L'] });
+  entry.size = data.text.length;
+  try {
+    await library.put(entry);
+    await openEntry(entry);
+  } catch (err) {
+    toast(err.message || 'Impossible d’enregistrer cette grille.');
+  }
+});
+
+// Paroles et accords : construits une fois par chanson, puis surlignés au fil de la lecture
+let sheetFor = null;
+function renderSheet(song) {
+  const box = $('sheetLines');
+  box.innerHTML = '';
+  sheetFor = song;
+  for (const l of song.sheet.lines) {
+    const div = document.createElement('div');
+    div.className = `sl sl-${l.kind}`;
+    if (l.kind === 'label') div.textContent = l.text;
+    else if (l.kind !== 'blank') {
+      for (const seg of l.segments) {
+        if (seg.bar) {
+          const b = document.createElement('span');
+          b.className = 'sbar';
+          b.textContent = '|';
+          div.append(b);
+          continue;
+        }
+        const sp = document.createElement('span');
+        sp.className = `seg${seg.chord ? ' has-chord' : ''}`;
+        const ch = document.createElement('b');
+        ch.className = 'ch';
+        if (seg.chord) {
+          ch.dataset.ev = seg.ev;
+          ch.textContent = song.chords[seg.ev]?.symbol ?? '';
+        }
+        const tx = document.createElement('span');
+        tx.className = 'tx';
+        tx.textContent = seg.text || (seg.chord && l.kind === 'lyric' ? ' ' : '');
+        sp.append(ch, tx);
+        div.append(sp);
+      }
+    }
+    box.append(div);
+  }
+  box.scrollTop = 0;
+}
+
+function highlightSheet(i) {
+  const song = player.song;
+  if (sheetFor !== song) renderSheet(song);
+  const box = $('sheetLines');
+  const idx = song.chords[Math.max(0, i)]?.ev ?? 0;
+  for (const el of box.querySelectorAll('.ch.now, .ch.next')) el.classList.remove('now', 'next');
+  for (const el of box.querySelectorAll('.sl.cur')) el.classList.remove('cur');
+  for (const el of box.querySelectorAll('.ch[data-ev]')) el.classList.toggle('done', +el.dataset.ev < idx && i >= 0);
+  const nowEl = box.querySelector(`.ch[data-ev="${idx}"]`);
+  const nextEl = box.querySelector(`.ch[data-ev="${idx + 1}"]`);
+  if (i >= 0) nowEl?.classList.add('now');
+  else nowEl?.classList.add('next');
+  if (i >= 0) nextEl?.classList.add('next');
+  const line = nowEl?.closest('.sl');
+  if (line) {
+    line.classList.add('cur');
+    const target = line.offsetTop - box.clientHeight * 0.3;
+    if (Math.abs(box.scrollTop - target) > 4) box.scrollTop = Math.max(0, target);
+  }
+}
+
+// Accord joué au piano comparé à celui de la grille
+function updatePlayedChord() {
+  const chords = player.song?.chords;
+  const el = $('csPlayed');
+  if (!chords || $('chordStrip').hidden) return;
+  const midis = [...pressed.keys()];
+  const cur = chords[Math.max(0, chordIdx)];
+  if (!midis.length || !cur) {
+    el.textContent = '';
+    el.classList.remove('ok');
+    return;
+  }
+  const held = new Set(midis.map((m) => m % 12));
+  const ok = cur.pcs ? cur.pcs.every((p) => held.has(p) || (cur.pcs.length > 3 && p === (cur.pcs[0] + 7) % 12)) : false;
+  const rec = recognizeChord(midis);
+  el.textContent = ok ? '✓ juste' : rec?.kind === 'chord' ? `vous jouez ${rec.symbol}` : '';
+  el.classList.toggle('ok', ok);
+}
+
+// Nom des notes changé : les accords des grilles suivent
+$('noteNaming').addEventListener('change', () => {
+  const song = player.song;
+  if (!song?.sheet) return;
+  for (const c of song.chords) if (c.chord) c.symbol = c.name = chordLabel(c.chord, naming.letters, c.shift);
+  sheetFor = null;
+  chordIdx = -2;
+});
 
 // --- Jeu libre : vos notes montent, l'appli nomme les accords ---
 const freePlay = { on: false, rising: [], held: new Map() };
@@ -3709,7 +3928,101 @@ $('songPianoVoice').addEventListener('change', (e) => {
 renderVoiceSelects();
 
 // Réglages généraux mémorisés sur l'appareil d'une session à l'autre
-const PREFS = ['pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+// --- Pédales de gauche et du milieu : commandes ---
+const PEDAL_ACTIONS = {
+  none: 'Rien',
+  play: 'Lecture / pause',
+  restart: 'Recommencer',
+  loop: 'Début de la boucle',
+  next: 'Page suivante',
+  prev: 'Page précédente',
+  view: 'Changer d’affichage',
+};
+const PEDAL_DEFAULTS = { pedalLeft: 'play', pedalLeftLong: 'restart', pedalMiddle: 'next', pedalMiddleLong: 'prev' };
+const PEDAL_NAMES = { left: 'Pédale gauche', middle: 'Pédale du milieu' };
+const LONG_PRESS = 700;
+for (const sel of document.querySelectorAll('.pedal-action')) {
+  sel.innerHTML = Object.entries(PEDAL_ACTIONS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
+  sel.value = PEDAL_DEFAULTS[sel.id];
+}
+const pedalState = { left: null, middle: null }; // { at, timer, busy, long }
+
+function pedalCommand(which, down) {
+  const st = pedalState[which];
+  const id = which === 'left' ? 'pedalLeft' : 'pedalMiddle';
+  if (down) {
+    if (st) return;
+    const now = performance.now();
+    // Notes jouées à l'instant : la pédale sert à la musique, pas de commande
+    const busy = pressed.size > 0 || now - lastInputAt < 400;
+    const s2 = { at: now, busy, long: false, timer: 0 };
+    s2.timer = setTimeout(() => {
+      if (s2.busy || pressed.size) return;
+      s2.long = true;
+      runPedalAction($(`${id}Long`).value, which);
+    }, LONG_PRESS);
+    pedalState[which] = s2;
+    return;
+  }
+  if (!st) return;
+  clearTimeout(st.timer);
+  pedalState[which] = null;
+  if (st.busy || st.long || pressed.size || lastInputAt > st.at) return;
+  runPedalAction($(id).value, which);
+}
+
+// Saute de `n` pages (affichage en pages) ou de 4 × n mesures (autres affichages)
+function jumpPages(n) {
+  if (!player.song) return;
+  ensureScore();
+  let t = null;
+  if (view === 'pages') t = pageView.pageJump(player.time, n);
+  else if (scoreFor && pageView.score) {
+    const bars = pageView.score.bars;
+    const b = beatAt(pageView.score.meta, player.time);
+    let i = 0;
+    while (i + 1 < bars.length && bars[i + 1].beat <= b + 1e-6) i++;
+    const j = Math.max(0, Math.min(bars.length - 1, i + 4 * n));
+    t = secAt(pageView.score.meta, bars[j].beat);
+  }
+  if (t === null) return;
+  player.seek(Math.max(player.startTime, t - 0.05));
+  updateStats();
+}
+
+function runPedalAction(action, which) {
+  if (action === 'none' || document.querySelector('dialog[open]')) return;
+  if (!player.song || !$('library').hidden || reading.trainer || drill.trainer || editing) return;
+  const label = PEDAL_ACTIONS[action];
+  if (action === 'play') togglePlay();
+  else if (action === 'restart') {
+    player.restart();
+    updateStats();
+  } else if (action === 'loop') {
+    if (player.loopActive) player.jumpToLoopStart();
+    else player.restart();
+    updateStats();
+  } else if (action === 'next') jumpPages(1);
+  else if (action === 'prev') jumpPages(-1);
+  else if (action === 'view') {
+    const order = ['notes', 'both', 'score', 'pages'];
+    setView(order[(order.indexOf(view) + 1) % order.length]);
+  }
+  pedalFeedback(`${PEDAL_NAMES[which]} : ${action === 'play' ? (player.playing ? 'lecture' : 'pause') : label.toLowerCase()}`);
+}
+
+function pedalFeedback(text) {
+  const el = $('pedalHint');
+  el.textContent = text;
+  el.hidden = false;
+  el.classList.remove('show');
+  void el.offsetWidth;
+  el.classList.add('show');
+  clearTimeout(pedalFeedback.t);
+  pedalFeedback.t = setTimeout(() => (el.hidden = true), 1400);
+}
+
+const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {
@@ -3717,7 +4030,7 @@ function loadPrefs() {
   } catch {
     /* réglages illisibles : valeurs par défaut */
   }
-  if (['notes', 'both', 'score'].includes(saved.view)) {
+  if (['notes', 'both', 'score', 'pages'].includes(saved.view)) {
     setView(saved.view, false);
     userView = saved.view;
   }
@@ -3866,7 +4179,7 @@ function frame(now) {
   const expected = reading.trainer ? reading.hintKeys : drill.trainer ? drill.hintKeys : player.expected();
   renderer.draw({
     time: player.time,
-    notes: reading.trainer || drill.trainer || freePlay.on || view === 'score' ? null : player.song?.notes,
+    notes: reading.trainer || drill.trainer || freePlay.on || view === 'score' || view === 'pages' ? null : player.song?.notes,
     ghosts: review ? player.song?.ghosts : null,
     rising: freePlay.on ? freePlay.rising : null,
     marks: improv.on ? improv.marks : null,
@@ -3883,6 +4196,15 @@ function frame(now) {
     selectedNote: fingerEdit.note,
   }, fxOn() ? effects : null);
 
+  if (!$('pageWrap').hidden && scoreFor) {
+    pageView.draw({
+      time: player.time,
+      expectedNotes: player.expectedNotes(),
+      isPracticed: (n) => player.isPracticed(n),
+      waiting: player.waiting,
+      loop: player.loopActive ? player.loop : null,
+    });
+  }
   if (!$('scoreWrap').hidden && scoreFor) {
     scoreView.draw({
       time: player.time,

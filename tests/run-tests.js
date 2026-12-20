@@ -6,6 +6,7 @@ import { buildSong, guessAssignment, demoParts, applyFingers, fingerKey, default
 import { noteName, pcName, spelledLabel, setNaming } from '../js/names.js';
 import { voice } from '../js/catalog.js';
 import { MidiConnection } from '../js/inputs.js';
+import { parseSheet, buildSheetSong, parseChord, chordLabel } from '../js/sheet.js';
 import { Player } from '../js/player.js';
 import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
 import { writeMidi } from '../js/midi-writer.js';
@@ -1088,6 +1089,30 @@ test('son du piano : le changement de son annoncé par le piano est capté', () 
   m.output = { state: 'connected', send: (b) => sent.push(b) };
   assert.ok(m.setPianoVoice({ msb: 108, lsb: 1, program: 18 }));
   assert.deepStrictEqual(sent, [[0xb0, 0, 108], [0xb0, 32, 1], [0xc0, 18]]);
+});
+
+test('grilles d’accords : formats, accords en lettres et en solfège, construction', () => {
+  assert.deepStrictEqual(parseChord('F#m7b5'), { root: 6, iv: [0, 3, 6, 10], bass: null, quality: 'm7♭5' });
+  assert.strictEqual(parseChord('Fa').root, 5);
+  assert.strictEqual(parseChord('Lam').quality, 'm');
+  assert.strictEqual(parseChord('D/F#').bass, 6);
+  assert.strictEqual(parseChord('Pierrot'), null);
+  assert.strictEqual(chordLabel(parseChord('Bb'), true, 2), 'C');
+  assert.strictEqual(chordLabel(parseChord('Am'), false), 'Lam');
+  const sheet = parseSheet('Couplet :\nC           G\nAu clair de la lune\n\n[Am]Mon ami [F]Pierrot\n| C | G | Am F | % |\nLa lune est belle');
+  assert.deepStrictEqual(sheet.events.map((e) => chordLabel(e.chord, true)), ['C', 'G', 'Am', 'F', 'C', 'G', 'Am', 'F', 'Am', 'F']);
+  assert.deepStrictEqual(sheet.events.slice(4).map((e) => e.bars), [1, 1, 0.5, 0.5, 0.5, 0.5]);
+  assert.strictEqual(sheet.lines[0].kind, 'label');
+  const lyric = sheet.lines[1];
+  assert.strictEqual(lyric.segments.map((x) => x.text).join(''), 'Au clair de la lune');
+  assert.strictEqual(sheet.lines[sheet.lines.length - 1].segments[0].chord, undefined, 'paroles sans accord');
+  for (const style of ['block', 'arp', 'pop', 'bass']) {
+    const b = buildSheetSong(sheet, { style, bpm: 120, num: 4 });
+    assert.strictEqual(b.chords.length, 10);
+    assert.ok(Math.abs(b.chords[9].end - 8 * 4 * 0.5) < 1e-6, 'durée totale : 8 mesures');
+    const song = buildSong('g', b.parts, ['R', 'L']);
+    assert.ok(song.notes.every((n) => n.pcMatch));
+  }
 });
 
 for (const [name, fn] of queue) {

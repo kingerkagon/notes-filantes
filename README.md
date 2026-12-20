@@ -63,6 +63,13 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Sons** : grand piano enregistré (ou piano de synthèse, plus léger) pour le son intégré, instrument au choix
   pour les notes jouées sans le piano, et **son du Clavinova** choisi par l'appli (général ou propre à chaque morceau) :
   l'appli mémorise les sons choisis sur le panneau du piano (sélection de banque + programme MIDI) pour les rappeler
+- **Partition en pages** (pupitre) : la partition en pleine page, sans notes qui tombent ; la page se tourne toute seule
+  en suivant la lecture (les lignes jouées laissent la place à la suite), toucher une mesure pour s'y rendre
+- **Pédales de commande** : les pédales gauche et du milieu du piano (appui court ou long) lancent la lecture,
+  recommencent, tournent les pages… sans réagir quand vous jouez des notes en même temps
+- **Grilles d'accords de chansons** : coller les paroles et les accords (accords au-dessus des paroles, ChordPro,
+  grilles en mesures ; lettres ou solfège), choisir le tempo, la façon de jouer (plaqués, arpèges, pop, basse)
+  et la transposition ; les paroles défilent avec l'accord en cours surligné, et l'appli vérifie l'accord joué
 - **Barre du haut réductible** (téléphone en paysage) : seules la lecture et la progression restent visibles
 - Entrées : piano MIDI (USB ou Bluetooth), clavier d'ordinateur, écran tactile
 - Son de l'accompagnement : synthé intégré ou directement sur le piano
