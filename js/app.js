@@ -41,6 +41,7 @@ const effects = new Effects();
 const pressed = new Map(); // touches enfoncées par l'utilisateur : midi -> 'good' | 'wrong' | 'free'
 const auto = new Map(); // touches jouées par l'appli : midi -> main
 const autoCount = new Map();
+const userInst = new Map(); // instrument de chaque note jouée sans le piano (pour l'arrêter avec le même)
 
 // --- Sortie du son (synthé intégré ou piano via MIDI) ---
 function soundOn(midi, velocity) {
@@ -124,7 +125,11 @@ const player = new Player({
 let lastInputAt = -Infinity; // dernière note jouée (pour compter le temps de pratique)
 function userNoteOn(midi, velocity, fromPiano) {
   lastInputAt = performance.now();
-  if (!fromPiano) synth.noteOn(midi, velocity);
+  if (!fromPiano) {
+    const inst = $('userInstrument').value || 'piano';
+    userInst.set(midi, inst);
+    synth.noteOn(midi, velocity, inst);
+  }
   recorder.noteOn(midi, velocity);
   if (freePlay.on) freeNoteOn(midi, velocity);
   if (reading.trainer) {
@@ -208,7 +213,10 @@ function resetCombo() {
   updateCombo(false);
 }
 function userNoteOff(midi, fromPiano) {
-  if (!fromPiano) synth.noteOff(midi);
+  if (!fromPiano) {
+    synth.noteOff(midi, false, userInst.get(midi) || 'piano');
+    userInst.delete(midi);
+  }
   recorder.noteOff(midi);
   takeNoteOff(midi);
   if (freePlay.on) freeNoteOff(midi);
@@ -220,7 +228,11 @@ const midi_ = new MidiConnection({
   onNoteOn: (m, v) => userNoteOn(m, v, true),
   onNoteOff: (m) => userNoteOff(m, true),
   onPedal: (down) => recorder.pedal(down),
-  onChange: updateMidiStatus,
+  onChange: () => {
+    updateMidiStatus();
+    applyPianoVoice();
+  },
+  onProgram: (v) => pianoProgramChanged(v),
 });
 
 const keyboard = new ComputerKeyboard({
@@ -366,6 +378,8 @@ window.addEventListener('keydown', (e) => {
 // Outils du morceau (réglages) : disponibles pour un morceau de la bibliothèque
 function updateSongTools() {
   const ok = !!(player.song && current);
+  renderVoiceSelects();
+  $('songPianoVoice').disabled = !ok || !pianoVoices.length;
   $('btnSongTracks').disabled = !ok;
   $('btnSongFingers').disabled = !ok;
   $('btnFingerPill').disabled = !ok;
@@ -1105,7 +1119,11 @@ function loadSong(song) {
   $('durationLabel').textContent = fmt(song.duration);
   updatePlayButton();
   updateStats();
-  queueMicrotask(updateSongTools); // `current` est fixé juste après le chargement
+  queueMicrotask(() => {
+    // `current` est fixé juste après le chargement
+    updateSongTools();
+    applyPianoVoice();
+  });
 }
 
 $('fileInput').addEventListener('change', (e) => {
@@ -3576,8 +3594,122 @@ function applyKeyboardRange() {
 }
 $('fullKeyboard').addEventListener('change', applyKeyboardRange);
 
+// --- Sons : piano intégré, vos notes sans le piano, son du Clavinova ---
+$('userInstrument').innerHTML = Object.entries(INSTRUMENTS).map(([k, x]) => `<option value="${k}">${x.label}</option>`).join('');
+$('pianoSound').addEventListener('change', (e) => {
+  synth.pianoSound = e.target.value;
+  if (synth.pianoSound === 'grand' && synth.ctx) synth.loadSamples();
+});
+// Les enregistrements du grand piano se chargent au premier geste (le son ne peut pas démarrer avant)
+window.addEventListener('pointerdown', () => synth.pianoSound === 'grand' && synth.loadSamples(), { once: true, capture: true });
+window.addEventListener('keydown', () => synth.pianoSound === 'grand' && synth.loadSamples(), { once: true, capture: true });
+
+const VOICES_KEY = 'notes-filantes-voices';
+let pianoVoices = []; // sons du piano mémorisés : { id, name, msb, lsb, program }
+try {
+  pianoVoices = JSON.parse(localStorage.getItem(VOICES_KEY) || '[]');
+} catch {
+  /* liste illisible */
+}
+function saveVoices() {
+  try {
+    localStorage.setItem(VOICES_KEY, JSON.stringify(pianoVoices));
+  } catch {
+    /* stockage indisponible */
+  }
+}
+let learningVoice = null; // minuterie pendant qu'on attend un son choisi sur le piano
+let lastVoiceSent = null; // { id, output } : évite de renvoyer le même son
+
+function renderVoiceSelects() {
+  const opts = pianoVoices.map((v) => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
+  const g = $('pianoVoice');
+  const gv = g.value;
+  g.innerHTML = `<option value="none">Celui choisi sur le piano</option>${opts}`;
+  g.value = pianoVoices.some((v) => v.id === gv) ? gv : 'none';
+  $('btnDeleteVoice').disabled = g.value === 'none';
+  const sv = $('songPianoVoice');
+  sv.innerHTML = `<option value="default">Comme dans les réglages</option>${opts}`;
+  sv.value = current?.pianoVoice && pianoVoices.some((v) => v.id === current.pianoVoice) ? current.pianoVoice : 'default';
+}
+
+// Envoie au piano le son du morceau en cours (ou le son général)
+function applyPianoVoice(force = false) {
+  const songVoice = current?.pianoVoice && current.pianoVoice !== 'default' ? current.pianoVoice : null;
+  const v = pianoVoices.find((x) => x.id === (songVoice || $('pianoVoice').value));
+  const out = midi_.pianoOutput;
+  if (!v || !out) return;
+  if (!force && lastVoiceSent?.id === v.id && lastVoiceSent.output === out) return;
+  if (midi_.setPianoVoice(v)) lastVoiceSent = { id: v.id, output: out };
+}
+
+function stopLearningVoice() {
+  clearTimeout(learningVoice);
+  learningVoice = null;
+  $('btnLearnVoice').textContent = 'Mémoriser un son du piano…';
+  $('learnVoiceHint').classList.remove('waiting');
+}
+
+async function pianoProgramChanged(v) {
+  lastVoiceSent = null; // son changé sur le panneau du piano
+  if (!learningVoice) return;
+  stopLearningVoice();
+  const known = pianoVoices.find((x) => x.msb === v.msb && x.lsb === v.lsb && x.program === v.program);
+  if (known) {
+    $('pianoVoice').value = known.id;
+    $('pianoVoice').dispatchEvent(new Event('change'));
+    toast(`Ce son est déjà mémorisé : « ${known.name} ».`);
+    return;
+  }
+  const name = await ask({ title: 'Nom de ce son', message: 'Par exemple « Grand piano CFX » ou « Orgue ».', input: `Son ${pianoVoices.length + 1}`, okLabel: 'Mémoriser' });
+  if (!name) return;
+  const voice = { id: `v${Date.now()}`, name, ...v };
+  pianoVoices.push(voice);
+  saveVoices();
+  renderVoiceSelects();
+  $('pianoVoice').value = voice.id;
+  $('pianoVoice').dispatchEvent(new Event('change'));
+  toast(`Son « ${name} » mémorisé.`);
+}
+
+$('btnLearnVoice').onclick = () => {
+  if (learningVoice) return stopLearningVoice();
+  if (!midi_.inputs.length) {
+    toast('Connectez d’abord le piano.');
+    return;
+  }
+  $('btnLearnVoice').textContent = 'Annuler';
+  $('learnVoiceHint').classList.add('waiting');
+  toast('Choisissez maintenant un son avec les boutons du piano…');
+  learningVoice = setTimeout(() => {
+    stopLearningVoice();
+    toast('Le piano n’a envoyé aucun son. Vérifiez que l’envoi des changements de programme (MIDI) est activé sur le piano.');
+  }, 60000);
+};
+$('btnDeleteVoice').onclick = async () => {
+  const v = pianoVoices.find((x) => x.id === $('pianoVoice').value);
+  if (!v) return;
+  const ok = await ask({ title: 'Oublier ce son ?', message: `« ${v.name} » sera retiré de la liste (le piano n’est pas modifié).`, okLabel: 'Oublier', danger: true });
+  if (!ok) return;
+  pianoVoices = pianoVoices.filter((x) => x !== v);
+  saveVoices();
+  renderVoiceSelects();
+  savePrefs();
+};
+$('pianoVoice').addEventListener('change', () => {
+  $('btnDeleteVoice').disabled = $('pianoVoice').value === 'none';
+  applyPianoVoice();
+});
+$('songPianoVoice').addEventListener('change', (e) => {
+  if (!current) return;
+  current.pianoVoice = e.target.value === 'default' ? undefined : e.target.value;
+  library.put(current).catch(() => {});
+  applyPianoVoice();
+});
+renderVoiceSelects();
+
 // Réglages généraux mémorisés sur l'appareil d'une session à l'autre
-const PREFS = ['fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+const PREFS = ['pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {
@@ -3792,7 +3924,7 @@ library
   });
 
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }), editor, openEditor, saveEditor, closeEditor, startReview, exitReview, lastTake: () => lastTake, startFreePlay, freePlay, startAccompaniment, drillPrefs, backing, improv, startImprov, stopImprov, shareEntry, sendFile };
+if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, midi_, pianoProgramChanged, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }), editor, openEditor, saveEditor, closeEditor, startReview, exitReview, lastTake: () => lastTake, startFreePlay, freePlay, startAccompaniment, drillPrefs, backing, improv, startImprov, stopImprov, shareEntry, sendFile };
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

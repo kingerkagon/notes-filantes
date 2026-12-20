@@ -16,11 +16,70 @@ const TONES = {
   flute: { partials: [['sine', 1, 0.85], ['triangle', 2, 0.08]], attack: 0.06, sustain: 0.8, release: 0.08, bright: () => 6, velocity: true, level: 0.9 },
 };
 
+// Grand piano enregistré (Salamander Grand Piano, Alexander Holm, CC BY 3.0) :
+// une note toutes les tierces mineures, les autres sont transposées depuis la plus proche.
+const SAMPLE_NAMES = ['A0', 'C1', 'Ds1', 'Fs1', 'A1', 'C2', 'Ds2', 'Fs2', 'A2', 'C3', 'Ds3', 'Fs3', 'A3', 'C4', 'Ds4', 'Fs4', 'A4', 'C5', 'Ds5', 'Fs5', 'A5', 'C6', 'Ds6', 'Fs6', 'A6', 'C7', 'Ds7', 'Fs7', 'A7', 'C8'];
+const SAMPLE_PC = { C: 0, Ds: 3, Fs: 6, A: 9 };
+export const SAMPLE_FILES = SAMPLE_NAMES.map((n) => `sounds/piano/${n}.mp3`);
+const sampleMidi = (name) => {
+  const [, letter, oct] = /^([A-Z]s?)(\d)$/.exec(name);
+  return 12 * (Number(oct) + 1) + SAMPLE_PC[letter];
+};
+
 export class Synth {
   constructor() {
     this.ctx = null;
     this.voices = new Map();
     this.volume = 0.7;
+    this.pianoSound = 'grand'; // 'grand' (enregistré) ou 'synth' (synthèse)
+    this.samples = null; // [{ midi, buffer }] une fois chargés
+    this.samplesLoading = null;
+  }
+
+  // Charge les enregistrements du grand piano (une seule fois ; mis en cache hors ligne)
+  loadSamples() {
+    if (this.samples || this.samplesLoading) return this.samplesLoading;
+    const ctx = this.ensure();
+    this.samplesLoading = Promise.all(
+      SAMPLE_NAMES.map(async (name, i) => {
+        const res = await fetch(SAMPLE_FILES[i]);
+        if (!res.ok) throw new Error(`Son introuvable : ${name}`);
+        const data = await res.arrayBuffer();
+        const buffer = await new Promise((ok, ko) => ctx.decodeAudioData(data, ok, ko));
+        return { midi: sampleMidi(name), buffer };
+      })
+    )
+      .then((list) => {
+        this.samples = list;
+        return true;
+      })
+      .catch((e) => {
+        console.warn(e);
+        this.samplesLoading = null;
+        return false;
+      });
+    return this.samplesLoading;
+  }
+
+  // Note du grand piano enregistré : échantillon le plus proche, transposé
+  sampledNoteOn(midi, velocity, gain, key) {
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    let best = this.samples[0];
+    for (const s of this.samples) if (Math.abs(s.midi - midi) < Math.abs(best.midi - midi)) best = s;
+    const v = Math.max(0.05, velocity / 127);
+    const src = ctx.createBufferSource();
+    src.buffer = best.buffer;
+    src.playbackRate.value = 2 ** ((midi - best.midi) / 12);
+    // Jouer doucement assourdit aussi le timbre, comme sur un vrai piano
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 900 + 17000 * v * v;
+    const out = ctx.createGain();
+    out.gain.value = (0.15 + 0.85 * v ** 1.6) * 0.9 * gain;
+    src.connect(filter).connect(out).connect(this.master);
+    src.start(t);
+    this.voices.set(key, { out, oscs: [src], release: 0.11 });
   }
 
   ensure() {
@@ -50,6 +109,10 @@ export class Synth {
     const tone = TONES[instrument] || TONES.piano;
     const key = voiceKey(midi, instrument);
     this.noteOff(midi, true, instrument);
+    if (instrument === 'piano' && this.pianoSound === 'grand') {
+      if (this.samples) return this.sampledNoteOn(midi, velocity, gain, key);
+      this.loadSamples(); // en attendant le chargement : piano de synthèse
+    }
     const t = ctx.currentTime;
     const f = 440 * 2 ** ((midi - 69) / 12);
     const v = Math.max(0.15, velocity / 127);

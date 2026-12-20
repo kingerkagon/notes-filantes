@@ -1401,3 +1401,4 @@ body.finger-edit .combo, body.finger-edit #waitBanner { display: none; }
   .fb-hint { display: none; }
   .fb-digits button { width: 34px; height: 34px; font-size: 15px; }
 }
+#learnVoiceHint.waiting { color: var(--yellow); }

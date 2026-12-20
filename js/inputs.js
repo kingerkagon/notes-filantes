@@ -1,7 +1,9 @@
 // Entrées : piano via Web MIDI (USB ou Bluetooth) et clavier d'ordinateur.
 
 export class MidiConnection {
-  constructor({ onNoteOn, onNoteOff, onPedal, onChange }) {
+  constructor({ onNoteOn, onNoteOff, onPedal, onChange, onProgram }) {
+    this.onProgram = onProgram; // le piano annonce le son choisi sur son panneau
+    this.bank = { msb: 0, lsb: 0 };
     this.onNoteOn = onNoteOn;
     this.onNoteOff = onNoteOff;
     this.onPedal = onPedal;
@@ -46,6 +48,30 @@ export class MidiConnection {
     if (type === 0x90 && data[2] > 0) this.onNoteOn(data[1], data[2]);
     else if (type === 0x80 || type === 0x90) this.onNoteOff(data[1]);
     else if (type === 0xb0 && data[1] === 64) this.onPedal?.(data[2] >= 64); // pédale forte
+    else if ((data[0] & 0x0f) === 0) {
+      // Changement de son sur le canal 1 : sélection de banque puis numéro de programme
+      if (type === 0xb0 && data[1] === 0) this.bank.msb = data[2];
+      else if (type === 0xb0 && data[1] === 32) this.bank.lsb = data[2];
+      else if (type === 0xc0) this.onProgram?.({ msb: this.bank.msb, lsb: this.bank.lsb, program: data[1] });
+    }
+  }
+
+  // Sortie vers le piano lui-même (pour changer son son), même si l'accompagnement passe par le synthé :
+  // la sortie choisie, sinon celle qui porte le nom d'une entrée connectée, sinon la première.
+  get pianoOutput() {
+    if (this.output?.state === 'connected') return this.output;
+    const names = new Set(this.inputs.map((i) => i.name));
+    return this.outputs.find((o) => names.has(o.name)) || this.outputs[0] || null;
+  }
+
+  // Choisit le son du piano : sélection de banque (MSB, LSB) puis programme, sur le canal 1
+  setPianoVoice({ msb, lsb, program }) {
+    const out = this.pianoOutput;
+    if (!out) return false;
+    out.send([0xb0, 0, msb]);
+    out.send([0xb0, 32, lsb]);
+    out.send([0xc0, program]);
+    return true;
   }
 
   get inputs() {

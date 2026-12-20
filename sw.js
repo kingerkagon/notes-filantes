@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v17';
+const CACHE = 'notes-filantes-v18';
 const LIBS = 'notes-filantes-libs-v1'; // bibliothèques externes (moteur de transcription)
 const SHARE = 'notes-filantes-partage'; // fichiers reçus par le menu « Partager » d'Android
 const ASSETS = [
@@ -44,6 +44,36 @@ const ASSETS = [
   'js/chords.js',
   'js/editor.js',
   'js/improv.js',
+  'sounds/piano/A0.mp3',
+  'sounds/piano/C1.mp3',
+  'sounds/piano/Ds1.mp3',
+  'sounds/piano/Fs1.mp3',
+  'sounds/piano/A1.mp3',
+  'sounds/piano/C2.mp3',
+  'sounds/piano/Ds2.mp3',
+  'sounds/piano/Fs2.mp3',
+  'sounds/piano/A2.mp3',
+  'sounds/piano/C3.mp3',
+  'sounds/piano/Ds3.mp3',
+  'sounds/piano/Fs3.mp3',
+  'sounds/piano/A3.mp3',
+  'sounds/piano/C4.mp3',
+  'sounds/piano/Ds4.mp3',
+  'sounds/piano/Fs4.mp3',
+  'sounds/piano/A4.mp3',
+  'sounds/piano/C5.mp3',
+  'sounds/piano/Ds5.mp3',
+  'sounds/piano/Fs5.mp3',
+  'sounds/piano/A5.mp3',
+  'sounds/piano/C6.mp3',
+  'sounds/piano/Ds6.mp3',
+  'sounds/piano/Fs6.mp3',
+  'sounds/piano/A6.mp3',
+  'sounds/piano/C7.mp3',
+  'sounds/piano/Ds7.mp3',
+  'sounds/piano/Fs7.mp3',
+  'sounds/piano/A7.mp3',
+  'sounds/piano/C8.mp3',
   'songs/bach-invention-01.mid',
   'songs/gymnopedie_1.mid',
   'songs/Chop-28-4.mid',

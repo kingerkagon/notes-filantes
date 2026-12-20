@@ -613,6 +613,29 @@
         <label class="field">Volume du son intégré
           <input type="range" id="volume" min="0" max="1" step="0.05" value="0.7">
         </label>
+        <label class="field-row">Piano du son intégré
+          <select id="pianoSound">
+            <option value="grand">Grand piano (enregistré)</option>
+            <option value="synth">Piano de synthèse (léger)</option>
+          </select>
+        </label>
+        <label class="field-row">Vos notes sans le piano
+          <select id="userInstrument"></select>
+        </label>
+        <p class="muted small">Le son intégré sert au clavier d'ordinateur, à l'écran tactile, et à l'accompagnement quand il n'est pas joué par le piano.</p>
+      </div>
+
+      <h3>Son du Clavinova</h3>
+      <div class="group-box">
+        <label class="field-row">Son du piano
+          <select id="pianoVoice"></select>
+        </label>
+        <div class="row">
+          <button type="button" class="btn small" id="btnLearnVoice">Mémoriser un son du piano…</button>
+          <button type="button" class="btn small" id="btnDeleteVoice" disabled>Oublier ce son</button>
+        </div>
+        <p class="muted small" id="learnVoiceHint">L'appli peut choisir le son du piano (grand piano, orgue, clavecin…) à votre place.
+          Touchez « Mémoriser », choisissez un son avec les boutons du piano, puis donnez-lui un nom.</p>
       </div>
 
       <h3>Jeu</h3>
@@ -662,6 +685,9 @@
       <h3>Morceau en cours</h3>
       <div class="group-box">
         <p class="muted small" id="songToolsHint">Ouvrez un morceau pour régler ses pistes et ses doigtés.</p>
+        <label class="field-row">Son du Clavinova pour ce morceau
+          <select id="songPianoVoice" disabled></select>
+        </label>
         <div class="row">
           <button type="button" class="btn small" id="btnSongTracks" disabled>Pistes, instruments et volumes…</button>
           <button type="button" class="btn small" id="btnSongFingers" disabled>Modifier les doigtés</button>

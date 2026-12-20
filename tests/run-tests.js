@@ -5,6 +5,7 @@ import { parseMidi } from '../js/midi-file.js';
 import { buildSong, guessAssignment, demoParts, applyFingers, fingerKey, defaultInstrument, INSTRUMENTS } from '../js/song.js';
 import { noteName, pcName, spelledLabel, setNaming } from '../js/names.js';
 import { voice } from '../js/catalog.js';
+import { MidiConnection } from '../js/inputs.js';
 import { Player } from '../js/player.js';
 import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
 import { writeMidi } from '../js/midi-writer.js';
@@ -1073,6 +1074,20 @@ test('noms des notes : solfège ou lettres', () => {
   assert.strictEqual(spelledLabel({ letter: 6, alter: -1 }), 'B♭');
   setNaming(false);
   assert.strictEqual(spelledLabel({ letter: 3, alter: 1 }), 'Fa♯');
+});
+
+test('son du piano : le changement de son annoncé par le piano est capté', () => {
+  const got = [];
+  const m = new MidiConnection({ onNoteOn() {}, onNoteOff() {}, onChange() {}, onProgram: (v) => got.push(v) });
+  m.handle([0xb0, 0, 108]);
+  m.handle([0xb0, 32, 0]);
+  m.handle([0xc0, 0]);
+  m.handle([0xc1, 5]); // autre canal : ignoré
+  assert.deepStrictEqual(got, [{ msb: 108, lsb: 0, program: 0 }]);
+  const sent = [];
+  m.output = { state: 'connected', send: (b) => sent.push(b) };
+  assert.ok(m.setPianoVoice({ msb: 108, lsb: 1, program: 18 }));
+  assert.deepStrictEqual(sent, [[0xb0, 0, 108], [0xb0, 32, 1], [0xc0, 18]]);
 });
 
 for (const [name, fn] of queue) {

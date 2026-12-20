@@ -60,6 +60,9 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   cordes, guitare, basse, flûte), volume, et accompagnement caché (entendu mais pas affiché)
 - **Nom des notes** en solfège (Do, Ré, Mi) ou en lettres (C, D, E)
 - **Apparence** : couleur de chaque main et décor derrière les notes
+- **Sons** : grand piano enregistré (ou piano de synthèse, plus léger) pour le son intégré, instrument au choix
+  pour les notes jouées sans le piano, et **son du Clavinova** choisi par l'appli (général ou propre à chaque morceau) :
+  l'appli mémorise les sons choisis sur le panneau du piano (sélection de banque + programme MIDI) pour les rappeler
 - **Barre du haut réductible** (téléphone en paysage) : seules la lecture et la progression restent visibles
 - Entrées : piano MIDI (USB ou Bluetooth), clavier d'ordinateur, écran tactile
 - Son de l'accompagnement : synthé intégré ou directement sur le piano
@@ -133,6 +136,10 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `tools/make_icons.py` | Génère les icônes |
 
 ## Crédits
+
+Son de grand piano intégré (dossier `sounds/piano/`) : **Salamander Grand Piano** d'Alexander Holm,
+licence [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/), version mp3 du dépôt
+[Tonejs/audio](https://github.com/Tonejs/audio/tree/master/salamander) (voir `sounds/piano/LICENCE-Salamander.txt`).
 
 Les morceaux avancés du catalogue (dossier `songs/`) sont des fichiers MIDI du
 [Mutopia Project](https://www.mutopiaproject.org), redistribués sans modification :
