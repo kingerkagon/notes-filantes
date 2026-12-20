@@ -1308,6 +1308,24 @@ test('partition PDF : triolets chiffrés, triolets implicites, doigté 3 conserv
   assert.strictEqual(model.measures[0].staves[0][1].notes[0].finger, undefined, 'le 3 du triolet n’est pas un doigté');
 });
 
+test('partition PDF : petites notes jouées juste avant la note principale', async () => {
+  // do5 | (la#4 en petite note) si4 | (sol4 la4 en petites notes) la4
+  const model = await readScorePdf(makeLinePdf(LINE.slice(0, 3), ({ barX, glyph, top, s }) => {
+    const x2 = barX(1) + 150 / 2 - 4;
+    glyph('F1', '#', x2 - 22, top + 2.5 * s, 15);
+    glyph('F2', 'f', x2 - 14, top + 2.5 * s, 15);
+    const x3 = barX(2) + 150 / 2 - 4;
+    glyph('F2', 'f', x3 - 26, top + 3 * s, 15);
+    glyph('F2', 'f', x3 - 16, top + 2.5 * s, 15);
+    return [];
+  }), inflateNode);
+  assert.strictEqual(model.measures.length, 3);
+  const evs = (i) => model.measures[i].staves[0].map((e) => [e.t, e.d, e.notes[0].midi, !!e.grace]);
+  assert.deepStrictEqual(evs(0), [[0, 4, 72, false]]);
+  assert.deepStrictEqual(evs(1), [[0, 0.125, 70, true], [0.125, 3.875, 71, false]]);
+  assert.deepStrictEqual(evs(2), [[0, 0.125, 67, true], [0.125, 0.125, 69, true], [0.25, 3.75, 69, false]]);
+});
+
 test('ordre de jeu : D.S. al Coda, reprise sans début marqué', () => {
   const f = (o) => o;
   // 0 1(segno) 2(vers coda) 3 « D.S. al Coda » 4(coda)

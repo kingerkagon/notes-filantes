@@ -28,6 +28,7 @@ const SMUFL = {
   0xe4e3: ['rest', 4], 0xe4e4: ['rest', 2], 0xe4e5: ['rest', 1], 0xe4e6: ['rest', 0.5], 0xe4e7: ['rest', 0.25], 0xe4e8: ['rest', 0.125],
   0xe240: ['flag', 1], 0xe241: ['flag', 1], 0xe242: ['flag', 2], 0xe243: ['flag', 2], 0xe244: ['flag', 3], 0xe245: ['flag', 3],
   0xe08a: ['common'], 0xe08b: ['cut'], 0xe000: ['brace'], 0xe047: ['segno'], 0xe048: ['coda'], 0xe043: ['rdots'], 0xe044: ['dot'],
+  0xe560: ['grace', 0.5], 0xe561: ['grace', 0.5], 0xe562: ['grace', 0.5], 0xe563: ['grace', 0.5],
   0xe1d2: ['note', 4], 0xe1d3: ['note', 2], 0xe1d4: ['note', 2], 0xe1d5: ['note', 1], 0xe1d6: ['note', 1], 0xe1d7: ['note', 0.5], 0xe1d8: ['note', 0.5],
 };
 for (let d = 0; d <= 9; d++) {
@@ -490,6 +491,12 @@ function readStaff({ st, mine, clefs, keyAcc, k, s, bounds, stems, beams, staves
   const keyAlter = [...keyMap.values()];
 
   const heads = mine.filter((g) => g.kind === 'head' && !timeXs.some((x) => Math.abs(x - g.x) < s * 0.5));
+  const typicalHead = median(heads.map((h) => h.size)) || 1;
+  // Petites notes : têtes nettement plus petites que les autres (ou caractère de petite note complet)
+  const graceHeads = [
+    ...heads.filter((h) => h.size < typicalHead * 0.8 && h.size > typicalHead * 0.4),
+    ...mine.filter((g) => g.kind === 'grace'),
+  ];
   const typical = median(heads.map((h) => h.size)) || 1;
   const accs = mine.filter((g) => g.kind === 'acc' && !keyAcc.includes(g));
   const dots = mine.filter((g) => g.kind === 'dot');
@@ -509,7 +516,7 @@ function readStaff({ st, mine, clefs, keyAcc, k, s, bounds, stems, beams, staves
   // Têtes de notes et hampes
   const notes = [];
   for (const h of heads) {
-    if (h.size < typical * 0.8) continue; // petites notes (appoggiatures) ignorées
+    if (h.size < typical * 0.8) continue; // petites notes : traitées à part
     const clef = clefAt(h.x);
     const step = stepAt(h.y, clef, st);
     const n = { x: h.x, y: h.y, step, base: h.val, glyph: h };
@@ -574,6 +581,24 @@ function readStaff({ st, mine, clefs, keyAcc, k, s, bounds, stems, beams, staves
     e.d = e.base === 'bar' ? 'bar' : e.base * (e.dots === 2 ? 1.75 : e.dots === 1 ? 1.5 : 1);
     e.notes.sort((a, b) => b.step - a.step);
   }
+
+  // Petites notes : regroupées par colonne, rattachées à la note qui suit
+  const graceCols = [];
+  for (const h of graceHeads.sort((a, b) => a.x - b.x)) {
+    const step = stepAt(h.y, clefAt(h.x), st);
+    const a = accs.filter((g) => g.x < h.x && h.x - g.x < s * 2.4 && Math.abs(g.y - h.y) < s * 0.3).sort((p, q) => q.x - p.x)[0];
+    const gn = { x: h.x, y: h.y, step, acc: a ? a.val : undefined, grace: true };
+    const col = graceCols.find((c) => Math.abs(c.x - h.x) < s * 0.6);
+    if (col) col.notes.push(gn);
+    else graceCols.push({ x: h.x, notes: [gn] });
+  }
+  for (const col of graceCols) {
+    const main = events.filter((e) => !e.rest && e.x > col.x + s * 0.3 && e.x - col.x < s * 9).sort((a, b) => a.x - b.x)[0];
+    if (!main) continue;
+    col.notes.sort((a, b) => b.step - a.step);
+    (main.graces = main.graces || []).push(col);
+  }
+  for (const e of events) e.graces?.sort((a, b) => a.x - b.x);
 
   // Doigtés : chiffres isolés alignés sur une colonne de notes
   for (const f of fingers) {
@@ -643,7 +668,17 @@ function assemble(systems, { title, bpm, beatUnit }) {
       const m = { num: time.num, den: time.den, fifths, full, len: len || full, staves: Array.from({ length: nStaves }, () => []) };
       for (const e of placed) {
         if (e.d === 'bar') continue;
-        m.staves[e.staff].push({ t: e.t, d: e.d, rest: e.rest, up: e.up, notes: e.notes.map((n) => ({ src: n, step: n.step, acc: n.acc, finger: n.finger })) });
+        const mapNotes = (ns) => ns.map((n) => ({ src: n, step: n.step, acc: n.acc, finger: n.finger }));
+        let { t, d } = e;
+        if (e.graces?.length) {
+          // petites notes jouées brièvement sur le temps, la note principale part juste après
+          const k = e.graces.length;
+          const dg = Math.min(0.125, d / (2 * k));
+          e.graces.forEach((col, i) => m.staves[e.staff].push({ t: t + i * dg, d: dg, rest: false, grace: true, notes: mapNotes(col.notes) }));
+          t += k * dg;
+          d -= k * dg;
+        }
+        m.staves[e.staff].push({ t, d, rest: e.rest, up: e.up, notes: mapNotes(e.notes) });
       }
       for (const e of placed) if (e.d === 'bar') m.staves[e.staff].push({ t: 0, d: full, rest: true, notes: [] });
       if (len > full + 1e-6) warnings.push(`mesure ${measures.length + 1} : durées incohérentes`);
@@ -684,6 +719,7 @@ function assemble(systems, { title, bpm, beatUnit }) {
           d: e.d,
           rest: e.rest,
           up: e.up,
+          grace: e.grace || undefined,
           notes: e.notes.map((n) => ({ midi: n.midi, step: n.step, alter: n.alter, finger: n.finger, tieStart: !!n.tieStart, tieStop: !!n.tieStop })),
         })),
       ),
@@ -855,6 +891,7 @@ function linkTies(measures) {
     list.sort((a, b) => a.t - b.t);
     for (const a of list) {
       const src = a.n.src;
+      if (src.grace) continue;
       const tie = a.sys.tieCurves.find((c) => !c.used && c.minX > src.x && c.minX - src.x < a.sys.s * 3.5 && Math.abs((c.minY + c.maxY) / 2 - src.y) < a.sys.s * 2);
       if (!tie) continue;
       const b = list.find((x) => x.t >= a.end - 1e-6 && x.t <= a.end + 1e-6 && x.n.midi === a.n.midi && x.n !== a.n);
