@@ -71,7 +71,8 @@ export function modelToSong(model, { bpm: forced } = {}) {
 }
 
 // --- Lecture par l'IA : texte compact par voix → modèle ---
-// Jeton : HAUTEUR[+HAUTEUR…]:DURÉE  ex. « E4:4. », « C3+G3:2 », « R:8 », « F#4_3:8 » (doigté), « E4:2~ » (liée à la suivante)
+// Jeton : HAUTEUR[+HAUTEUR…]:DURÉE  ex. « E4:4. », « C3+G3:2 », « R:8 », « F#4_3:8 » (doigté), « E4:2~ » (liée à la suivante),
+//         « A#4:g » (petite note, jouée brièvement sur le temps de la note suivante)
 // Durées : 1 ronde, 2 blanche, 4 noire, 8 croche, 16, 32 ; « . » pointée ; « t » triolet.
 const LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
@@ -92,36 +93,60 @@ export function durationOf(code) {
   return d;
 }
 
+const readNotes = (head, tie, tok, errors) => {
+  const notes = [];
+  for (const n of head.split('+')) {
+    const [p, f] = n.split('_');
+    const midi = pitchToMidi(p);
+    if (midi === null) {
+      errors.push(tok);
+      continue;
+    }
+    notes.push({ midi, finger: f && /^[1-5]$/.test(f) ? +f : undefined, tieStart: tie });
+  }
+  return notes;
+};
+
 export function parseVoice(text) {
   const events = [];
   const errors = [];
+  let graces = [];
   let t = 0;
   for (const tok of String(text || '').trim().split(/\s+/)) {
     if (!tok || tok === '|') continue;
     const tie = tok.endsWith('~');
     const body = tie ? tok.slice(0, -1) : tok;
     const idx = body.lastIndexOf(':');
+    const head = body.slice(0, Math.max(0, idx));
+    // petite note : en attente de la note qu'elle précède
+    if (idx > 0 && /^g$/i.test(body.slice(idx + 1)) && !/^[Rr]$/.test(head)) {
+      const notes = readNotes(head, false, tok, errors);
+      if (notes.length) graces.push(notes);
+      continue;
+    }
     const d = idx > 0 ? durationOf(body.slice(idx + 1)) : null;
     if (!d) {
       errors.push(tok);
       continue;
     }
-    const head = body.slice(0, idx);
     if (/^[Rr]$/.test(head)) {
       events.push({ t, d, rest: true, notes: [] });
     } else {
-      const notes = [];
-      for (const n of head.split('+')) {
-        const [p, f] = n.split('_');
-        const midi = pitchToMidi(p);
-        if (midi === null) {
-          errors.push(tok);
-          continue;
+      const notes = readNotes(head, tie, tok, errors);
+      if (notes.length) {
+        // petites notes jouées brièvement sur le temps, la note principale part juste après
+        let start = t;
+        let len = d;
+        if (graces.length) {
+          const dg = Math.min(0.125, d / (2 * graces.length));
+          graces.forEach((g, i) => events.push({ t: t + i * dg, d: dg, rest: false, grace: true, notes: g }));
+          start += graces.length * dg;
+          len -= graces.length * dg;
         }
-        notes.push({ midi, finger: f && /^[1-5]$/.test(f) ? +f : undefined, tieStart: tie });
+        events.push({ t: start, d: len, rest: false, notes });
       }
-      if (notes.length) events.push({ t, d, rest: false, notes });
     }
+    graces = [];
     t += d;
   }
   return { events, length: t, errors };

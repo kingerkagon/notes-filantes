@@ -14,7 +14,8 @@ const VOICE_RULES = `Each voice is a string of space-separated tokens, in time o
 - Durations: 1 whole, 2 half, 4 quarter, 8 eighth, 16 sixteenth, 32; add "." for dotted ("4." = dotted quarter), ".." for double-dotted, "t" for triplet ("8t").
 - Fingering printed above/below a note: "_N" after the pitch, e.g. "E4_1:4", "C3_5+G3_1:2".
 - Tie to the next note of the same pitch: "~" at the end of the token, e.g. "E4:2.~".
-- Ignore grace notes, ornaments, dynamics, lyrics and chord symbols.`;
+- Grace notes (small notes, slashed or not): write them just before their main note with the duration "g", e.g. "A#4:g E4:4"; a grace chord: "G4+B4:g". They take no time in the measure.
+- Ignore ornaments, dynamics, lyrics and chord symbols.`;
 
 const PROMPT = `Transcribe this piano score into JSON, as exactly as you can.
 Write the measures in the order they are played: expand repeat signs, first/second endings, D.C. and D.S. instructions.

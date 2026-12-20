@@ -1341,6 +1341,13 @@ test('partition lue par l’IA : voix, accords, liaisons et anacrouse', () => {
   assert.deepStrictEqual(r.events.map((e) => e.d), [1.5, 0.5, 1, 3, 1 / 3, 0.25]);
   assert.strictEqual(r.events[3].notes[0].tieStart, true);
   assert.deepStrictEqual(r.events[5].notes.map((n) => n.midi), [58]);
+  // petites notes : sans durée propre, prises sur la note suivante
+  const g = parseVoice('C5:4 A#4:g B4:4 G4:g A4+C5:g A4:2');
+  assert.strictEqual(g.length, 4);
+  assert.deepStrictEqual(g.events.map((e) => [e.t, e.d, e.notes.map((n) => n.midi), !!e.grace]), [
+    [0, 1, [72], false], [1, 0.125, [70], true], [1.125, 0.875, [71], false],
+    [2, 0.125, [67], true], [2.125, 0.125, [69, 72], true], [2.25, 1.75, [69], false],
+  ]);
   const model = aiToModel({
     title: 'Essai', tempo: 120, time_num: 3, time_den: 4, key_fifths: 1, pickup_beats: 1, staves: 2,
     measures: [
