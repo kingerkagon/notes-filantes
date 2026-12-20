@@ -1256,6 +1256,58 @@ test('partition PDF : reprises, fins 1 et 2, D.C. al Fine', async () => {
   assert.deepStrictEqual(playedNames(model), ['do', 'si', 'la', 'sol', 'do', 'si']);
 });
 
+test('partition PDF : triolets chiffrés, triolets implicites, doigté 3 conservé', async () => {
+  const H = 842;
+  const s = 6;
+  const top = 100;
+  const ops = [];
+  for (let k = 0; k < 5; k++) ops.push(`50 ${H - (top + k * s)} m 430 ${H - (top + k * s)} l S`);
+  for (const x of [50, 200, 310, 430]) ops.push(`${x} ${H - top} m ${x} ${H - top - 4 * s} l S`);
+  const glyph = (font, ch, x, y, size = 24) => ops.push(`BT /${font} ${size} Tf 1 0 0 1 ${x} ${H - y} Tm (${ch}) Tj ET`);
+  glyph('F1', '&', 55, top + 3 * s);
+  glyph('F1', '2', 80, top + s);
+  glyph('F1', '4', 80, top + 3 * s);
+  const y = top + 3 * s; // sol4
+  const note = (x) => {
+    glyph('F2', 'f', x, y);
+    ops.push(`0.6 w ${x + 7.8} ${H - y} m ${x + 7.8} ${H - (y - 3.5 * s)} l S 1 w`);
+  };
+  const beamed = (xs) => {
+    xs.forEach(note);
+    ops.push(`${xs[0] + 7.5} ${H - (y - 3.5 * s)} ${xs[xs.length - 1] - xs[0] + 0.6} -3 re f`);
+  };
+  beamed([110, 130, 150]);
+  glyph('F3', '3', 136, y - 3.5 * s - 6, 10); // triolet chiffré, en italique
+  note(175);
+  beamed([220, 240, 260]); // triolet implicite
+  note(285);
+  beamed([330, 350]);
+  glyph('F4', '3', 331, y - 3.5 * s - 6, 9); // doigté 3 sur une croche ordinaire
+  note(375);
+  const content = ops.join('\n');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /OpusStd >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /OpusSpecialStd >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /PlantinMTStd-Bold >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  objs.forEach((o, i) => (pdf += `${i + 1} 0 obj\n${o}\nendobj\n`));
+  pdf += 'trailer\n<< /Root 1 0 R >>\n%%EOF';
+  const model = await readScorePdf(Uint8Array.from(pdf, (c) => c.charCodeAt(0)).buffer, inflateNode);
+  assert.strictEqual(model.measures.length, 3);
+  const times = (m) => m.staves[0].map((e) => [Math.round(e.t * 1000) / 1000, Math.round(e.d * 1000) / 1000]);
+  assert.deepStrictEqual(times(model.measures[0]), [[0, 0.333], [0.333, 0.333], [0.667, 0.333], [1, 1]]);
+  assert.deepStrictEqual(times(model.measures[1]), [[0, 0.333], [0.333, 0.333], [0.667, 0.333], [1, 1]]);
+  assert.deepStrictEqual(times(model.measures[2]), [[0, 0.5], [0.5, 0.5], [1, 1]]);
+  assert.strictEqual(model.measures[2].staves[0][0].notes[0].finger, 3, 'le doigté 3 reste un doigté');
+  assert.strictEqual(model.measures[0].staves[0][1].notes[0].finger, undefined, 'le 3 du triolet n’est pas un doigté');
+});
+
 test('ordre de jeu : D.S. al Coda, reprise sans début marqué', () => {
   const f = (o) => o;
   // 0 1(segno) 2(vers coda) 3 « D.S. al Coda » 4(coda)

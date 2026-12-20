@@ -30,7 +30,10 @@ const SMUFL = {
   0xe08a: ['common'], 0xe08b: ['cut'], 0xe000: ['brace'], 0xe047: ['segno'], 0xe048: ['coda'], 0xe043: ['rdots'], 0xe044: ['dot'],
   0xe1d2: ['note', 4], 0xe1d3: ['note', 2], 0xe1d4: ['note', 2], 0xe1d5: ['note', 1], 0xe1d6: ['note', 1], 0xe1d7: ['note', 0.5], 0xe1d8: ['note', 0.5],
 };
-for (let d = 0; d <= 9; d++) SMUFL[0xe080 + d] = ['digit', d];
+for (let d = 0; d <= 9; d++) {
+  SMUFL[0xe080 + d] = ['digit', d];
+  SMUFL[0xe880 + d] = ['tuplet', d]; // chiffres de triolets
+}
 
 const isMusicFont = (f) => /opus|maestro|petrucci|sonata|jazz|helsinki|engraver|reprise|inkpen|tamburo|bravura|leland|petaluma|sebastian|gootville|emmentaler|feta|novemberr?|broadway|golden ?age|finale ?(ash|broadway|jazz|maestro|engraver|legacy)|musescore|mscore|musical ?symbols|smufl|norfolk/i.test(f);
 const isMusicText = (f) => /text/i.test(f);
@@ -492,7 +495,14 @@ function readStaff({ st, mine, clefs, keyAcc, k, s, bounds, stems, beams, staves
   const dots = mine.filter((g) => g.kind === 'dot');
   const flags = mine.filter((g) => g.kind === 'flag');
   const rests = mine.filter((g) => g.kind === 'rest');
-  const fingers = mine.filter((g) => g.kind === 'text-digit' && g.val >= 1 && g.val <= 5);
+  // chiffres en italique : nombres de triolets, jamais des doigtés
+  const fingers = mine.filter((g) => g.kind === 'text-digit' && g.val >= 1 && g.val <= 5 && !/italic|oblique/i.test(g.font));
+  // Chiffres pouvant marquer un triolet (3), un quintolet (5)… : vérifiés ensuite par le total de la mesure
+  const tupletMarks = mine
+    .filter((g) => (g.kind === 'tuplet' || g.kind === 'text-digit' || g.kind === 'digit') && [2, 3, 5, 6, 7].includes(g.val))
+    .filter((g) => !timeXs.some((x) => Math.abs(x - g.x) < s * 0.6))
+    .filter((g) => !mine.some((o) => o !== g && /^[0-9A-Za-z]$/.test(o.ch) && Math.abs(o.y - g.y) < g.size * 0.3 && Math.abs(o.x - g.x) < g.size * 0.7))
+    .map((g) => ({ x: g.x + g.size * 0.25, y: g.y, n: g.val, glyph: g, sure: g.kind === 'tuplet' || /italic|oblique/i.test(g.font) }));
   const allTexts = mine.filter((g) => g.kind === 'text' || g.kind === 'text-digit');
   const headW = s * 1.3;
 
@@ -584,14 +594,14 @@ function readStaff({ st, mine, clefs, keyAcc, k, s, bounds, stems, beams, staves
     const ns = [...new Set(col)].sort((a, b) => b.step - a.step); // de l'aigu au grave
     const above = digits.filter((d) => d.y < ns[0].y).sort((a, b) => a.y - b.y);
     const below = digits.filter((d) => d.y >= ns[0].y).sort((a, b) => a.y - b.y);
-    if (above.length + below.length === ns.length) [...above, ...below].forEach((d, i) => (ns[i].finger = d.val));
+    if (above.length + below.length === ns.length) [...above, ...below].forEach((d, i) => Object.assign(ns[i], { finger: d.val, fingerGlyph: d }));
     else {
       above.forEach((d, i) => {
-        if (ns[i] && ns[i].finger === undefined) ns[i].finger = d.val;
+        if (ns[i] && ns[i].finger === undefined) Object.assign(ns[i], { finger: d.val, fingerGlyph: d });
       });
       below.reverse().forEach((d, i) => {
         const n = ns[ns.length - 1 - i];
-        if (n && n.finger === undefined) n.finger = d.val;
+        if (n && n.finger === undefined) Object.assign(n, { finger: d.val, fingerGlyph: d });
       });
     }
   }
@@ -602,7 +612,12 @@ function readStaff({ st, mine, clefs, keyAcc, k, s, bounds, stems, beams, staves
     const m = bounds.findIndex((b) => e.x < b);
     if (m >= 0) measures[m].push(e);
   }
-  return { measures, keyAlter, keyMap, notes, st, clefAt };
+  const tuplets = bounds.map(() => []);
+  for (const t of tupletMarks) {
+    const m = bounds.findIndex((b) => t.x < b);
+    if (m >= 0) tuplets[m].push(t);
+  }
+  return { measures, keyAlter, keyMap, notes, st, clefAt, tuplets };
 }
 
 // --- Assemblage : temps de chaque note, altérations, liaisons, mesures ---
@@ -623,7 +638,7 @@ function assemble(systems, { title, bpm, beatUnit }) {
         for (const e of stf.measures[mi] || []) evs.push({ ...e, staff: k });
       });
       if (!evs.length) continue;
-      const placed = placeEvents(evs, full, sy.s, measures.length === 0, sy.staves.map((x) => x.st));
+      const placed = placeEvents(evs, full, sy.s, measures.length === 0, sy.staves.map((x) => x.st), sy.staves.map((x) => x.tuplets?.[mi] || []));
       const len = Math.max(...placed.map((e) => (e.d === 'bar' ? 0 : e.t + e.d)), 0);
       const m = { num: time.num, den: time.den, fifths, full, len: len || full, staves: Array.from({ length: nStaves }, () => []) };
       for (const e of placed) {
@@ -690,7 +705,7 @@ function assemble(systems, { title, bpm, beatUnit }) {
 
 // Temps des attaques. Chaque portée est séparée en voix (hampes en haut / en bas) dont on additionne
 // les durées ; si le total ne tombe pas juste, on aligne les colonnes de toutes les portées.
-function placeEvents(evs, full, s, first, staves) {
+function placeEvents(evs, full, s, first, staves, tuplets = []) {
   const bad = [];
   const byStaff = new Map();
   for (const e of evs) {
@@ -716,6 +731,7 @@ function placeEvents(evs, full, s, first, staves) {
       }
     }
     let ok = true;
+    for (const v of voices) fitTuplets(v, full, s, tuplets[k] || []);
     for (const v of voices) {
       let t = 0;
       for (const e of v) {
@@ -729,6 +745,75 @@ function placeEvents(evs, full, s, first, staves) {
   if (bad.length) placeColumns(evs, full, s);
   for (const e of evs) if (e.d === 'bar') e.t = 0;
   return evs;
+}
+
+// Triolets et autres n-olets : une voix trop longue pour la mesure est raccourcie par les groupes
+// marqués d'un chiffre (3, 5, 6…), puis, s'il le faut, par des groupes de trois valeurs égales
+// (triolets implicites, quand seul le premier est chiffré). Rien n'est changé si le total ne tombe pas juste.
+const sum = (v) => v.reduce((t, e) => t + e.d, 0);
+const NORMAL = { 2: 3, 3: 2, 5: 4, 6: 4, 7: 4 };
+
+function scaleGroup(group, n) {
+  const unit = Math.min(...group.map((e) => e.d));
+  const total = sum(group);
+  if (Math.abs(total / unit - n) > 1e-6 && Math.abs(total / unit - n * 2) > 1e-6) return false;
+  const ratio = NORMAL[n] / n;
+  for (const e of group) {
+    e.d *= ratio;
+    e.tuplet = n;
+  }
+  return true;
+}
+
+function fitTuplets(v, full, s, marks) {
+  if (!v.length || sum(v) <= full + 1e-6) return;
+  const headW = s * 1.3;
+  for (const mk of marks) {
+    if (sum(v) <= full + 1e-6) break;
+    // groupe d'événements consécutifs sous le chiffre (le chiffre est au milieu du groupe)
+    let best = null;
+    for (let i = 0; i < v.length; i++) {
+      for (let j = i + 1; j < v.length && j - i < 12; j++) {
+        const g = v.slice(i, j + 1);
+        if (g.some((e) => e.tuplet)) continue;
+        const gx0 = g[0].x - s * 0.5;
+        const gx1 = g[g.length - 1].x + headW + s * 0.5;
+        if (mk.x < gx0 || mk.x > gx1) continue;
+        const center = Math.abs((g[0].x + g[g.length - 1].x + headW) / 2 - mk.x);
+        const unit = Math.min(...g.map((e) => e.d));
+        if (Math.abs(sum(g) / unit - mk.n) > 1e-6) continue;
+        if (!best || center < best.center) best = { g, center };
+      }
+    }
+    if (!best) continue;
+    const before = best.g.map((e) => e.d);
+    scaleGroup(best.g, mk.n);
+    if (sum(v) < full - 1e-6) {
+      best.g.forEach((e, k) => {
+        e.d = before[k];
+        delete e.tuplet;
+      });
+      continue;
+    }
+    // chiffre reconnu comme triolet : ce n'était pas un doigté
+    for (const e of v) for (const n of e.notes) if (n.fingerGlyph === mk.glyph) delete n.finger;
+  }
+  // triolets implicites : groupes de trois valeurs égales, de gauche à droite
+  if (sum(v) > full + 1e-6) {
+    const saved = v.map((e) => e.d);
+    const implicit = [];
+    for (let i = 0; i + 2 < v.length && sum(v) > full + 1e-6; i++) {
+      const g = v.slice(i, i + 3);
+      if (g.some((e) => e.tuplet) || !(g[0].d === g[1].d && g[1].d === g[2].d) || g[0].d > 1) continue;
+      scaleGroup(g, 3);
+      implicit.push(...g);
+      i += 2;
+    }
+    if (Math.abs(sum(v) - full) > 1e-6) {
+      v.forEach((e, k) => (e.d = saved[k]));
+      for (const e of implicit) delete e.tuplet;
+    }
+  }
 }
 
 // Colonne suivante = fin la plus proche d'une note en cours

@@ -64,7 +64,7 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   pour les notes jouées sans le piano, et **son du Clavinova** choisi par l'appli (général ou propre à chaque morceau) :
   l'appli mémorise les sons choisis sur le panneau du piano (sélection de banque + programme MIDI) pour les rappeler
 - **Partitions PDF et photos** : « Importer » accepte aussi un PDF ou des photos de partition, convertis en morceau
-  MIDI piano (main droite / main gauche, armure, mesure, tempo, liaisons et doigtés), reprises déroulées
+  MIDI piano (main droite / main gauche, armure, mesure, tempo, liaisons et doigtés), triolets, reprises déroulées
   (barres de reprise, 1re et 2e fins, D.C. / D.S. al Fine ou al Coda). Les PDF créés par un logiciel
   (Sibelius, Finale, MuseScore…) sont lus directement sur l'appareil ; les scans et photos sont lus par l'IA Claude
   avec votre propre clé API Anthropic (réglages)
