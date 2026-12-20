@@ -5,6 +5,9 @@ import { Player } from './player.js';
 import { Renderer, noteName, HAND_COLORS } from './renderer.js';
 import { setNaming, naming } from './names.js';
 import { parseSheet, buildSheetSong, SHEET_STYLES, chordLabel } from './sheet.js';
+import { readScorePdf } from './omr.js';
+import { readScoreWithAI, AI_KEY } from './omr-ai.js';
+import { modelToSong } from './score-model.js';
 import { HAND_PALETTE, DEFAULT_HANDS, BACKDROPS, applyHandColor, applyBackdrop } from './theme.js';
 import { Effects } from './effects.js';
 import { CATALOG, LEVELS, catalogParts, catalogMeta, loadCatalogFile } from './catalog.js';
@@ -501,7 +504,11 @@ function sourceOf(entry) {
     return { parts: b.parts, meta: b.meta, chords: b.chords, sheet };
   }
   if (entry.data && isMusicXml(entry)) return parseMusicXml(new TextDecoder('utf-8').decode(entry.data));
-  if (entry.data) return parseMidi(entry.data);
+  if (entry.data) {
+    const src = parseMidi(entry.data);
+    if (entry.pickup !== undefined && src.meta) src.meta.pickup = entry.pickup; // anacrouse lue sur la partition
+    return src;
+  }
   return { parts: catalogParts(entry.catalog), meta: catalogMeta(entry.catalog) };
 }
 const partsOf = (entry) => sourceOf(entry).parts;
@@ -552,6 +559,111 @@ async function readEntry(file) {
   entry.format = 'musicxml';
   if (parsed.title) entry.title = parsed.title;
   return entry;
+}
+
+// --- Import d'une partition PDF ou photo : lecture des notes ---
+let omrAbort = null;
+$('btnOmrCancel').onclick = () => {
+  omrAbort?.abort();
+  $('omrStatus').textContent = 'Annulation…';
+};
+$('omrDialog').addEventListener('cancel', (e) => {
+  e.preventDefault();
+  omrAbort?.abort();
+});
+const aiKey = () => localStorage.getItem(AI_KEY) || '';
+$('aiKey').value = aiKey();
+$('aiKey').addEventListener('change', () => {
+  const v = $('aiKey').value.trim();
+  if (v) localStorage.setItem(AI_KEY, v);
+  else localStorage.removeItem(AI_KEY);
+  toast(v ? 'Clé enregistrée sur cet appareil.' : 'Clé effacée.');
+});
+$('aiAlways').value = localStorage.getItem('notes-filantes-ai-always') || '0';
+$('aiAlways').addEventListener('change', () => localStorage.setItem('notes-filantes-ai-always', $('aiAlways').value));
+
+async function importScore(files) {
+  const first = files[0];
+  const entry = await library.entryFromFile(first);
+  if (files.length > 1) entry.id = `${entry.id}-${files.length}`;
+  const existing = await library.get(entry.id);
+  if (existing) {
+    toast('Cette partition est déjà dans la bibliothèque.');
+    return openEntry(existing);
+  }
+  const isPdf = !isImageFile(first);
+  $('omrFile').textContent = files.length > 1 ? `${files.length} photos` : first.name;
+  $('omrStatus').textContent = 'Lecture du fichier…';
+  $('omrHint').textContent = '';
+  $('omrDialog').showModal();
+  requestWakeLock();
+  omrAbort = new AbortController();
+  let model = null;
+  let how = 'pdf';
+  try {
+    if (isPdf && $('aiAlways').value !== '1') {
+      try {
+        model = await readScorePdf(entry.data);
+      } catch (err) {
+        if (!err.scanned) console.warn(err);
+        if (!aiKey()) {
+          throw new Error(err.scanned
+            ? 'Ce PDF est un scan (une image) : pour le lire, ajoutez une clé API Anthropic dans les réglages, rubrique « Partitions PDF et photos ».'
+            : `Lecture directe impossible (${err.message}). Avec une clé API Anthropic dans les réglages, l’IA peut essayer.`);
+        }
+      }
+    }
+    if (!model) {
+      if (!aiKey()) throw new Error('Pour lire une photo de partition, ajoutez une clé API Anthropic dans les réglages, rubrique « Partitions PDF et photos ».');
+      how = 'ai';
+      $('omrHint').textContent = 'Lecture par l’IA Claude : comptez une à quelques minutes selon la longueur. Gardez l’appli ouverte.';
+      model = await readScoreWithAI(files, { apiKey: aiKey(), signal: omrAbort.signal, onProgress: (t) => ($('omrStatus').textContent = t) });
+    }
+    $('omrStatus').textContent = 'Création du morceau…';
+    const built = modelToSong(model);
+    const title = model.title && model.title.length > 2 ? model.title : entry.title;
+    const tracks = built.parts.map((p) => ({ name: p.name, notes: p.notes }));
+    const bytes = writeMidi(tracks, { title, meta: built.meta });
+    Object.assign(entry, {
+      title,
+      data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      size: bytes.byteLength,
+      format: 'midi',
+      fromScore: how,
+      pickup: built.meta.pickup,
+      assign: built.parts.length === 2 ? ['R', 'L'] : null,
+      noteCount: built.noteCount,
+    });
+    // Doigtés lus sur la partition : rattachés aux notes du fichier MIDI
+    const src = sourceOf(entry);
+    if (!entry.assign) entry.assign = guessAssignment(src.parts);
+    const song = buildSong(entry.title, src.parts, entry.assign);
+    entry.duration = song.duration;
+    const fingers = {};
+    built.parts.forEach((p, k) => {
+      for (const n of p.notes) {
+        if (!n.finger) continue;
+        const m = song.notes.find((x) => (x.part ?? 0) === k && x.midi === n.midi && Math.abs(x.start - n.start) < 0.02);
+        if (m) fingers[fingerKey(m)] = n.finger;
+      }
+    });
+    if (Object.keys(fingers).length) entry.fingers = fingers;
+    await library.put(entry);
+    $('omrDialog').close();
+    const warn = model.warnings?.length ? ' Quelques passages sont douteux : écoutez-le et corrigez avec « Modifier les notes ».' : ' Écoutez-le pour vérifier ; « Modifier les notes » permet de corriger.';
+    toast(`Partition lue${how === 'ai' ? ' par l’IA' : ''} : ${built.measures} mesures, ${built.noteCount} notes.${warn}`);
+    await openEntry(entry);
+  } catch (err) {
+    $('omrDialog').close();
+    if (err?.name === 'AbortError') toast('Lecture annulée.');
+    else {
+      console.error(err);
+      toast(err.message || 'Impossible de lire cette partition.');
+    }
+  } finally {
+    omrAbort = null;
+    if (!player.playing) releaseWakeLock();
+  }
 }
 
 // --- Import d'un enregistrement audio : transcription en notes ---
@@ -646,6 +758,17 @@ async function importFiles(files) {
       }
     }
     if (!files.length) return;
+  }
+  // Partitions PDF et photos : lues une à une (les photos d'un même envoi = pages d'une même partition)
+  const scores = files.filter(isScoreFile);
+  if (scores.length) {
+    files = files.filter((f) => !isScoreFile(f));
+    if (files.length) await importFiles(files);
+    const pdfs = scores.filter((f) => !isImageFile(f));
+    const images = scores.filter(isImageFile);
+    for (const f of pdfs) await importScore([f]);
+    if (images.length) await importScore(images);
+    return;
   }
   // Enregistrements audio : transcrits un par un
   const audio = files.filter(isAudioFile);
@@ -3626,6 +3749,8 @@ async function receiveShared() {
   }
 }
 const SHARE_CACHE = 'notes-filantes-partage';
+const isImageFile = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|gif)$/i.test(f.name);
+const isScoreFile = (f) => isImageFile(f) || f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 const isPackFile = (f) => /\.(txt|json)$/i.test(f.name) || ['text/plain', 'application/json'].includes(f.type);
 
 // --- Improvisation guidée ---

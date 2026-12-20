@@ -7,6 +7,8 @@ import { noteName, pcName, spelledLabel, setNaming } from '../js/names.js';
 import { voice } from '../js/catalog.js';
 import { MidiConnection } from '../js/inputs.js';
 import { parseSheet, buildSheetSong, parseChord, chordLabel } from '../js/sheet.js';
+import { readScorePdf } from '../js/omr.js';
+import { aiToModel, modelToSong, parseVoice } from '../js/score-model.js';
 import { Player } from '../js/player.js';
 import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
 import { writeMidi } from '../js/midi-writer.js';
@@ -1113,6 +1115,95 @@ test('grilles d’accords : formats, accords en lettres et en solfège, construc
     const song = buildSong('g', b.parts, ['R', 'L']);
     assert.ok(song.notes.every((n) => n.pcMatch));
   }
+});
+
+// PDF de partition minimal, comme l'écrit Sibelius : portées en traits, notes en caractères Opus
+function makeScorePdf() {
+  const s = 6;
+  const ops = [];
+  const H = 842;
+  const staff = (top) => {
+    for (let k = 0; k < 5; k++) ops.push(`50 ${H - (top + k * s)} m 500 ${H - (top + k * s)} l S`);
+  };
+  staff(100);
+  staff(160);
+  // barres de mesure sur tout le système, et trait de début
+  for (const x of [50, 200, 350, 500]) ops.push(`${x} ${H - 100} m ${x} ${H - 184} l S`);
+  const glyph = (font, ch, x, y) => ops.push(`BT /${font} 24 Tf 1 0 0 1 ${x} ${H - y} Tm (${ch}) Tj ET`);
+  const fing = (d, x, y) => ops.push(`BT /F3 8 Tf 1 0 0 1 ${x} ${H - y} Tm (${d}) Tj ET`);
+  const stemUp = (x, y) => ops.push(`0.6 w ${x + 7.8} ${H - y} m ${x + 7.8} ${H - (y - 3.5 * s)} l S 1 w`);
+  glyph('F1', '&', 55, 118); // clé de sol sur la 2e ligne (sol4)
+  glyph('F1', '?', 55, 166); // clé de fa sur la 4e ligne (fa3)
+  glyph('F1', '#', 75, 100); // armure : fa dièse
+  glyph('F1', '#', 75, 166);
+  glyph('F1', '3', 90, 106); glyph('F1', '4', 90, 118); glyph('F1', '3', 90, 166); glyph('F1', '4', 90, 178);
+  // mesure 1 : mi4 noire pointée (doigté 1), sol4 croche, fa#4 noire | basse : mi3 blanche pointée
+  glyph('F2', 'f', 110, 124); stemUp(110, 124); glyph('F2', '\\231', 122, 121); fing('1', 111, 90);
+  glyph('F2', 'f', 140, 118); stemUp(140, 118); glyph('F1', 'j', 148, 97);
+  glyph('F2', 'f', 170, 121); stemUp(170, 121);
+  glyph('F2', 'F', 110, 169); glyph('F2', '\\231', 122, 169);
+  // mesure 2 : do5 blanche + mi4 noire en dessous… accord mi4+sol4 blanche pointée, liée à la mesure 3 | basse : silence de mesure
+  glyph('F2', 'F', 220, 124); glyph('F2', 'F', 220, 118); ops.push(`0.6 w 227.8 ${H - 124} m 227.8 ${H - 100} l S 1 w`);
+  glyph('F2', '\\231', 232, 121); glyph('F2', '\\231', 232, 115);
+  ops.push(`240 ${H - 130} m 280 ${H - 136} 320 ${H - 136} 365 ${H - 130} c 320 ${H - 134} 280 ${H - 134} 240 ${H - 130} c f`);
+  glyph('F1', '\\267', 270, 172);
+  // mesure 3 : mi4 blanche pointée (fin de la liaison) | basse : si2 noire, ré3 blanche (2 dièses ? non : ré naturel)
+  glyph('F2', 'F', 370, 124); glyph('F2', '\\231', 382, 121);
+  glyph('F2', 'f', 370, 178); glyph('F2', 'F', 420, 172);
+  const content = ops.join('\n');
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+OpusStd >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /OpusSpecialStd >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /PlantinMTStd-Bold >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  objs.forEach((o, i) => (pdf += `${i + 1} 0 obj\n${o}\nendobj\n`));
+  pdf += 'trailer\n<< /Root 1 0 R >>\n%%EOF';
+  return Uint8Array.from(pdf, (c) => c.charCodeAt(0)).buffer;
+}
+
+test('partition PDF : portées, clés, armure, rythmes, accords, liaison, doigtés', async () => {
+  const model = await readScorePdf(makeScorePdf(), async (b) => new Uint8Array(zlib.inflateSync(Buffer.from(b))));
+  assert.strictEqual(model.measures.length, 3);
+  const m1 = model.measures[0];
+  assert.deepStrictEqual([m1.num, m1.den, m1.fifths], [3, 4, 1]);
+  assert.deepStrictEqual(m1.staves[0].map((e) => [e.t, e.d, e.notes.map((n) => n.midi)]), [[0, 1.5, [64]], [1.5, 0.5, [67]], [2, 1, [66]]]);
+  assert.strictEqual(m1.staves[0][0].notes[0].finger, 1);
+  assert.deepStrictEqual(m1.staves[1].map((e) => [e.t, e.d, e.notes[0].midi]), [[0, 3, 52]]);
+  const m2 = model.measures[1];
+  assert.deepStrictEqual(m2.staves[0][0].notes.map((n) => n.midi), [67, 64]);
+  assert.ok(m2.staves[1][0].rest, 'silence de mesure');
+  const m3 = model.measures[2];
+  assert.deepStrictEqual(m3.staves[1].map((e) => [e.t, e.d, e.notes[0].midi]), [[0, 1, 47], [1, 2, 50]]);
+  const song = modelToSong({ ...model, bpm: 60 });
+  const mi = song.parts[0].notes.filter((n) => n.midi === 64);
+  assert.strictEqual(mi.length, 2, 'le mi lié se prolonge sur la mesure 3');
+  assert.ok(Math.abs(mi[1].end - 9) < 0.1);
+});
+
+test('partition lue par l’IA : voix, accords, liaisons et anacrouse', () => {
+  const r = parseVoice('E4_1:4. G4:8 F#4:4 C3+G3:2.~ R:8t Bb3:16');
+  assert.deepStrictEqual(r.events.map((e) => e.d), [1.5, 0.5, 1, 3, 1 / 3, 0.25]);
+  assert.strictEqual(r.events[3].notes[0].tieStart, true);
+  assert.deepStrictEqual(r.events[5].notes.map((n) => n.midi), [58]);
+  const model = aiToModel({
+    title: 'Essai', tempo: 120, time_num: 3, time_den: 4, key_fifths: 1, pickup_beats: 1, staves: 2,
+    measures: [
+      { time_num: 3, time_den: 4, key_fifths: 1, staves: [{ voices: ['R:4'] }, { voices: ['B3:4'] }] },
+      { time_num: 3, time_den: 4, key_fifths: 1, staves: [{ voices: ['E4:2.~'] }, { voices: ['E3:2.'] }] },
+      { time_num: 3, time_den: 4, key_fifths: 1, staves: [{ voices: ['E4:2', 'G4:4 A4:4 B4:4'] }, { voices: ['E3:2.'] }] },
+    ],
+  });
+  assert.strictEqual(model.pickup, 1);
+  const song = modelToSong(model);
+  assert.strictEqual(song.meta.pickup, 1);
+  const rh = song.parts[0].notes;
+  assert.deepStrictEqual(rh.map((n) => n.midi), [64, 67, 69, 71]);
+  assert.ok(Math.abs(rh[0].start - 0.5) < 1e-9 && rh[0].end > 3 - 0.1, 'liaison sur deux mesures');
 });
 
 for (const [name, fn] of queue) {
