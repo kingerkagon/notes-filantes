@@ -8,6 +8,7 @@ import { voice } from '../js/catalog.js';
 import { MidiConnection } from '../js/inputs.js';
 import { parseSheet, buildSheetSong, parseChord, chordLabel } from '../js/sheet.js';
 import { readScorePdf, playOrder } from '../js/omr.js';
+import { Cloud } from '../js/cloud.js';
 import { aiToModel, modelToSong, parseVoice } from '../js/score-model.js';
 import { Player } from '../js/player.js';
 import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
@@ -18,7 +19,7 @@ import { ReadingTrainer, notePool, readingName } from '../js/reading.js';
 import { generateSight, keyInfo } from '../js/sight.js';
 import { Progress, addDays } from '../js/progress.js';
 import { PulseGrid, TempoRamp, pulseUnit } from '../js/metronome.js';
-import { makeBackup, readBackup, mergeEntry, mergeLocal } from '../js/backup.js';
+import { makeBackup, readBackup, mergeEntry, mergeLocal, mergeDeleted, isDeleted, LOCAL_KEYS } from '../js/backup.js';
 import { defaultMeta } from '../js/score.js';
 import { parseMusicXml, parseXml, unzipMxl, isZip } from '../js/musicxml.js';
 import { velocityLevel, judgeDynamic, songHasDynamics, DynamicsTrainer } from '../js/dynamics.js';
@@ -1324,6 +1325,66 @@ test('partition PDF : petites notes jouées juste avant la note principale', asy
   assert.deepStrictEqual(evs(0), [[0, 4, 72, false]]);
   assert.deepStrictEqual(evs(1), [[0, 0.125, 70, true], [0.125, 3.875, 71, false]]);
   assert.deepStrictEqual(evs(2), [[0, 0.125, 67, true], [0.125, 0.125, 69, true], [0.25, 3.75, 69, false]]);
+});
+
+test('compte partagé : connexion, renouvellement du jeton, envoi et réception', async () => {
+  const store = new Map();
+  const storage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const calls = [];
+  let remote = null;
+  let now = 1000;
+  const realNow = Date.now;
+  Date.now = () => now;
+  const reply = (status, body) => ({ ok: status < 300, status, json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
+  const fetchFn = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith('grant_type=password')) {
+      const { password } = JSON.parse(init.body);
+      if (password !== 'secret1') return reply(400, { error_description: 'Invalid login credentials' });
+      return reply(200, { access_token: 'A1', refresh_token: 'R1', expires_in: 3600, user: { id: 'u1', email: 'moi@exemple.fr' } });
+    }
+    if (url.endsWith('grant_type=refresh_token')) return reply(200, { access_token: 'A2', refresh_token: 'R2', expires_in: 3600 });
+    if (url.includes('/storage/v1/object/authenticated/')) return remote === null ? reply(400, { statusCode: '404', error: 'not_found', message: 'Object not found' }) : reply(200, remote);
+    if (url.includes('/storage/v1/object/')) {
+      remote = init.body;
+      return reply(200, { Key: 'ok' });
+    }
+    return reply(404, {});
+  };
+  try {
+    const c = new Cloud(storage, { url: 'https://projet.supabase.co/', key: 'cle-publique', fetchFn });
+    assert.ok(c.configured && !c.signedIn);
+    await assert.rejects(() => c.signIn('moi@exemple.fr', 'faux'), /incorrect/);
+    await c.signIn('moi@exemple.fr', 'secret1');
+    assert.ok(c.signedIn);
+    assert.strictEqual(c.email, 'moi@exemple.fr');
+    assert.strictEqual(await c.download(), null, 'rien encore sur le compte');
+    await c.upload('{"app":"notes-filantes"}');
+    const up = calls[calls.length - 1];
+    assert.strictEqual(up.url, 'https://projet.supabase.co/storage/v1/object/sync/u1/notes-filantes.json');
+    assert.strictEqual(up.init.headers.Authorization, 'Bearer A1');
+    assert.strictEqual(up.init.headers['x-upsert'], 'true');
+    // session gardée d'une ouverture à l'autre, jeton renouvelé à l'expiration
+    const c2 = new Cloud(storage, { url: 'https://projet.supabase.co', key: 'cle-publique', fetchFn });
+    assert.ok(c2.signedIn);
+    now += 3600 * 1000;
+    assert.strictEqual(await c2.download(), '{"app":"notes-filantes"}');
+    assert.strictEqual(calls[calls.length - 1].init.headers.Authorization, 'Bearer A2');
+    assert.strictEqual(c2.session.user.id, 'u1', 'utilisateur conservé au renouvellement');
+    await c2.signOut();
+    assert.ok(!c2.signedIn && !store.has('notes-filantes-cloud'));
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('compte partagé : les suppressions gagnent les autres appareils', () => {
+  const merged = JSON.parse(mergeDeleted(JSON.stringify({ a: 100 }), JSON.stringify({ a: 50, b: 200 })));
+  assert.deepStrictEqual(merged, { a: 100, b: 200 });
+  assert.ok(isDeleted(merged, { id: 'b', addedAt: 150 }));
+  assert.ok(!isDeleted(merged, { id: 'b', addedAt: 300 }), 'réimporté après la suppression : il revient');
+  assert.ok(!isDeleted(merged, { id: 'c', addedAt: 1 }));
+  assert.ok(LOCAL_KEYS.includes('notes-filantes-deleted'));
 });
 
 test('ordre de jeu : D.S. al Coda, reprise sans début marqué', () => {

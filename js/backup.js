@@ -3,7 +3,9 @@
 
 export const BACKUP_APP = 'notes-filantes';
 export const BACKUP_VERSION = 1;
-export const LOCAL_KEYS = ['notes-filantes-prefs', 'notes-filantes-reading', 'notes-filantes-progress', 'notes-filantes-sight', 'notes-filantes-course', 'notes-filantes-drills', 'notes-filantes-voices'];
+export const LOCAL_KEYS = ['notes-filantes-prefs', 'notes-filantes-reading', 'notes-filantes-progress', 'notes-filantes-sight', 'notes-filantes-course', 'notes-filantes-drills', 'notes-filantes-voices', 'notes-filantes-deleted'];
+// Morceaux supprimés (identifiant → date) : pour que la suppression gagne aussi les autres appareils
+export const DELETED_KEY = 'notes-filantes-deleted';
 const MAX_HISTORY = 600;
 
 export function toBase64(buffer) {
@@ -122,6 +124,18 @@ export function mergeCourse(mineText, theirsText) {
   return JSON.stringify({ ...b, ...a, best: maxMap(a.best, b.best) });
 }
 
+// Suppressions des deux côtés : la plus récente pour chaque morceau
+export function mergeDeleted(mineText, theirsText) {
+  const a = parse(mineText) || {};
+  const b = parse(theirsText) || {};
+  const out = { ...a };
+  for (const [id, t] of Object.entries(b)) if (typeof t === 'number' && !(out[id] >= t)) out[id] = t;
+  return JSON.stringify(out);
+}
+
+// Un morceau est supprimé s'il a été retiré après avoir été ajouté (un nouvel import le fait revenir)
+export const isDeleted = (deleted, entry) => !!entry && !entry.builtin && deleted[entry.id] >= (entry.addedAt || 0);
+
 // Fusionne le stockage local ; renvoie les clés modifiées
 export function mergeLocal(storage, local) {
   const changed = [];
@@ -140,6 +154,9 @@ export function mergeLocal(storage, local) {
     } else if (k === 'notes-filantes-course') {
       next = mergeCourse(mine, theirs);
       base = mergeCourse(mine, null);
+    } else if (k === DELETED_KEY) {
+      next = mergeDeleted(mine, theirs);
+      base = mergeDeleted(mine, null);
     } else next = mine ?? theirs; // réglages : on garde ceux de cet appareil s'il en a
     if (next !== base) {
       storage.setItem(k, next);

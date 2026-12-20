@@ -19,7 +19,8 @@ import { LETTERS } from './score.js';
 import { generateSight, SIGHT_LEVELS } from './sight.js';
 import { Progress, STREAK_MIN_SECONDS } from './progress.js';
 import { PulseGrid, TempoRamp } from './metronome.js';
-import { makeBackup, readBackup, mergeEntry, mergeLocal } from './backup.js';
+import { makeBackup, readBackup, mergeEntry, mergeLocal, DELETED_KEY, mergeDeleted, isDeleted } from './backup.js';
+import { Cloud } from './cloud.js';
 import { parseMusicXml, unzipMxl, isZip, isMidi, looksLikeMusicXml } from './musicxml.js';
 import { DYN, DYN_LEVELS, DynamicsTrainer, judgeDynamic, songHasDynamics, velocityLevel } from './dynamics.js';
 import { EarTrainer, EAR_LEVELS, EAR_MODES } from './ear.js';
@@ -1181,6 +1182,8 @@ async function deleteEntry(e) {
   });
   if (!ok) return;
   await library.delete(e.id);
+  // retenu pour que la suppression gagne aussi vos autres appareils
+  localStorage.setItem(DELETED_KEY, mergeDeleted(localStorage.getItem(DELETED_KEY), JSON.stringify({ [e.id]: Date.now() })));
   if (current?.id === e.id) current = null;
   toast('Morceau supprimé.');
   renderLibrary();
@@ -2417,11 +2420,16 @@ $('backupInput').addEventListener('change', async (e) => {
   }
 });
 
-async function importBackup(text) {
+// Fusionne des données venues d'un autre appareil (fichier ou compte partagé)
+async function applyBackup(text) {
   const b = readBackup(text);
   let added = 0;
   let merged = 0;
+  let removed = 0;
+  // suppressions faites sur l'un ou l'autre appareil
+  const deleted = JSON.parse(mergeDeleted(localStorage.getItem(DELETED_KEY), b.local[DELETED_KEY] || null));
   for (const theirs of b.library) {
+    if (isDeleted(deleted, theirs)) continue;
     const mine = await library.get(theirs.id);
     if (!mine) {
       await library.put(theirs);
@@ -2433,6 +2441,13 @@ async function importBackup(text) {
         await library.put(next);
         merged++;
       }
+    }
+  }
+  for (const mine of await library.all()) {
+    if (isDeleted(deleted, mine)) {
+      await library.delete(mine.id);
+      if (current?.id === mine.id) current = null;
+      removed++;
     }
   }
   progress.save();
@@ -2451,6 +2466,11 @@ async function importBackup(text) {
   }
   await renderLibrary();
   if (!$('progressView').hidden) renderProgress();
+  return { b, added, merged, removed, changed };
+}
+
+async function importBackup(text) {
+  const { b, added, merged, changed } = await applyBackup(text);
   const parts = [];
   if (added) parts.push(`${added} morceau${added > 1 ? 'x' : ''} ajouté${added > 1 ? 's' : ''}`);
   if (merged) parts.push(`${merged} mis à jour`);
@@ -3330,6 +3350,128 @@ $('noteNaming').addEventListener('change', () => {
   sheetFor = null;
   chordIdx = -2;
 });
+
+// --- Compte partagé : synchronisation entre vos appareils ---
+const cloud = new Cloud();
+let syncing = null;
+let syncTimer = 0;
+let syncQuiet = false; // pendant une fusion, les enregistrements ne relancent pas de synchronisation
+const syncTime = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
+
+function showCloud() {
+  $('cloudBox').hidden = !cloud.configured;
+  $('cloudSignedOut').hidden = cloud.signedIn;
+  $('cloudSignedIn').hidden = !cloud.signedIn;
+  $('cloudUser').textContent = cloud.email;
+  const last = +localStorage.getItem('notes-filantes-last-sync') || 0;
+  if (cloud.signedIn && !syncing) $('cloudStatus').textContent = last ? `Dernière synchronisation à ${syncTime.format(new Date(last))}.` : '';
+}
+if (!cloud.configured) $('cloudBox').previousElementSibling.hidden = true; // pas de projet configuré : rubrique masquée
+
+async function syncNow({ silent = true } = {}) {
+  if (!cloud.configured || !cloud.signedIn) return;
+  if (syncing) return syncing;
+  clearTimeout(syncTimer);
+  syncing = (async () => {
+    $('cloudStatus').textContent = 'Synchronisation…';
+    try {
+      const remote = await cloud.download();
+      let result = null;
+      if (remote) {
+        syncQuiet = true;
+        try {
+          result = await applyBackup(remote);
+        } finally {
+          syncQuiet = false;
+        }
+      }
+      progress.save();
+      await cloud.upload(JSON.stringify(makeBackup(await library.all(), localStorage)));
+      localStorage.setItem('notes-filantes-last-sync', String(Date.now()));
+      const news = [];
+      if (result?.added) news.push(`${result.added} morceau${result.added > 1 ? 'x' : ''} reçu${result.added > 1 ? 's' : ''}`);
+      if (result?.merged) news.push(`${result.merged} mis à jour`);
+      if (result?.removed) news.push(`${result.removed} supprimé${result.removed > 1 ? 's' : ''}`);
+      if (result?.changed?.some((k) => k !== DELETED_KEY)) news.push('progression mise à jour');
+      if (news.length) toast(`Compte partagé : ${news.join(', ')}.`);
+      else if (!silent) toast('Tout est à jour sur vos appareils.');
+    } catch (err) {
+      console.warn(err);
+      if (!silent || /reconnectez|session/i.test(err.message)) toast(err.message || 'Synchronisation impossible.');
+      $('cloudStatus').textContent = err.message || 'Synchronisation impossible.';
+      syncing = null;
+      showCloud();
+      return;
+    }
+    syncing = null;
+    showCloud();
+  })();
+  return syncing;
+}
+
+// Après une modification : synchronisation groupée quelques secondes plus tard
+function scheduleSync(delay = 8000) {
+  if (!cloud.signedIn || syncQuiet) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(), delay);
+}
+for (const m of ['put', 'delete']) {
+  const orig = library[m].bind(library);
+  library[m] = async (...a) => {
+    const r = await orig(...a);
+    scheduleSync();
+    return r;
+  };
+}
+document.addEventListener('visibilitychange', () => {
+  if (!cloud.signedIn) return;
+  if (document.hidden) {
+    if (syncTimer || progress.dirty) syncNow(); // on part : on envoie ce qui reste
+  } else if (Date.now() - (+localStorage.getItem('notes-filantes-last-sync') || 0) > 60000) syncNow();
+});
+setInterval(() => {
+  if (!document.hidden && !player.playing) syncNow();
+}, 5 * 60 * 1000);
+
+async function cloudAuth(create) {
+  const email = $('cloudEmail').value.trim();
+  const password = $('cloudPassword').value;
+  if (!email || !password) return toast('Indiquez votre e-mail et votre mot de passe.');
+  $('cloudStatus').textContent = create ? 'Création du compte…' : 'Connexion…';
+  try {
+    if (create) {
+      const now = await cloud.signUp(email, password);
+      if (!now) {
+        $('cloudStatus').textContent = 'Compte créé : confirmez votre adresse avec le lien reçu par e-mail, puis connectez-vous ici.';
+        return;
+      }
+    } else await cloud.signIn(email, password);
+    $('cloudPassword').value = '';
+    showCloud();
+    toast(`Connecté : ${cloud.email}. Vos appareils connectés à ce compte partagent maintenant leurs morceaux.`);
+    await syncNow({ silent: false });
+  } catch (err) {
+    $('cloudStatus').textContent = err.message;
+  }
+}
+$('btnCloudSignIn').onclick = () => cloudAuth(false);
+$('btnCloudSignUp').onclick = () => cloudAuth(true);
+for (const id of ['cloudEmail', 'cloudPassword']) {
+  $(id).addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault(); // la touche Entrée ne ferme pas les réglages
+    cloudAuth(false);
+  });
+}
+$('btnCloudSync').onclick = () => syncNow({ silent: false });
+$('btnCloudSignOut').onclick = async () => {
+  await syncNow();
+  await cloud.signOut();
+  $('cloudStatus').textContent = 'Déconnecté. Les morceaux restent sur cet appareil.';
+  showCloud();
+};
+showCloud();
+if (cloud.signedIn) setTimeout(() => syncNow(), 2500);
 
 // --- Jeu libre : vos notes montent, l'appli nomme les accords ---
 const freePlay = { on: false, rising: [], held: new Map() };

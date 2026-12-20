@@ -63,6 +63,9 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Sons** : grand piano enregistré (ou piano de synthèse, plus léger) pour le son intégré, instrument au choix
   pour les notes jouées sans le piano, et **son du Clavinova** choisi par l'appli (général ou propre à chaque morceau) :
   l'appli mémorise les sons choisis sur le panneau du piano (sélection de banque + programme MIDI) pour les rappeler
+- **Compte partagé** : la tablette et l'ordinateur connectés au même compte (Supabase) partagent automatiquement
+  morceaux, doigtés, records et progression ; les suppressions suivent aussi. Préparation du projet : `supabase-setup.sql`,
+  puis adresse et clé publique dans `js/cloud-config.js`
 - **Partitions PDF et photos** : « Importer » accepte aussi un PDF ou des photos de partition, convertis en morceau
   MIDI piano (main droite / main gauche, armure, mesure, tempo, liaisons et doigtés), triolets, petites notes, reprises déroulées
   (barres de reprise, 1re et 2e fins, D.C. / D.S. al Fine ou al Coda). Les PDF créés par un logiciel

@@ -601,6 +601,32 @@
         <button class="btn primary small" value="close">OK</button>
       </div>
 
+      <h3>Compte partagé</h3>
+      <div class="group-box" id="cloudBox">
+        <p class="muted small" id="cloudIntro">Connectez la tablette et l'ordinateur au même compte : morceaux, doigtés, records et
+          progression se synchronisent tout seuls entre eux. Les réglages restent propres à chaque appareil.</p>
+        <div id="cloudSignedOut">
+          <label class="field-row">E-mail
+            <input type="email" id="cloudEmail" class="key-input" autocomplete="username" spellcheck="false">
+          </label>
+          <label class="field-row">Mot de passe
+            <input type="password" id="cloudPassword" class="key-input" autocomplete="current-password">
+          </label>
+          <div class="row">
+            <button type="button" class="btn small primary" id="btnCloudSignIn">Se connecter</button>
+            <button type="button" class="btn small" id="btnCloudSignUp">Créer le compte</button>
+          </div>
+        </div>
+        <div id="cloudSignedIn" hidden>
+          <p class="field-row">Connecté <b id="cloudUser"></b></p>
+          <div class="row">
+            <button type="button" class="btn small" id="btnCloudSync">Synchroniser maintenant</button>
+            <button type="button" class="btn small" id="btnCloudSignOut">Se déconnecter</button>
+          </div>
+        </div>
+        <p class="muted small" id="cloudStatus"></p>
+      </div>
+
       <h3>Piano</h3>
       <div class="group-box">
         <div id="midiInfo" class="midi-info"></div>
