@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v16';
+const CACHE = 'notes-filantes-v17';
 const LIBS = 'notes-filantes-libs-v1'; // bibliothèques externes (moteur de transcription)
 const SHARE = 'notes-filantes-partage'; // fichiers reçus par le menu « Partager » d'Android
 const ASSETS = [
@@ -10,6 +10,9 @@ const ASSETS = [
   'index.html',
   'css/style.css',
   'js/app.js',
+  'js/catalog-airs.js',
+  'js/names.js',
+  'js/theme.js',
   'js/midi-file.js',
   'js/song.js',
   'js/player.js',
@@ -48,6 +51,29 @@ const ASSETS = [
   'songs/moonlight1.mid',
   'songs/chopin_nocturne_op9_n2.mid',
   'songs/KV331_3_RondoAllaTurca.mid',
+  'songs/BWV-120.mid',
+  'songs/bwv924_prelude_c_major_mutopia.mid',
+  'songs/schumann-op68-01-melodie.mid',
+  'songs/schumann-op68-08-cavalier-sauvage.mid',
+  'songs/schumann-op68-10-gai-laboureur.mid',
+  'songs/25EF-01.mid',
+  'songs/25EF-02.mid',
+  'songs/25EF-15.mid',
+  'songs/01MorningPrayer.mid',
+  'songs/05MarchOfTheWoodenSoldiers.mid',
+  'songs/16OldFrenchSong.mid',
+  'songs/op840-1.mid',
+  'songs/SchumannOp15No07.mid',
+  'songs/chopin_valse_op64_no1.mid',
+  'songs/w10-h-moll-cfi.mid',
+  'songs/Chop-28-20.mid',
+  'songs/debussy_Ste_Bergamesq_Clair.mid',
+  'songs/debussy_Arabesque_1.mid',
+  'songs/no_1.mid',
+  'songs/LiederOhneWorte_-_Op30_No6.mid',
+  'songs/Dans_l_antre_du_roi_de_la_montagne.mid',
+  'songs/entertainer.mid',
+  'songs/maple.mid',
   'manifest.webmanifest',
   'icons/icon-192.png',
   'icons/icon-512.png',

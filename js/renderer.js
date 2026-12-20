@@ -1,8 +1,9 @@
 // Dessin des notes qui tombent et du clavier (canvas).
 
-const NAMES = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+import { noteName, pcName } from './names.js';
+
+export { noteName };
 export const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
-export const noteName = (m) => `${NAMES[m % 12]}${Math.floor(m / 12) - 2}`; // Do3 = do central
 
 const FONT = '-apple-system, "SF Pro Text", "Segoe UI Variable Text", system-ui, sans-serif';
 
@@ -54,6 +55,8 @@ export class Renderer {
     this.ctx = canvas.getContext('2d');
     this.lookahead = 3; // secondes de morceau visibles au-dessus du clavier
     this.showNames = true;
+    this.showFingers = true;
+    this.noteRects = []; // rectangles des notes dessinées (toucher une note pour son doigté)
     this.range = { lo: 36, hi: 96 };
     this.topInset = 0; // hauteur des barres translucides au-dessus du canvas
     this.clipTop = 0; // rien n'est dessiné au-dessus (partition affichée)
@@ -106,18 +109,31 @@ export class Renderer {
 
     // Fond pré-calculé
     const ctx = this.ctx;
+    const bd = this.backdrop || { stops: ['#05060a', '#0b0d18', '#141830'], glow: 'rgba(94,92,230,0.16)' };
     this.bg = ctx.createLinearGradient(0, 0, 0, this.kbTop);
-    this.bg.addColorStop(0, '#05060a');
-    this.bg.addColorStop(0.55, '#0b0d18');
-    this.bg.addColorStop(1, '#141830');
+    this.bg.addColorStop(0, bd.stops[0]);
+    this.bg.addColorStop(0.55, bd.stops[1]);
+    this.bg.addColorStop(1, bd.stops[2]);
     this.vignette = ctx.createRadialGradient(this.w / 2, this.kbTop, 0, this.w / 2, this.kbTop, Math.max(this.w, this.kbTop) * 0.8);
-    this.vignette.addColorStop(0, 'rgba(94,92,230,0.16)');
-    this.vignette.addColorStop(1, 'rgba(94,92,230,0)');
+    this.vignette.addColorStop(0, bd.glow);
+    this.vignette.addColorStop(1, bd.glow.replace(/[\d.]+\)$/, '0)'));
   }
 
   keyCenter(m) {
     const k = this.keys.get(m);
     return k ? k.x + k.w / 2 : null;
+  }
+
+  // Note dessinée sous le point touché (la plus proche du clavier en cas de chevauchement)
+  noteAt(x, y) {
+    let best = null;
+    for (const r of this.noteRects) {
+      const slack = Math.max(0, (14 - r.w) / 2);
+      if (x >= r.x - slack && x <= r.x + r.w + slack && y >= r.y - 6 && y <= r.y + r.h + 6) {
+        if (!best || r.y > best.y) best = r;
+      }
+    }
+    return best?.note || null;
   }
 
   keyAt(x, y) {
@@ -250,10 +266,11 @@ export class Renderer {
     const pps = this.pps;
     const horizon = s.time + kbTop / pps + 0.1;
     if (s.ghosts) this.drawGhosts(s, pps, horizon);
+    this.noteRects = [];
 
     for (const n of s.notes) {
       if (n.start > horizon) break;
-      if (n.end < s.time - 0.05) continue;
+      if (n.end < s.time - 0.05 || n.hidden) continue;
       const k = this.keys.get(n.midi);
       if (!k) continue;
 
@@ -302,15 +319,43 @@ export class Renderer {
         ctx.stroke();
       }
 
-      if (this.showNames && practiced && nw >= 16 && hgt >= 22) {
+      const fingered = !!n.finger && (this.showFingers || s.fingerEdit) && (practiced || s.fingerEdit);
+      // Note courte : le doigté remplace le nom de la note
+      const named = this.showNames && practiced && nw >= 16 && hgt >= 22 && !(fingered && hgt < 40);
+      if (named) {
         ctx.fillStyle = 'rgba(255,255,255,0.95)';
         ctx.font = `600 ${Math.min(12, nw * 0.36)}px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
         ctx.shadowColor = 'rgba(0,0,0,0.35)';
         ctx.shadowBlur = 3;
-        ctx.fillText(NAMES[n.midi % 12], x + nw / 2, yBottom - 5);
+        ctx.fillText(pcName(n.midi), x + nw / 2, yBottom - 5);
         ctx.shadowBlur = 0;
+      }
+      this.noteRects.push({ note: n, x, y, w: nw, h: hgt });
+
+      // Doigté : pastille numérotée (dans la note, ou juste au-dessus si elle est trop courte)
+      if (fingered) {
+        const rad = Math.max(6, Math.min(9, nw * 0.4));
+        const room = hgt - (named ? 22 : 4);
+        const cy = room >= rad * 2 + 4 ? yBottom - (named ? 22 : 4) - rad : y - rad - 3;
+        const cx = x + nw / 2;
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = c.bottom;
+        ctx.font = `700 ${Math.round(rad * 1.3)}px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(n.finger), cx, cy + 0.5);
+      }
+      if (s.selectedNote === n) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#FFD60A';
+        ctx.lineWidth = 2.5;
+        roundRect(ctx, x - 2, y - 2, nw + 4, hgt + 4, r + 2);
+        ctx.stroke();
       }
     }
     ctx.globalAlpha = 1;

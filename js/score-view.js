@@ -1,5 +1,6 @@
 // Affichage de la partition défilante (grande portée), synchronisée avec la lecture.
-import { secAt, beatAt, keyAt, keySignatureSteps, spelledName } from './score.js';
+import { secAt, beatAt, keyAt, keySignatureSteps } from './score.js';
+import { spelledLabel } from './names.js';
 import {
   STAFF, stepY, drawStaff, drawLedgers, drawHead, headRx, drawStem, drawFlags, drawBeam,
   drawAccidental, accidentalWidth, drawDot, drawRest, drawClef, drawKeySignature, drawTimeSignature,
@@ -9,7 +10,8 @@ const FONT = '-apple-system, "SF Pro Text", "Segoe UI Variable Text", system-ui,
 const INK = '#1d1d1f';
 const PAPER = '#fbfaf7';
 const MUTED = '#a1a1a6';
-const COLORS = { R: '#0a6fe0', L: '#e2571c', A: '#8e8e93' };
+export const SCORE_COLORS = { R: '#0a6fe0', L: '#e2571c', A: '#8e8e93' };
+const COLORS = SCORE_COLORS;
 const HIT = '#1f9d4c';
 const MISS = '#e5362c';
 const FLAG_COUNT = { 8: 1, 16: 2, 32: 3 };
@@ -20,6 +22,7 @@ export class ScoreView {
     this.ctx = canvas.getContext('2d');
     this.score = null;
     this.showNames = false;
+    this.showFingers = true;
     this.resize();
   }
 
@@ -361,10 +364,31 @@ export class ScoreView {
         ctx.font = `600 ${Math.max(9, sp * 0.95)}px ${FONT}`;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(spelledName(hd.spelling), hx + g.rx + sp * (it.value.dots ? 1.1 : 0.35), hd._y + (g.up ? sp * 0.05 : -sp * 0.05));
+        ctx.fillText(spelledLabel(hd.spelling), hx + g.rx + sp * (it.value.dots ? 1.1 : 0.35), hd._y + (g.up ? sp * 0.05 : -sp * 0.05));
       }
       // Liaison vers la suite de la note
       if (hd.tieTo) this.drawTie(hd, g, hd.tieTo, clef, X, color);
+    }
+    // Doigtés : du côté opposé à la hampe, le chiffre du haut pour la note la plus aiguë
+    if (this.showFingers) {
+      const fingered = g.heads.filter((hd) => hd.note?.finger && !hd.tied).sort((a, b) => a._y - b._y);
+      if (fingered.length) {
+        const fs = Math.max(9, sp * 1.05);
+        const line = fs * 0.95;
+        const ys = g.heads.map((hd) => hd._y);
+        const above = !g.up || !it.stem;
+        const staffTop = g.top;
+        const staffBottom = g.top + sp * 4;
+        let y0 = above ? Math.min(...ys, staffTop) - sp * 1.1 - (fingered.length - 1) * line : Math.max(...ys, staffBottom) + sp * 1.1;
+        ctx.font = `700 ${fs}px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const hd of fingered) {
+          ctx.fillStyle = this.colorFor(hd.note, s, passed) === INK ? '#3a3a3c' : this.colorFor(hd.note, s, passed);
+          ctx.fillText(String(hd.note.finger), g.x, y0);
+          y0 += line;
+        }
+      }
     }
     // Hampe (et crochets si la note n'est pas ligaturée)
     if (it.stem) {

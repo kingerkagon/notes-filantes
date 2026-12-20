@@ -1,13 +1,14 @@
 // Modèle de morceau : notes avec attribution de main.
 // Valeurs d'attribution d'une partie :
 //   R = main droite, L = main gauche, S = séparer à Do3 (droite au-dessus),
-//   A = accompagnement (joué automatiquement), M = muet (ignoré)
+//   A = accompagnement (joué automatiquement), H = accompagnement joué mais caché, M = muet (ignoré)
 
 export const ASSIGN_LABELS = {
   R: 'Main droite',
   L: 'Main gauche',
   S: 'Les deux mains (séparer à Do3)',
   A: 'Accompagnement (joué par l’appli)',
+  H: 'Accompagnement caché (entendu, pas affiché)',
   M: 'Ignorer',
 };
 
@@ -45,8 +46,10 @@ export function buildSong(name, parts, assign) {
     const a = assign[i];
     if (a === 'M') return;
     for (const n of part.notes) {
-      const hand = a === 'S' ? (n.midi >= 60 ? 'R' : 'L') : a;
-      notes.push({ ...n, hand, hit: false, missed: false });
+      const hand = a === 'S' ? (n.midi >= 60 ? 'R' : 'L') : a === 'H' ? 'A' : a;
+      const note = { ...n, hand, part: i, hit: false, missed: false };
+      if (a === 'H') note.hidden = true;
+      notes.push(note);
     }
   });
   notes.sort((x, y) => x.start - y.start || x.midi - y.midi);
@@ -61,6 +64,46 @@ export function buildSong(name, parts, assign) {
     duration = Math.max(duration, n.end);
   }
   return { name, notes, minMidi, maxMidi, duration, firstStart: notes[0].start };
+}
+
+// --- Doigtés ajoutés par l'utilisateur ---
+// Clé d'une note, stable d'une ouverture à l'autre : piste, début (ms) et hauteur
+export const fingerKey = (n) => `${n.part ?? 0}:${Math.round(n.start * 1000)}:${n.midi}`;
+
+// Applique les doigtés enregistrés (0 = doigté du fichier effacé)
+export function applyFingers(song, fingers) {
+  if (!fingers) return;
+  for (const n of song.notes) {
+    const f = fingers[fingerKey(n)];
+    if (f === undefined) continue;
+    if (f) n.finger = f;
+    else delete n.finger;
+  }
+}
+
+// --- Réglages des pistes (instrument, volume) ---
+export const INSTRUMENTS = {
+  piano: { label: 'Piano', program: 0 },
+  epiano: { label: 'Piano électrique', program: 4 },
+  harpsi: { label: 'Clavecin', program: 6 },
+  organ: { label: 'Orgue', program: 19 },
+  strings: { label: 'Cordes', program: 48 },
+  guitar: { label: 'Guitare', program: 24 },
+  bass: { label: 'Basse', program: 32 },
+  flute: { label: 'Flûte', program: 73 },
+};
+
+// Instrument par défaut d'une piste MIDI d'après son programme General MIDI
+export function defaultInstrument(program = 0) {
+  if (program < 4) return 'piano';
+  if (program < 6) return 'epiano';
+  if (program < 8) return 'harpsi';
+  if (program >= 16 && program < 24) return 'organ';
+  if (program >= 24 && program < 32) return 'guitar';
+  if (program >= 32 && program < 40) return 'bass';
+  if (program >= 40 && program < 56) return 'strings';
+  if (program >= 56 && program < 80) return 'flute';
+  return 'piano';
 }
 
 // Partition de la démo : 100 BPM, 4/4, do majeur

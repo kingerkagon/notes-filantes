@@ -1,8 +1,10 @@
 import { parseMidi } from './midi-file.js';
 import { Library, DEMO_ID } from './library.js';
-import { buildSong, guessAssignment, demoParts, demoMeta, ASSIGN_LABELS } from './song.js';
+import { buildSong, guessAssignment, demoParts, demoMeta, ASSIGN_LABELS, INSTRUMENTS, defaultInstrument, applyFingers, fingerKey } from './song.js';
 import { Player } from './player.js';
 import { Renderer, noteName, HAND_COLORS } from './renderer.js';
+import { setNaming } from './names.js';
+import { HAND_PALETTE, DEFAULT_HANDS, BACKDROPS, applyHandColor, applyBackdrop } from './theme.js';
 import { Effects } from './effects.js';
 import { CATALOG, LEVELS, catalogParts, catalogMeta, loadCatalogFile } from './catalog.js';
 import { buildScore } from './score.js';
@@ -50,9 +52,50 @@ function soundOff(midi) {
   else synth.noteOff(midi);
 }
 
+// Accompagnement : instrument et volume propres à chaque piste du morceau.
+// Sur le piano (MIDI), une piste au son de piano reste sur le canal 1 ; les autres instruments
+// passent sur leur propre canal avec un changement de programme General MIDI.
+const MIDI_CHANNELS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]; // canal 10 (batterie) évité
+const sentPrograms = { output: null, map: new Map() };
+const trackOf = (n) => player.song?.tracks?.[n.part] || null;
+function trackSoundOn(n) {
+  const tr = trackOf(n);
+  const volume = tr ? tr.volume : 1;
+  if (volume <= 0) return;
+  const instrument = tr?.instrument || 'piano';
+  const velocity = Math.max(1, Math.min(127, Math.round(n.velocity * (midi_.output ? volume : 1))));
+  if (!midi_.output) {
+    synth.noteOn(n.midi, velocity, instrument, volume);
+    return;
+  }
+  if (instrument === 'piano') {
+    midi_.send([0x90, n.midi, velocity]);
+    return;
+  }
+  const ch = MIDI_CHANNELS[(n.part || 0) % MIDI_CHANNELS.length];
+  if (sentPrograms.output !== midi_.output) {
+    sentPrograms.output = midi_.output;
+    sentPrograms.map.clear();
+  }
+  const program = INSTRUMENTS[instrument]?.program ?? 0;
+  if (sentPrograms.map.get(ch) !== program) {
+    midi_.send([0xc0 | ch, program]);
+    sentPrograms.map.set(ch, program);
+  }
+  midi_.send([0x90 | ch, n.midi, velocity]);
+}
+function trackSoundOff(n) {
+  const tr = trackOf(n);
+  if (tr && tr.volume <= 0) return;
+  const instrument = tr?.instrument || 'piano';
+  if (!midi_.output) synth.noteOff(n.midi, false, instrument);
+  else if (instrument === 'piano') midi_.send([0x80, n.midi, 0]);
+  else midi_.send([0x80 | MIDI_CHANNELS[(n.part || 0) % MIDI_CHANNELS.length], n.midi, 0]);
+}
+
 const player = new Player({
   onNoteOn(n) {
-    soundOn(n.midi, n.velocity);
+    trackSoundOn(n);
     auto.set(n.midi, n.hand);
     autoCount.set(n.midi, (autoCount.get(n.midi) || 0) + 1);
   },
@@ -61,7 +104,7 @@ const player = new Player({
     if (c <= 0) {
       autoCount.delete(n.midi);
       auto.delete(n.midi);
-      soundOff(n.midi);
+      trackSoundOff(n);
     } else autoCount.set(n.midi, c);
   },
   onEnd(stats) {
@@ -193,6 +236,7 @@ function pointerKey(e) {
   return renderer.keyAt(e.clientX - r.left, e.clientY - r.top);
 }
 canvas.addEventListener('pointerdown', (e) => {
+  if (fingerEdit.on && fingerPointerDown(e)) return;
   const m = pointerKey(e);
   if (m === null) return;
   canvas.setPointerCapture(e.pointerId);
@@ -200,6 +244,7 @@ canvas.addEventListener('pointerdown', (e) => {
   userNoteOn(m, 90, false);
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (fingerDrag && fingerDrag.id === e.pointerId) return fingerPointerMove(e);
   if (!pointers.has(e.pointerId)) return;
   const m = pointerKey(e);
   const prev = pointers.get(e.pointerId);
@@ -212,6 +257,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 const endPointer = (e) => {
+  if (fingerDrag && fingerDrag.id === e.pointerId) return fingerPointerUp(e);
   const m = pointers.get(e.pointerId);
   if (m === undefined) return;
   pointers.delete(e.pointerId);
@@ -220,14 +266,129 @@ const endPointer = (e) => {
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 
+// --- Édition des doigtés : toucher une note, puis choisir 1 à 5 ---
+const fingerEdit = { on: false, note: null };
+let fingerDrag = null; // { id, y, t0, moved, note }
+let fingerSaveTimer = 0;
+
+function setFingerEdit(on) {
+  if (on && (!player.song || !current)) {
+    toast('Ouvrez un morceau de la bibliothèque pour modifier ses doigtés.');
+    return;
+  }
+  fingerEdit.on = on;
+  fingerEdit.note = null;
+  if (on) {
+    if (player.playing) togglePlay();
+    if (view === 'score') setView('both', false);
+    $('settingsDialog').open && $('settingsDialog').close();
+  }
+  document.body.classList.toggle('finger-edit', on);
+  $('fingerBar').hidden = !on;
+  $('btnFingerPill').classList.toggle('active', on);
+  updateFingerBar();
+}
+
+function updateFingerBar() {
+  const n = fingerEdit.note;
+  for (const b of $('fingerDigits').querySelectorAll('button')) {
+    b.disabled = !n;
+    b.classList.toggle('active', !!n && +b.dataset.f === (n.finger || 0) && b.dataset.f !== '0');
+  }
+  if (n) $('fingerHint').textContent = `${noteName(n.midi)}, ${n.hand === 'L' ? 'main gauche' : n.hand === 'R' ? 'main droite' : 'accompagnement'} : choisissez le doigt (clavier : touches 1 à 5, 0 pour effacer).`;
+  else $('fingerHint').textContent = 'Touchez une note, puis son doigté (1 = pouce). Glissez sur les notes pour avancer ou reculer.';
+}
+
+function selectFingerNote(n) {
+  fingerEdit.note = n;
+  updateFingerBar();
+}
+
+function setFinger(f) {
+  const n = fingerEdit.note;
+  if (!n || !current) return;
+  if (f) n.finger = f;
+  else delete n.finger;
+  current.fingers = { ...(current.fingers || {}), [fingerKey(n)]: f };
+  clearTimeout(fingerSaveTimer);
+  fingerSaveTimer = setTimeout(() => library.put(current).catch(() => {}), 500);
+  // Note suivante de la même main, pour enchaîner rapidement
+  const notes = player.song.notes;
+  const i = notes.indexOf(n);
+  const next = f ? notes.slice(i + 1).find((x) => x.hand === n.hand && !x.hidden) : null;
+  selectFingerNote(next || n);
+  if (next) {
+    const visible = (renderer.kbTop - renderer.topInset) / renderer.pps;
+    if (next.start > player.time + visible * 0.8) player.seek(next.start - visible * 0.3);
+  }
+}
+
+function fingerPointerDown(e) {
+  const r = canvas.getBoundingClientRect();
+  const y = e.clientY - r.top;
+  if (y >= renderer.kbTop) return false; // le clavier reste jouable
+  canvas.setPointerCapture(e.pointerId);
+  fingerDrag = { id: e.pointerId, y: e.clientY, t0: player.time, moved: false, note: renderer.noteAt(e.clientX - r.left, y) };
+  return true;
+}
+function fingerPointerMove(e) {
+  const dy = e.clientY - fingerDrag.y;
+  if (Math.abs(dy) > 8) fingerDrag.moved = true;
+  // Glisser vers le bas fait avancer le morceau (les notes descendent vers le clavier)
+  if (fingerDrag.moved) player.seek(fingerDrag.t0 + dy / renderer.pps);
+}
+function fingerPointerUp() {
+  if (!fingerDrag.moved) selectFingerNote(fingerDrag.note);
+  fingerDrag = null;
+}
+
+$('fingerDigits').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-f]');
+  if (b) setFinger(+b.dataset.f);
+});
+$('btnFingerDone').onclick = () => setFingerEdit(false);
+$('btnFingerPill').onclick = () => setFingerEdit(!fingerEdit.on);
+$('btnSongFingers').onclick = () => setFingerEdit(true);
+$('btnSongTracks').onclick = () => {
+  if (!current) return;
+  $('settingsDialog').close();
+  editTracks(current);
+};
+window.addEventListener('keydown', (e) => {
+  if (!fingerEdit.on || !fingerEdit.note || document.querySelector('dialog[open]')) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return;
+  const f = '012345'.indexOf(e.key);
+  if (f < 0 && e.key !== 'Backspace' && e.key !== 'Delete') return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  setFinger(f < 0 ? 0 : f);
+}, true);
+// Outils du morceau (réglages) : disponibles pour un morceau de la bibliothèque
+function updateSongTools() {
+  const ok = !!(player.song && current);
+  $('btnSongTracks').disabled = !ok;
+  $('btnSongFingers').disabled = !ok;
+  $('btnFingerPill').disabled = !ok;
+  $('songToolsHint').hidden = ok;
+}
+
 // --- Choix des pistes ---
 let pendingTracks = null; // { parts, resolve }
 
-// Affiche les pistes et renvoie l'attribution choisie (ou null si annulé).
-function chooseTracks(parts, assign, okLabel = 'Commencer') {
+// Réglages des pistes d'un morceau : instrument (programme du fichier par défaut) et volume
+function trackSettings(parts, saved) {
+  return parts.map((p, i) => ({
+    instrument: INSTRUMENTS[saved?.[i]?.instrument] ? saved[i].instrument : defaultInstrument(p.program),
+    volume: typeof saved?.[i]?.volume === 'number' ? saved[i].volume : 1,
+  }));
+}
+
+// Affiche les pistes et renvoie { assign, tracks } (attribution, instruments et volumes), ou null si annulé.
+function chooseTracks(parts, assign, okLabel = 'Commencer', saved = null) {
   $('tracksOk').textContent = okLabel;
   const list = $('tracksList');
   list.innerHTML = '';
+  const tracks = trackSettings(parts, saved);
   parts.forEach((p, i) => {
     let lo = 127, hi = 0;
     for (const n of p.notes) {
@@ -239,13 +400,36 @@ function chooseTracks(parts, assign, okLabel = 'Commencer') {
     row.innerHTML = `
       <div>
         <div class="name"></div>
-        <div class="meta">${p.instrument} · ${p.notes.length} notes · ${noteName(lo)} → ${noteName(hi)}</div>
+        <div class="meta">${esc(p.instrument)} · ${p.notes.length} notes · ${noteName(lo)} → ${noteName(hi)}</div>
       </div>
-      <select data-index="${i}">
+      <select data-index="${i}" class="t-assign" aria-label="Rôle de la piste">
         ${Object.entries(ASSIGN_LABELS).map(([k, label]) => `<option value="${k}">${label}</option>`).join('')}
-      </select>`;
+      </select>
+      <div class="track-sound">
+        <select class="t-inst" aria-label="Instrument de l’accompagnement">
+          ${Object.entries(INSTRUMENTS).map(([k, x]) => `<option value="${k}">${x.label}</option>`).join('')}
+        </select>
+        <label class="t-vol"><span>Volume</span><input type="range" min="0" max="1" step="0.05" aria-label="Volume de la piste"></label>
+      </div>`;
     row.querySelector('.name').textContent = p.name;
-    row.querySelector('select').value = assign[i];
+    row.querySelector('.t-assign').value = assign[i];
+    const inst = row.querySelector('.t-inst');
+    const vol = row.querySelector('.t-vol input');
+    inst.value = tracks[i].instrument;
+    vol.value = tracks[i].volume;
+    paintRange(vol);
+    // Aperçu du son : une note au milieu de la tessiture de la piste (synthé intégré)
+    const preview = () => {
+      const m = Math.round((lo + hi) / 2);
+      synth.noteOn(m, 90, inst.value, +vol.value);
+      setTimeout(() => synth.noteOff(m, false, inst.value), 450);
+    };
+    inst.addEventListener('change', preview);
+    vol.addEventListener('input', () => paintRange(vol));
+    vol.addEventListener('change', preview);
+    const sync = () => row.classList.toggle('silent-role', row.querySelector('.t-assign').value === 'M');
+    row.querySelector('.t-assign').addEventListener('change', sync);
+    sync();
     list.append(row);
   });
   $('tracksDialog').returnValue = '';
@@ -255,8 +439,10 @@ function chooseTracks(parts, assign, okLabel = 'Commencer') {
 
 $('tracksDialog').addEventListener('close', () => {
   const ok = $('tracksDialog').returnValue === 'ok';
-  const assign = [...$('tracksList').querySelectorAll('select')].map((s) => s.value);
-  pendingTracks?.resolve(ok ? assign : null);
+  const rows = [...$('tracksList').querySelectorAll('.track')];
+  const assign = rows.map((r) => r.querySelector('.t-assign').value);
+  const tracks = rows.map((r) => ({ instrument: r.querySelector('.t-inst').value, volume: +r.querySelector('.t-vol input').value }));
+  pendingTracks?.resolve(ok ? { assign, tracks } : null);
   pendingTracks = null;
 });
 
@@ -305,6 +491,8 @@ async function openEntry(entry) {
     if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
     const song = buildSong(entry.title, parts, entry.assign);
     song.meta = meta;
+    song.tracks = trackSettings(parts, entry.tracks);
+    applyFingers(song, entry.fingers);
     current = entry;
     loadSong(song);
     applySettings(entry.settings);
@@ -450,9 +638,10 @@ async function importFiles(files) {
         return openEntry(await library.get(entry.id));
       }
       const parts = sourceOf(entry).parts;
-      const assign = await chooseTracks(parts, guessAssignment(parts));
-      if (!assign) return;
-      entry.assign = assign;
+      const chosen = await chooseTracks(parts, guessAssignment(parts));
+      if (!chosen) return;
+      entry.assign = chosen.assign;
+      entry.tracks = chosen.tracks;
       await library.put(entry);
       await openEntry(entry);
     } catch (e) {
@@ -811,10 +1000,11 @@ async function renameEntry(e) {
 async function editTracks(e) {
   try {
     const parts = partsOf(e);
-    const assign = await chooseTracks(parts, e.assign || guessAssignment(parts), 'Enregistrer');
-    if (!assign) return;
-    buildSong(e.title, parts, assign); // vérifie qu'il reste des notes
-    e.assign = assign;
+    const chosen = await chooseTracks(parts, e.assign || guessAssignment(parts), 'Enregistrer', e.tracks);
+    if (!chosen) return;
+    buildSong(e.title, parts, chosen.assign); // vérifie qu'il reste des notes
+    e.assign = chosen.assign;
+    e.tracks = chosen.tracks;
     await library.put(e);
     if (current?.id === e.id) await openEntry(e);
     else renderLibrary();
@@ -838,6 +1028,7 @@ async function deleteEntry(e) {
 }
 
 function showLibrary(show = true) {
+  if (show && fingerEdit.on) setFingerEdit(false);
   $('library').hidden = !show;
   document.body.classList.toggle('in-library', show);
   syncLayout();
@@ -890,6 +1081,7 @@ function saveSettings() {
 }
 
 function loadSong(song) {
+  if (fingerEdit.on) setFingerEdit(false);
   dropReview();
   stopFreePlay();
   if (ramp.on) stopRamp();
@@ -913,6 +1105,7 @@ function loadSong(song) {
   $('durationLabel').textContent = fmt(song.duration);
   updatePlayButton();
   updateStats();
+  queueMicrotask(updateSongTools); // `current` est fixé juste après le chargement
 }
 
 $('fileInput').addEventListener('change', (e) => {
@@ -936,6 +1129,7 @@ window.addEventListener('drop', (e) => {
 // --- Commandes de lecture ---
 function togglePlay() {
   if (!player.song) return;
+  if (fingerEdit.on && !player.playing) setFingerEdit(false);
   synth.ensure(); // le son doit être activé par un geste de l'utilisateur
   if (player.playing) {
     player.pause();
@@ -1192,7 +1386,10 @@ function updateMidiStatus() {
 }
 
 $('midiStatus').onclick = () => $('settingsDialog').showModal();
-$('btnSettings').onclick = () => $('settingsDialog').showModal();
+$('btnSettings').onclick = () => {
+  updateSongTools();
+  $('settingsDialog').showModal();
+};
 $('btnReconnect').onclick = () => midi_.connect();
 $('outputSelect').addEventListener('change', (e) => {
   player.stopAuto();
@@ -1205,6 +1402,22 @@ $('volume').addEventListener('input', (e) => {
 });
 $('showNames').addEventListener('change', (e) => (renderer.showNames = e.target.checked));
 $('scoreNames').addEventListener('change', (e) => (scoreView.showNames = e.target.checked));
+$('showFingers').addEventListener('change', (e) => {
+  renderer.showFingers = e.target.checked;
+  scoreView.showFingers = e.target.checked;
+});
+$('noteNaming').addEventListener('change', (e) => setNaming(e.target.value === 'letters'));
+
+// Apparence : couleur des mains et décor
+for (const hand of ['R', 'L']) {
+  const sel = $(`color${hand}`);
+  sel.innerHTML = Object.entries(HAND_PALETTE).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('');
+  sel.value = DEFAULT_HANDS[hand];
+  sel.addEventListener('change', () => applyHandColor(hand, sel.value));
+  applyHandColor(hand, sel.value);
+}
+$('backdrop').innerHTML = Object.entries(BACKDROPS).map(([k, b]) => `<option value="${k}">${b.label}</option>`).join('');
+$('backdrop').addEventListener('change', () => applyBackdrop(renderer, $('backdrop').value));
 $('lookahead').addEventListener('input', (e) => {
   renderer.lookahead = +e.target.value;
   paintRange(e.target);
@@ -3364,7 +3577,7 @@ function applyKeyboardRange() {
 $('fullKeyboard').addEventListener('change', applyKeyboardRange);
 
 // Réglages généraux mémorisés sur l'appareil d'une session à l'autre
-const PREFS = ['fullKeyboard', 'showNames', 'scoreNames', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+const PREFS = ['fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {
@@ -3387,7 +3600,10 @@ function loadPrefs() {
 }
 function savePrefs() {
   const prefs = {};
-  for (const id of PREFS) prefs[id] = $(id).type === 'checkbox' ? $(id).checked : +$(id).value;
+  for (const id of PREFS) {
+    const el = $(id);
+    prefs[id] = el.type === 'checkbox' ? el.checked : Number.isNaN(+el.value) ? el.value : +el.value;
+  }
   prefs.view = userView;
   prefs.metronome = metro.on;
   try {
@@ -3531,6 +3747,8 @@ function frame(now) {
     expected,
     waiting: player.waiting,
     loop: player.loopActive ? player.loop : null,
+    fingerEdit: fingerEdit.on,
+    selectedNote: fingerEdit.note,
   }, fxOn() ? effects : null);
 
   if (!$('scoreWrap').hidden && scoreFor) {

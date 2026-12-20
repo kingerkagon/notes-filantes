@@ -2,7 +2,9 @@ import { readFileSync } from 'fs';
 // Tests sans dépendance : node tests/run-tests.js
 import assert from 'assert';
 import { parseMidi } from '../js/midi-file.js';
-import { buildSong, guessAssignment, demoParts } from '../js/song.js';
+import { buildSong, guessAssignment, demoParts, applyFingers, fingerKey, defaultInstrument, INSTRUMENTS } from '../js/song.js';
+import { noteName, pcName, spelledLabel, setNaming } from '../js/names.js';
+import { voice } from '../js/catalog.js';
 import { Player } from '../js/player.js';
 import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
 import { writeMidi } from '../js/midi-writer.js';
@@ -1028,6 +1030,49 @@ test('enregistreur : notes, pédale et silence du début retiré', () => {
   const { parts } = parseMidi(writeMidi([{ notes: out.notes, controls: out.controls }]).buffer);
   assert.ok(Math.abs(parts[0].notes[0].end - 2.5) < 0.002, 'do prolongé par la pédale');
   assert.strictEqual(new Recorder(() => 0).stop(), null);
+});
+
+test('doigtés : syntaxe du catalogue, clés stables, doigtés enregistrés', () => {
+  const v = voice('E4_3:1 C3_5+G3_1:2 R:1 D4', 0.5).notes;
+  assert.deepStrictEqual(v.map((n) => n.finger), [3, 5, 1, undefined]);
+  assert.throws(() => voice('E4_6:1', 0.5));
+  const song = buildSong('t', [
+    { name: 'a', program: 0, instrument: 'Piano', notes: [{ midi: 64, velocity: 80, start: 0, end: 0.5, finger: 2 }, { midi: 65, velocity: 80, start: 0.5, end: 1 }] },
+    { name: 'b', program: 0, instrument: 'Piano', notes: [{ midi: 48, velocity: 80, start: 0, end: 1 }] },
+  ], ['R', 'L']);
+  const [c, e, f] = song.notes;
+  assert.strictEqual(c.part, 1);
+  assert.strictEqual(fingerKey(e), '0:0:64');
+  applyFingers(song, { [fingerKey(e)]: 0, [fingerKey(f)]: 4, [fingerKey(c)]: 5 });
+  assert.strictEqual(e.finger, undefined, 'doigté du fichier effacé');
+  assert.strictEqual(f.finger, 4);
+  assert.strictEqual(c.finger, 5);
+});
+
+test('pistes : accompagnement caché, instrument par défaut', () => {
+  const song = buildSong('t', [
+    { name: 'a', program: 0, instrument: 'Piano', notes: [{ midi: 64, velocity: 80, start: 0, end: 0.5 }] },
+    { name: 'b', program: 48, instrument: 'Cordes', notes: [{ midi: 48, velocity: 80, start: 0, end: 1 }] },
+  ], ['R', 'H']);
+  const hidden = song.notes.find((n) => n.part === 1);
+  assert.strictEqual(hidden.hand, 'A');
+  assert.strictEqual(hidden.hidden, true);
+  buildScore(song, defaultMeta()); // la piste cachée n'est pas sur la partition, et rien ne plante
+  assert.strictEqual(defaultInstrument(0), 'piano');
+  assert.strictEqual(defaultInstrument(48), 'strings');
+  assert.strictEqual(defaultInstrument(33), 'bass');
+  for (const k of Object.values(INSTRUMENTS)) assert.ok(k.program >= 0 && k.program < 128);
+});
+
+test('noms des notes : solfège ou lettres', () => {
+  assert.strictEqual(noteName(60), 'Do3');
+  assert.strictEqual(pcName(61), 'Do♯');
+  setNaming(true);
+  assert.strictEqual(noteName(60), 'C4');
+  assert.strictEqual(noteName(69), 'A4');
+  assert.strictEqual(spelledLabel({ letter: 6, alter: -1 }), 'B♭');
+  setNaming(false);
+  assert.strictEqual(spelledLabel({ letter: 3, alter: 1 }), 'Fa♯');
 });
 
 for (const [name, fn] of queue) {

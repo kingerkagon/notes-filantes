@@ -301,8 +301,8 @@ body.recording .song-title { display: none; }
 }
 .segmented button:disabled { opacity: 0.35; cursor: default; }
 .swatch { width: 8px; height: 8px; border-radius: 50%; }
-.swatch.left { background: linear-gradient(135deg, #ffb340, #ff6b2c); }
-.swatch.right { background: linear-gradient(135deg, #64d2ff, #0a84ff); }
+.swatch.left { background: linear-gradient(135deg, var(--hand-L-top, #ffb340), var(--hand-L, #ff6b2c)); }
+.swatch.right { background: linear-gradient(135deg, var(--hand-R-top, #64d2ff), var(--hand-R, #0a84ff)); }
 
 /* ---------- Curseurs ---------- */
 input[type="range"] {
@@ -746,6 +746,11 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 .track .name { font-weight: 600; overflow-wrap: anywhere; }
 .track .meta { font-size: 12.5px; color: var(--label-2); }
 .track select { height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--fill); }
+.track-sound { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+.track-sound .t-inst { flex: none; min-width: 150px; }
+.t-vol { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--label-2); }
+.t-vol input { flex: 1; }
+.track.silent-role .track-sound { display: none; }
 
 .midi-info { font-size: 14px; }
 .midi-info ul { margin: 4px 0 0; padding-left: 20px; }
@@ -1280,8 +1285,8 @@ body.in-editor .chrome { display: none; }
 .ed-title h2 { margin: 0; font: 700 18px var(--font-display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed-actions { display: flex; gap: 8px; }
 .ed-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ed-tools .btn.hand-r:not(:disabled) { color: #64d2ff; }
-.ed-tools .btn.hand-l:not(:disabled) { color: #ffb340; }
+.ed-tools .btn.hand-r:not(:disabled) { color: var(--hand-R-top, #64d2ff); }
+.ed-tools .btn.hand-l:not(:disabled) { color: var(--hand-L-top, #ffb340); }
 .ed-info { font: 500 13px var(--font); color: var(--label-2); margin-left: 4px; }
 .ed-spacer { flex: 1; }
 .ed-panel {
@@ -1357,4 +1362,42 @@ body.improv .free-chord, body.in-library .improv-bar { display: none !important;
 @media (max-width: 640px) {
   .ib-chord b { font-size: 26px; }
   .ib-legend { display: none; }
+}
+
+/* ---------- Édition des doigtés ---------- */
+.finger-bar {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--notes-top, var(--chrome-h)) + 12px);
+  z-index: 7;
+  width: min(520px, calc(100% - 24px));
+  transform: translateX(-50%);
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: rgba(28, 28, 30, 0.86);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+  animation: fadeIn 0.25s var(--ease);
+}
+.fb-hint { margin: 0 0 8px; font-size: 13px; color: var(--label-2); text-align: center; }
+.fb-row { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.fb-digits { display: flex; gap: 6px; }
+.fb-digits button {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fill);
+  font: 700 17px var(--font);
+  cursor: pointer;
+}
+.fb-digits button:disabled { opacity: 0.35; cursor: default; }
+.fb-digits button.active { background: #fff; color: #000; }
+.fb-digits .fb-clear { font-size: 14px; }
+body.finger-edit .combo, body.finger-edit #waitBanner { display: none; }
+#btnFingerPill.active { background: var(--yellow); color: #000; }
+@media (max-height: 520px) {
+  .fb-hint { display: none; }
+  .fb-digits button { width: 34px; height: 34px; font-size: 15px; }
 }

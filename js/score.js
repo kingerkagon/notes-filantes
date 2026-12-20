@@ -236,7 +236,7 @@ export function staffOf(n) {
  */
 export function buildScore(song, metaIn) {
   const meta = { ...(metaIn && metaIn.tempo?.length ? metaIn : defaultMeta()) };
-  const notes = song.notes.filter((n) => n.hand !== 'M');
+  const notes = song.notes.filter((n) => n.hand !== 'M' && !n.hidden);
   if (!meta.key?.length) meta.key = [{ beat: 0, sf: estimateKey(notes), minor: false }];
 
   // Positions en temps, quantifiées sur une grille fine (1/24 de noire) ou au seizième pour un jeu enregistré

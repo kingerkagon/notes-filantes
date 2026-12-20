@@ -53,6 +53,14 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Boucle A → B** sur un passage difficile, avec compteur de tours et accélération progressive
   optionnelle (+5 % par tour sans faute, jusqu'à 100 %)
 - Score : notes justes, fausses, ratées
+- **Doigtés** : chiffres sur les notes qui tombent et sur la partition (lus dans les partitions MusicXML,
+  écrits pour les airs du catalogue), et mode « Doigtés » pour les ajouter ou les corriger : toucher une note,
+  puis 1 à 5 (glisser sur les notes pour avancer dans le morceau)
+- **Pistes** : pour chaque piste, instrument de l'accompagnement (piano, piano électrique, clavecin, orgue,
+  cordes, guitare, basse, flûte), volume, et accompagnement caché (entendu mais pas affiché)
+- **Nom des notes** en solfège (Do, Ré, Mi) ou en lettres (C, D, E)
+- **Apparence** : couleur de chaque main et décor derrière les notes
+- **Barre du haut réductible** (téléphone en paysage) : seules la lecture et la progression restent visibles
 - Entrées : piano MIDI (USB ou Bluetooth), clavier d'ordinateur, écran tactile
 - Son de l'accompagnement : synthé intégré ou directement sur le piano
 - Fonctionne hors ligne une fois installée
@@ -138,3 +146,26 @@ Les morceaux avancés du catalogue (dossier `songs/`) sont des fichiers MIDI du
 | Beethoven, Sonate « Clair de lune », 1er mvt ([n° 276](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=276)) | Stewart Holmes | CC BY-SA 2.5 |
 | Chopin, Nocturne op. 9 n° 2 ([n° 1590](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1590)) | Renato Biolcati Rinaldi | CC BY-SA 3.0 |
 | Mozart, Marche turque K. 331 ([n° 108](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108)) | Rune Zedeler, Chris Sawer | Domaine public |
+| Bach, Menuet en la mineur (BWV Anh. 120) ([n° 1612](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1612)) | Allen Garvin | Domaine public |
+| Bach, Petit prélude en do majeur (BWV 924) ([n° 978](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=978)) | JD Erickson | CC BY-SA 3.0 |
+| Schumann, Mélodie (Album pour la jeunesse, op. 68 n° 1) ([n° 647](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=647)) | Philippe Hézaine | CC BY-SA 2.5 |
+| Schumann, Le Cavalier sauvage (op. 68 n° 8) ([n° 655](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=655)) | Philippe Hézaine | CC BY-SA 2.5 |
+| Schumann, Le Gai Laboureur (op. 68 n° 10) ([n° 659](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=659)) | Philippe Hézaine | CC BY-SA 2.5 |
+| Burgmüller, La Candeur (op. 100 n° 1) ([n° 202](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=202)) | Bas Wassink | Domaine public |
+| Burgmüller, L’Arabesque (op. 100 n° 2) ([n° 203](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=203)) | Bas Wassink | Domaine public |
+| Burgmüller, Ballade (op. 100 n° 15) ([n° 227](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=227)) | Bas Wassink | Domaine public |
+| Tchaïkovski, Prière du matin (Album pour enfants, op. 39 n° 1) ([n° 2032](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2032)) | Rem Zolotykh | Domaine public |
+| Tchaïkovski, Marche des soldats de bois (op. 39 n° 5) ([n° 1806](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1806)) | Anonyme | Domaine public |
+| Tchaïkovski, Vieille chanson française (op. 39 n° 16) ([n° 2080](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2080)) | David McNamara | Domaine public |
+| Czerny, Étude mélodique (op. 840 n° 1) ([n° 2146](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2146)) | Manuela | Domaine public |
+| Schumann, Rêverie (Scènes d’enfants, op. 15 n° 7) ([n° 504](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=504)) | Ying-Chun Liu | Domaine public |
+| Chopin, Valse « Minute » (op. 64 n° 1) ([n° 483](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=483)) | Magnus Lewis-Smith | Domaine public |
+| Chopin, Valse en si mineur (op. 69 n° 2) ([n° 511](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=511)) | Roland Goretzki | Domaine public |
+| Chopin, Prélude en do mineur (op. 28 n° 20) ([n° 472](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=472)) | Magnus Lewis-Smith | Domaine public |
+| Debussy, Clair de lune (Suite bergamasque) ([n° 1778](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1778)) | Keith OHara | Domaine public |
+| Debussy, Première Arabesque ([n° 1777](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1777)) | Keith OHara | Domaine public |
+| Satie, Gnossienne n° 1 ([n° 2035](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2035)) | Knute Snortum | CC BY-SA 4.0 |
+| Mendelssohn, Chant du gondolier vénitien (Romance sans paroles, op. 30 n° 6) ([n° 1741](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1741)) | Ryan Prince | Domaine public |
+| Grieg, Dans l’antre du roi de la montagne (Peer Gynt) ([n° 1888](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1888)) | Coyau | Domaine public |
+| Joplin, The Entertainer ([n° 263](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=263)) | Chris Sawer | Domaine public |
+| Joplin, Maple Leaf Rag ([n° 23](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=23)) | Chris Sawer | Domaine public |

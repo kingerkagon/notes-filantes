@@ -3,8 +3,8 @@
 // la faire glisser la déplace (ou l'allonge par son bord droit). En mode « Ajouter », toucher un espace vide crée une note.
 
 import { HAND_COLORS } from './renderer.js';
+import { pcName } from './names.js';
 
-const NAMES = ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 const KEYS_W = 46; // colonne du clavier à gauche
 const RULER_H = 24; // règle des mesures en haut
@@ -409,7 +409,7 @@ export class NoteEditor {
         ctx.font = `600 ${Math.min(11, this.rowH - 4)}px system-ui, sans-serif`;
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
-        ctx.fillText(NAMES[n.midi % 12], Math.max(KEYS_W, x1) + 4, y + this.rowH / 2);
+        ctx.fillText(pcName(n.midi), Math.max(KEYS_W, x1) + 4, y + this.rowH / 2);
       }
     }
     if (this.playhead !== null) {
