@@ -759,8 +759,20 @@ async function importAudio(file) {
   }
 }
 
+// Un fichier MIDI se reconnaît à son contenu : selon l'appareil, son type est « audio/mid »,
+// inconnu ou faux, et son nom peut avoir perdu son extension.
+async function markMidi(file) {
+  try {
+    if (!isMidi(await file.slice(0, 12).arrayBuffer())) return file;
+  } catch {
+    return file; // illisible : l'import le signalera
+  }
+  const name = /\.(midi?|kar)$/i.test(file.name) ? file.name : `${file.name}.mid`;
+  return new File([file], name, { type: 'audio/midi' });
+}
+
 async function importFiles(files) {
-  files = [...files];
+  files = await Promise.all([...files].map(markMidi));
   if (!files.length) return;
   // Morceaux envoyés depuis un autre appareil, ou sauvegarde complète
   const packs = files.filter(isPackFile);
@@ -1298,6 +1310,9 @@ $('fileInput').addEventListener('change', (e) => {
   e.target.value = '';
   importFiles(files);
 });
+// Android grise dans son sélecteur les fichiers dont il ne connaît pas le type, souvent les .mid :
+// on y laisse tout choisir, l'import vérifie ensuite le contenu.
+if (/Android/i.test(navigator.userAgent)) $('fileInput').removeAttribute('accept');
 $('btnImport').onclick = () => $('fileInput').click();
 $('btnLibrary').onclick = () => showLibrary($('library').hidden);
 $('btnCloseLibrary').onclick = () => (!player.song && !freePlay.on ? startFreePlay() : showLibrary(false));

@@ -95,8 +95,9 @@ export function isZip(buffer) {
 }
 
 export function isMidi(buffer) {
-  const b = new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength));
-  return b[0] === 0x4d && b[1] === 0x54 && b[2] === 0x68 && b[3] === 0x64;
+  const b = new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength));
+  const tag = (i) => String.fromCharCode(...b.slice(i, i + 4));
+  return tag(0) === 'MThd' || (tag(0) === 'RIFF' && tag(8) === 'RMID');
 }
 
 const utf8 = (bytes) => new TextDecoder('utf-8').decode(bytes);

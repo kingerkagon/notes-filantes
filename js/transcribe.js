@@ -9,7 +9,7 @@ const SAMPLE_RATE = 22050; // fréquence imposée par le modèle
 export const MAX_SECONDS = 12 * 60;
 
 const AUDIO_EXT = /\.(mp3|wav|wave|m4a|aac|ogg|oga|opus|flac|webm|weba|3gp|amr)$/i;
-export const isAudioFile = (file) => (file.type.startsWith('audio/') && !/midi/i.test(file.type)) || AUDIO_EXT.test(file.name);
+export const isAudioFile = (file) => (file.type.startsWith('audio/') && !/\bmid|midi/i.test(file.type)) || AUDIO_EXT.test(file.name);
 
 // Décodage (mp3, wav, m4a…) puis conversion en mono 22 050 Hz
 export async function decodeAudio(arrayBuffer) {

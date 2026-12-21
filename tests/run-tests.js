@@ -23,7 +23,7 @@ import { Progress, addDays } from '../js/progress.js';
 import { PulseGrid, TempoRamp, pulseUnit } from '../js/metronome.js';
 import { makeBackup, readBackup, mergeEntry, mergeLocal, mergeDeleted, isDeleted, LOCAL_KEYS } from '../js/backup.js';
 import { defaultMeta } from '../js/score.js';
-import { parseMusicXml, parseXml, unzipMxl, isZip } from '../js/musicxml.js';
+import { parseMusicXml, parseXml, unzipMxl, isZip, isMidi } from '../js/musicxml.js';
 import { velocityLevel, judgeDynamic, songHasDynamics, DynamicsTrainer } from '../js/dynamics.js';
 import { chordInfo, scaleInfo, TheoryTrainer } from '../js/theory.js';
 import { EarTrainer, INTERVALS } from '../js/ear.js';
@@ -1614,6 +1614,16 @@ test('Bluetooth MIDI : verrouillage bref du téléphone', async () => {
   assert.strictEqual(connects, 5);
   assert.strictEqual(port.state, 'connected');
   assert.ok(!port.reconnecting);
+});
+
+test('import : un .mid n’est jamais pris pour un enregistrement audio', () => {
+  for (const type of ['audio/mid', 'audio/midi', 'audio/x-midi', 'audio/x-mid', 'audio/sp-midi', '']) {
+    assert.ok(!isAudioFile({ name: 'a.mid', type }), type);
+  }
+  assert.ok(isAudioFile({ name: 'a.mp3', type: 'audio/mpeg' }));
+  const buf = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0)).buffer;
+  assert.ok(isMidi(buf('MThd....')) && isMidi(buf('RIFF....RMIDdata')));
+  assert.ok(!isMidi(buf('RIFF....WAVEfmt ')) && !isMidi(buf('')));
 });
 
 for (const [name, fn] of queue) {
