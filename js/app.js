@@ -4756,19 +4756,52 @@ function fmt(sec) {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
-// Empêche la mise en veille de l'écran pendant la lecture
-let wakeLock = null;
-async function requestWakeLock() {
-  try {
-    wakeLock = await navigator.wakeLock?.request('screen');
-  } catch {
-    /* non disponible */
-  }
+// Garde l'écran allumé. Android ne compte que les touchers de l'écran comme activité, pas les notes
+// du piano : l'écran reste allumé pendant la lecture, les traitements longs, et 5 minutes après
+// la dernière note ou le dernier toucher.
+const AWAKE_MS = 5 * 60000;
+const awake = { lock: null, pending: false, busy: false, touchedAt: performance.now(), retryAt: 0, warned: false };
+function requestWakeLock() {
+  awake.busy = true;
+  awake.retryAt = 0;
+  updateWakeLock();
 }
 function releaseWakeLock() {
-  wakeLock?.release().catch(() => {});
-  wakeLock = null;
+  awake.busy = false;
+  updateWakeLock();
 }
+const wantsAwake = () =>
+  !document.hidden &&
+  (awake.busy || player.playing || improv.on || recorder.active || performance.now() - Math.max(awake.touchedAt, lastInputAt) < AWAKE_MS);
+async function updateWakeLock() {
+  if (!navigator.wakeLock || awake.pending) return;
+  if (!wantsAwake()) {
+    awake.lock?.release().catch(() => {});
+    awake.lock = null;
+    return;
+  }
+  // Le navigateur retire le verrou dès que la page est cachée : il faut alors le redemander
+  if ((awake.lock && !awake.lock.released) || performance.now() < awake.retryAt) return;
+  awake.pending = true;
+  try {
+    awake.lock = await navigator.wakeLock.request('screen');
+  } catch {
+    awake.lock = null;
+    awake.retryAt = performance.now() + 10000;
+    if (player.playing && !document.hidden && !awake.warned) {
+      awake.warned = true;
+      toast('Le téléphone refuse de garder l’écran allumé : désactivez le mode Économie d’énergie.');
+    }
+  } finally {
+    awake.pending = false;
+  }
+}
+window.addEventListener('pointerdown', () => (awake.touchedAt = performance.now()), true);
+setInterval(updateWakeLock, 1000);
+document.addEventListener('visibilitychange', () => {
+  awake.retryAt = 0;
+  updateWakeLock();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopImprov();
   if (document.hidden && player.playing) {
