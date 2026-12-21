@@ -1527,6 +1527,7 @@ test('Bluetooth MIDI : liaison, envoi groupé et coupure', async () => {
   const got = [];
   const m = new MidiConnection({ onNoteOn: (n) => got.push(['on', n]), onNoteOff: (n) => got.push(['off', n]), onChange() {} });
   m.ble = new BleMidiPort(device, () => m.bindInputs(), 1);
+  m.ble.maxTries = 5;
   await m.ble.open();
   assert.strictEqual(m.inputs.length, 1);
   assert.strictEqual(m.pianoOutput, m.ble);
@@ -1567,6 +1568,52 @@ test('Bluetooth MIDI : liaison, envoi groupé et coupure', async () => {
   await m.ble.resume();
   assert.strictEqual(m.inputs.length, 0, 'pas de reconnexion après fermeture');
   assert.strictEqual(packBleMidi([[0x90, 60, 1]], 0).count, 1);
+});
+
+test('Bluetooth MIDI : verrouillage bref du téléphone', async () => {
+  let dead = false;
+  let connects = 0;
+  let hang = 0;
+  const ch = {
+    addEventListener() {},
+    removeEventListener() {},
+    readValue: () => (dead ? new Promise(() => {}) : Promise.resolve()),
+    startNotifications: async () => {},
+  };
+  const gatt = {
+    connected: false,
+    connect() {
+      connects++;
+      if (hang-- > 0) return new Promise(() => {});
+      dead = false;
+      gatt.connected = true;
+      return Promise.resolve({ getPrimaryService: async () => ({ getCharacteristic: async () => ch }) });
+    },
+    disconnect() {
+      gatt.connected = false;
+    },
+  };
+  let drop;
+  const device = { id: 'x', name: 'CLP-825', gatt, addEventListener: (t, f) => (drop = f), removeEventListener() {} };
+  const port = new BleMidiPort(device, () => {}, 1);
+  Object.assign(port, { openTimeout: 20, probeTimeout: 10 });
+  await port.open();
+  await port.resume();
+  assert.strictEqual(connects, 1, 'liaison vivante : on n’y touche pas');
+  // Annoncée connectée, mais ne répond plus
+  dead = true;
+  await port.resume();
+  assert.strictEqual(connects, 2);
+  assert.strictEqual(port.state, 'connected');
+  // Coupure signalée après le retour, et deux premiers essais sans réponse
+  hang = 2;
+  gatt.connected = false;
+  drop();
+  assert.strictEqual(port.state, 'disconnected');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.strictEqual(connects, 5);
+  assert.strictEqual(port.state, 'connected');
+  assert.ok(!port.reconnecting);
 });
 
 for (const [name, fn] of queue) {
