@@ -141,7 +141,8 @@ body.chrome-compact:not(.in-library):not(.in-reading) .chrome {
 }
 body.chrome-compact:not(.in-library):not(.in-reading) .topbar,
 body.chrome-compact:not(.in-library):not(.in-reading) .controls > :not(.transport),
-body.chrome-compact:not(.in-library):not(.in-reading) .loop-controls { display: none; }
+body.chrome-compact:not(.in-library):not(.in-reading) .loop-controls > :not(#btnSections) { display: none; }
+body.chrome-compact:not(.in-library):not(.in-reading) .loop-controls { width: auto; }
 body.chrome-compact:not(.in-library):not(.in-reading) .controls { flex: none; flex-wrap: nowrap; padding: 5px 0; }
 body.chrome-compact:not(.in-library):not(.in-reading) .transport { gap: 8px; }
 body.chrome-compact:not(.in-library):not(.in-reading) .progress { flex: 1; flex-wrap: nowrap; padding: 0; min-width: 0; }
@@ -1266,6 +1267,18 @@ body.in-review #modeSeg, body.in-review #handSeg, body.in-review #btnMetro, body
 body.in-review #viewSeg, body.in-review .loop-controls, body.in-review .lesson-banner, body.in-review .dyn-hud,
 body.in-review .combo { display: none !important; }
 .review-pill { color: var(--yellow); }
+
+/* --- Sections du morceau --- */
+.sections-pill { max-width: 130px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sections-pill.active { background: rgba(255, 214, 10, 0.18); color: var(--yellow); }
+.sections-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.section-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--fill-3); }
+.section-item.active { box-shadow: 0 0 0 1.5px var(--yellow) inset; }
+.section-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.section-main .text-input { margin: 0; width: 100%; box-sizing: border-box; padding: 5px 8px; }
+.section-item .btn { flex: none; }
+.section-range input { width: 76px; margin: 0 0 0 6px; }
+#sectionName { flex: 1; min-width: 0; margin: 0; }
 
 /* --- Éditeur de notes --- */
 .editor {

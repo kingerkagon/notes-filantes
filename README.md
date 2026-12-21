@@ -50,6 +50,7 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - 3 modes : **Écouter**, **Apprendre** (le morceau attend que vous jouiez les bonnes notes), **En rythme**
 - Travail main gauche, main droite ou les deux : l'autre main est jouée par l'appli
 - Tempo de 20 % à 150 %, barre de progression pour se déplacer dans le morceau
+- **Sections** : morceau découpé en passages (automatiquement ou à la main), lancés en boucle d'un geste
 - **Boucle A → B** sur un passage difficile, avec compteur de tours et accélération progressive
   optionnelle (+5 % par tour sans faute, jusqu'à 100 %)
 - Score : notes justes, fausses, ratées

@@ -76,6 +76,7 @@ export function mergeEntry(mine, theirs) {
     settings: newer.settings ?? mine.settings,
     tracks: newer.tracks ?? mine.tracks ?? theirs.tracks,
     sheet: newer.sheet ?? mine.sheet,
+    ...((theirs.sectionsAt || 0) > (mine.sectionsAt || 0) ? { sections: theirs.sections, sectionsAt: theirs.sectionsAt } : {}), // découpage le plus récent
     pianoVoice: newer.pianoVoice ?? mine.pianoVoice,
     // Doigtés : ceux des deux appareils, les plus récents l'emportent en cas de conflit
     fingers: mine.fingers || theirs.fingers ? { ...(newer === mine ? theirs.fingers : mine.fingers), ...(newer.fingers || {}) } : undefined,

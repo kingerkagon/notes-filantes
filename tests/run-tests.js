@@ -23,6 +23,7 @@ import { Progress, addDays } from '../js/progress.js';
 import { PulseGrid, TempoRamp, pulseUnit } from '../js/metronome.js';
 import { makeBackup, readBackup, mergeEntry, mergeLocal, mergeDeleted, isDeleted, LOCAL_KEYS } from '../js/backup.js';
 import { defaultMeta } from '../js/score.js';
+import { splitSections, makeSection, sectionLabel, sectionTimes } from '../js/sections.js';
 import { parseMusicXml, parseXml, unzipMxl, isZip, isMidi } from '../js/musicxml.js';
 import { velocityLevel, judgeDynamic, songHasDynamics, DynamicsTrainer } from '../js/dynamics.js';
 import { chordInfo, scaleInfo, TheoryTrainer } from '../js/theory.js';
@@ -1624,6 +1625,25 @@ test('import : un .mid n’est jamais pris pour un enregistrement audio', () => 
   const buf = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0)).buffer;
   assert.ok(isMidi(buf('MThd....')) && isMidi(buf('RIFF....RMIDdata')));
   assert.ok(!isMidi(buf('RIFF....WAVEfmt ')) && !isMidi(buf('')));
+});
+
+test('sections : découpage, anacrouse, fin courte et synchronisation', () => {
+  const spans = (...a) => splitSections(...a).map((s) => [s.from, s.to]);
+  assert.deepStrictEqual(spans(1, 16, 4), [[1, 4], [5, 8], [9, 12], [13, 16]]);
+  assert.deepStrictEqual(spans(0, 8, 4), [[0, 4], [5, 8]], 'anacrouse avec la première section');
+  assert.deepStrictEqual(spans(1, 9, 4), [[1, 4], [5, 9]], 'mesure seule rattachée');
+  assert.deepStrictEqual(spans(1, 10, 4), [[1, 4], [5, 8], [9, 10]]);
+  assert.deepStrictEqual(spans(1, 1, 8), [[1, 1]]);
+  assert.strictEqual(makeSection('x', 5, 4, 1, 8), null);
+  assert.strictEqual(makeSection('x', 1, 9, 1, 8), null);
+  assert.strictEqual(makeSection('x', NaN, 4, 1, 8), null);
+  assert.deepStrictEqual(makeSection(' Refrain ', 2, 4, 1, 8), { name: 'Refrain', from: 2, to: 4 });
+  assert.strictEqual(sectionLabel({ from: 3, to: 3 }), 'mesure 3');
+  const t = sectionTimes({ from: 2, to: 3 }, (n) => ({ a: (n - 1) * 2, b: n * 2 }));
+  assert.ok(Math.abs(t.a - 1.95) < 1e-9 && Math.abs(t.b - 5.98) < 1e-9);
+  const mine = { id: 'a', sections: [1], sectionsAt: 10, lastPlayed: 99 };
+  assert.deepStrictEqual(mergeEntry(mine, { id: 'a', sections: [2], sectionsAt: 20 }).sections, [2]);
+  assert.deepStrictEqual(mergeEntry(mine, { id: 'a', lastPlayed: 100 }).sections, [1]);
 });
 
 for (const [name, fn] of queue) {

@@ -2,7 +2,7 @@
 // Stratégie « réseau d'abord » : toujours la dernière version si Internet est disponible,
 // sinon la copie en cache.
 
-const CACHE = 'notes-filantes-v32';
+const CACHE = 'notes-filantes-v33';
 const LIBS = 'notes-filantes-libs-v1'; // bibliothèques externes (moteur de transcription)
 const SHARE = 'notes-filantes-partage'; // fichiers reçus par le menu « Partager » d'Android
 const ASSETS = [
@@ -34,6 +34,7 @@ const ASSETS = [
   'js/midi-writer.js',
   'js/recorder.js',
   'js/score.js',
+  'js/sections.js',
   'js/score-view.js',
   'js/notation.js',
   'js/reading.js',

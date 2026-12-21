@@ -601,6 +601,7 @@
       </div>
       <span class="time" id="durationLabel">0:00</span>
       <div class="loop-controls" role="group" aria-label="Boucle">
+        <button class="pill sections-pill" id="btnSections" disabled title="Découper le morceau en sections à apprendre en boucle">Sections</button>
         <button class="pill" id="btnLoopA" disabled title="Début de la boucle à la position actuelle">A</button>
         <button class="pill" id="btnLoopB" disabled title="Fin de la boucle à la position actuelle">B</button>
         <button class="pill loop-toggle" id="btnLoop" disabled title="Activer / désactiver la boucle">
@@ -632,6 +633,42 @@
       <div class="row end">
         <button class="btn" value="cancel">Annuler</button>
         <button class="btn primary" value="ok" id="tracksOk">Commencer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sectionsDialog">
+    <form class="dialog" id="sectionsForm">
+      <div class="dialog-head">
+        <h2>Sections</h2>
+        <button type="button" class="btn primary small" id="btnSectionsClose">OK</button>
+      </div>
+      <p class="muted" id="sectionsIntro"></p>
+      <div id="sectionsList" class="sections-list"></div>
+
+      <h3>Découper automatiquement</h3>
+      <div class="group-box">
+        <label class="field-row">Longueur des sections
+          <select id="sectionSize">
+            <option value="2">2 mesures</option>
+            <option value="4" selected>4 mesures</option>
+            <option value="8">8 mesures</option>
+            <option value="16">16 mesures</option>
+          </select>
+        </label>
+        <button type="button" class="btn small" id="btnSectionsSplit">Découper</button>
+      </div>
+
+      <h3>Ajouter une section</h3>
+      <div class="group-box">
+        <label class="field-row">Nom
+          <input type="text" class="text-input" id="sectionName" maxlength="40" placeholder="Refrain, intro… (facultatif)">
+        </label>
+        <div class="field-row section-range">
+          <label>De la mesure <input type="number" class="text-input" id="sectionFrom" inputmode="numeric"></label>
+          <label>à la mesure <input type="number" class="text-input" id="sectionTo" inputmode="numeric"></label>
+        </div>
+        <button type="submit" class="btn small">Ajouter</button>
       </div>
     </form>
   </dialog>

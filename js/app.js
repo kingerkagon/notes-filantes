@@ -39,6 +39,7 @@ import { NoteEditor } from './editor.js';
 import { Backing, STYLES, SCALES, KEY_NAMES, IMPROV_TIPS, scaleMarks } from './improv.js';
 import { analyseTiming, buildTimingMeta, beatsFromMeta, bpmOf, detectKey, doubleBeats, halveBeats } from './tempo.js';
 import { beatAt, secAt, defaultMeta } from './score.js';
+import { splitSections, makeSection, sortSections, sectionLabel, sectionTimes } from './sections.js';
 import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
@@ -1326,6 +1327,7 @@ function loadSong(song) {
   queueMicrotask(() => {
     // `current` est fixé juste après le chargement
     updateSongTools();
+    updateSectionsPill();
     applyPianoVoice();
   });
 }
@@ -1463,6 +1465,7 @@ function updateLoopUI() {
     band.style.width = `${Math.max(0.6, end - pos(a))}%`;
     band.classList.toggle('off', !on || !hasB);
   }
+  updateSectionsPill();
   saveSettings();
 }
 
@@ -1492,6 +1495,136 @@ $('btnLoopClear').onclick = () => {
   updateLoopUI();
   updateStats();
 };
+
+// --- Sections : passages du morceau à apprendre en boucle ---
+let sectionBars = { song: null, bars: null }; // mesures du morceau ouvert, calculées une seule fois
+function songBars() {
+  const song = player.song;
+  if (sectionBars.song !== song) {
+    const bars = song?.notes.length ? barsOf(song) : null;
+    if (bars) {
+      bars.first = bars.barOf(song.firstStart);
+      bars.last = Math.min(bars.last, bars.barOf(song.notes[song.notes.length - 1].start));
+    }
+    sectionBars = { song, bars };
+  }
+  return sectionBars.bars;
+}
+
+// Section qui correspond à la boucle en cours
+function activeSection() {
+  if (!current?.sections?.length || !player.loopActive) return null;
+  const bars = songBars();
+  if (!bars) return null;
+  const near = (x, y) => Math.abs(x - y) < 0.03;
+  return current.sections.find((s) => {
+    const t = sectionTimes(s, bars.range);
+    return near(Math.max(player.startTime, t.a), player.loop.a) && near(Math.min(player.endTime, t.b), player.loop.b);
+  }) || null;
+}
+
+function updateSectionsPill() {
+  const btn = $('btnSections');
+  const active = activeSection();
+  btn.disabled = !current || !player.song;
+  btn.classList.toggle('active', !!active);
+  btn.textContent = active ? active.name || sectionLabel(active) : 'Sections';
+}
+
+function saveSections(list) {
+  current.sections = sortSections(list);
+  current.sectionsAt = Date.now();
+  library.put(current).catch(() => toast('Impossible d’enregistrer les sections.'));
+  updateSectionsPill();
+  renderSections();
+}
+
+function startSection(s) {
+  const { a, b } = sectionTimes(s, songBars().range);
+  $('sectionsDialog').close();
+  player.clearLoop();
+  player.setLoopA(a);
+  player.setLoopB(b);
+  player.jumpToLoopStart();
+  updateLoopUI();
+  updateStats();
+  if (!player.playing) togglePlay();
+}
+
+function renderSections() {
+  const list = current.sections || [];
+  const bars = songBars();
+  const active = activeSection();
+  $('sectionsIntro').textContent = list.length
+    ? 'Touchez « Lancer » pour travailler une section en boucle. Touchez un nom pour le changer.'
+    : `Ce morceau va de la mesure ${bars.first} à la mesure ${bars.last}. Découpez-le automatiquement, ou ajoutez vos propres sections.`;
+  $('btnSectionsSplit').textContent = list.length ? `Remplacer mes sections (${list.length})` : 'Découper';
+  const box = $('sectionsList');
+  box.textContent = '';
+  for (const s of list) {
+    const row = document.createElement('div');
+    row.className = `section-item${s === active ? ' active' : ''}`;
+    row.innerHTML = `<div class="section-main"><input type="text" class="text-input" maxlength="40" aria-label="Nom de la section">
+      <span class="muted small"></span></div>
+      <button type="button" class="btn small primary">Lancer</button>
+      <button type="button" class="btn small" title="Supprimer la section" aria-label="Supprimer la section">✕</button>`;
+    const name = row.querySelector('input');
+    name.value = s.name;
+    name.placeholder = 'Sans nom';
+    name.onchange = () => {
+      s.name = name.value.trim();
+      saveSections(current.sections);
+    };
+    const { a, b } = sectionTimes(s, bars.range);
+    row.querySelector('span').textContent = `${sectionLabel(s)} · ${fmt(a + 0.05)} – ${fmt(b)}`;
+    const [play, del] = row.querySelectorAll('button');
+    play.onclick = () => startSection(s);
+    del.onclick = () => saveSections(current.sections.filter((x) => x !== s));
+    box.append(row);
+  }
+  // Prochaine section proposée : la boucle A–B placée à la main, sinon la suite de la dernière section
+  const { a, b } = player.loop;
+  let from = Math.min(bars.last, list.length ? Math.max(...list.map((s) => s.to)) + 1 : bars.first);
+  let to = Math.min(bars.last, from + 3);
+  if (a !== null && b !== null && !active) {
+    from = Math.max(bars.first, bars.barOf(a + 0.06));
+    to = Math.min(bars.last, Math.max(from, bars.barOf(b - 0.06)));
+  }
+  for (const [id, v] of [['sectionFrom', from], ['sectionTo', to]]) {
+    $(id).min = bars.first;
+    $(id).max = bars.last;
+    $(id).value = v;
+  }
+}
+
+$('btnSections').onclick = () => {
+  if (!current || !player.song) return;
+  if (!songBars()) {
+    toast('Impossible de trouver les mesures de ce morceau : utilisez les boutons A et B.');
+    return;
+  }
+  if (player.playing) togglePlay();
+  $('sectionName').value = '';
+  renderSections();
+  $('sectionsDialog').showModal();
+};
+$('btnSectionsClose').onclick = () => $('sectionsDialog').close();
+$('btnSectionsSplit').onclick = () => {
+  const { first, last } = songBars();
+  saveSections(splitSections(first, last, +$('sectionSize').value));
+};
+$('sectionsForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const { first, last } = songBars();
+  const s = makeSection($('sectionName').value, $('sectionFrom').valueAsNumber, $('sectionTo').valueAsNumber, first, last);
+  if (!s) {
+    $('sectionsIntro').textContent = `Choisissez des mesures entre ${first} et ${last}, la première avant la dernière.`;
+    $('sectionsIntro').scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  $('sectionName').value = '';
+  saveSections([...(current.sections || []), s]);
+});
 
 let seeking = false;
 $('seek').addEventListener('input', (e) => {
@@ -3403,6 +3536,7 @@ function barsOf(song) {
       return i;
     };
     return {
+      last: bars.length - 1 + offset,
       barOf: (sec) => indexAt(sec) + offset,
       range: (number) => {
         const i = Math.max(0, Math.min(bars.length - 1, number - offset));
