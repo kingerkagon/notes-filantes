@@ -15,6 +15,12 @@ const COLORS = SCORE_COLORS;
 const HIT = '#1f9d4c';
 const MISS = '#e5362c';
 const FLAG_COUNT = { 8: 1, 16: 2, 32: 3 };
+const SELECTED = '#bf5af2';
+// Carte des erreurs : de l'orange (quelques erreurs) au rouge (beaucoup)
+export function heatColor(level) {
+  const l = Math.max(0, Math.min(1, level));
+  return `rgb(${Math.round(245 - 16 * l)},${Math.round(160 - 120 * l)},${Math.round(20 + 16 * l)})`;
+}
 
 export class ScoreView {
   constructor(canvas) {
@@ -281,6 +287,12 @@ export class ScoreView {
   }
 
   colorFor(note, s, passed) {
+    if (s.selected && note === s.selected) return SELECTED;
+    if (s.heat) {
+      const l = s.heat.get(note);
+      return l ? heatColor(l) : INK;
+    }
+    if (s.still) return INK;
     if (note.hit) return HIT;
     if (note.missed) return MISS;
     const practiced = s.isPracticed(note);
@@ -319,7 +331,7 @@ export class ScoreView {
   drawChord(it, clef, X, s) {
     const { ctx, sp } = this;
     const g = this.chordGeometry(it, clef, X);
-    const passed = it.beat + it.value.beats < this.now - 0.01;
+    const passed = !s.still && it.beat + it.value.beats < this.now - 0.01;
     ctx.globalAlpha = passed ? 0.45 : 1;
     const type = it.value.type;
     const mainColor = this.colorFor(it.heads[it.heads.length - 1].note, s, passed);
@@ -348,6 +360,7 @@ export class ScoreView {
     for (const hd of g.heads) {
       const color = this.colorFor(hd.note, s, passed);
       const hx = g.x + hd._dx;
+      if (this.hits && hd.note) this.hits.push({ note: hd.note, x: hx, y: hd._y });
       if (color !== INK && color !== MUTED && !passed) {
         ctx.save();
         ctx.shadowColor = color;
@@ -451,9 +464,9 @@ export class ScoreView {
     y2 += up ? -shift : shift;
     const beamAt = (x) => y1 + ((x - first.stemX) / dx) * (y2 - y1);
 
-    const passed = chords[chords.length - 1].beat < this.now - 0.01;
+    const passed = !s.still && chords[chords.length - 1].beat < this.now - 0.01;
     ctx.globalAlpha = passed ? 0.45 : 1;
-    const colorOf = (c) => this.colorFor(c.heads[c.heads.length - 1].note, s, c.beat + c.value.beats < this.now - 0.01);
+    const colorOf = (c) => this.colorFor(c.heads[c.heads.length - 1].note, s, !s.still && c.beat + c.value.beats < this.now - 0.01);
     geos.forEach((g, i) => drawStem(ctx, g.stemX, g.far, beamAt(g.stemX), sp, colorOf(chords[i])));
     drawBeam(ctx, first.stemX, y1, last.stemX, y2, sp, INK);
 
@@ -488,7 +501,7 @@ export class ScoreView {
     const top = this.topOf(clef);
     let x = X(it.beat);
     if (it.whole) x = (X(it.beat) + X(it.barEnd)) / 2 - sp * 1.1;
-    const passed = it.beat + it.value.beats < this.now - 0.01;
+    const passed = !s.still && it.beat + it.value.beats < this.now - 0.01;
     ctx.globalAlpha = passed ? 0.35 : 0.9;
     drawRest(ctx, x, top, it.value.type, sp, INK);
     if (it.value.dots) drawDot(ctx, x + sp, top + sp * 1.5, sp, INK);
@@ -649,6 +662,20 @@ export class PageView extends ScoreView {
     return null;
   }
 
+  // Note dont la tête est sous le doigt (la plus proche, à moins d'un interligne et demi)
+  noteAt(x, y) {
+    let best = null;
+    let bestD = (this.sp * 1.5) ** 2;
+    for (const h of this.hits || []) {
+      const d = (h.x - x) ** 2 + ((h.y - y) * 1.2) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = h.note;
+      }
+    }
+    return best;
+  }
+
   // Début du système situé `pages` écrans plus loin (pédale « page suivante / précédente »)
   pageJump(nowSec, pages) {
     if (!this.systems) return null;
@@ -666,6 +693,7 @@ export class PageView extends ScoreView {
     const score = this.score;
     const now = beatAt(score.meta, s.time);
     this.now = now;
+    this.hits = []; // têtes de notes dessinées, pour les toucher (correction)
     const { cur, out } = this.visible(now);
     for (const { k, slot, ahead } of out) {
       const top = this.slotTop(slot);
@@ -700,6 +728,17 @@ export class PageView extends ScoreView {
         ctx.fillStyle = 'rgba(255,204,0,0.16)';
         ctx.fillRect(xa, yTop - sp * 3, xb - xa, yBot - yTop + sp * 6);
       }
+    }
+    // Carte des erreurs : mesures teintées selon leurs erreurs
+    if (s.barHeat) {
+      sys.bars.forEach((i, p) => {
+        const l = s.barHeat.get(i);
+        if (!l) return;
+        const xa = sys.barX[p];
+        const xb = p + 1 < sys.barX.length ? sys.barX[p + 1] : sys.x1;
+        ctx.fillStyle = `rgba(229,54,44,${0.05 + 0.17 * Math.min(1, l)})`;
+        ctx.fillRect(xa, yTop - sp * 2.5, xb - xa, yBot - yTop + sp * 5);
+      });
     }
     for (const clef of ['treble', 'bass']) drawStaff(ctx, this.margin, sys.x1, this.topOf(clef), sp, INK);
 
@@ -765,7 +804,7 @@ export class PageView extends ScoreView {
     }
 
     // Curseur de lecture
-    if (isCurrent) {
+    if (isCurrent && !s.still) {
       const cx = X(this.now) + sp * 0.4;
       const c = s.waiting ? '255,159,10' : '94,92,230';
       ctx.fillStyle = `rgba(${c},0.12)`;

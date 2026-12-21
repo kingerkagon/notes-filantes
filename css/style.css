@@ -1419,6 +1419,53 @@ body.finger-edit .combo, body.finger-edit #waitBanner { display: none; }
 }
 #pageCanvas { width: 100%; height: 100%; display: block; touch-action: manipulation; }
 body.in-library .page-wrap, body.in-reading .page-wrap, body.free-play .page-wrap { display: none !important; }
+/* Outils de la partition en pages : carte des erreurs, correction */
+.page-tools { position: absolute; top: 8px; right: 10px; display: flex; gap: 6px; z-index: 3; }
+.page-tools .pill { background: rgba(28, 28, 30, 0.78); color: #fff; }
+.page-tools .pill.active { background: #bf5af2; }
+#btnHeat.active { background: #e5362c; }
+body.fixing .page-tools, body.heat-map .page-tools { display: none; }
+.fix-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  z-index: 4;
+  width: min(760px, calc(100% - 20px));
+  transform: translateX(-50%);
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: rgba(28, 28, 30, 0.9);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+  color: #fff;
+  animation: fadeIn 0.25s var(--ease);
+}
+.fix-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; }
+.fix-row + .fix-row { margin-top: 8px; }
+.fix-group { display: flex; align-items: center; gap: 4px; }
+.fix-group button, .fix-btn {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--fill);
+  color: #fff;
+  font: 600 16px var(--font);
+  cursor: pointer;
+}
+.fix-durations button { font-size: 13px; padding: 0 7px; }
+.fix-group button:disabled { opacity: 0.35; cursor: default; }
+.fix-group button.active { background: #fff; color: #000; }
+.fix-btn.armed { background: #bf5af2; }
+.fix-btn.danger { color: #ff6961; }
+.fix-name { min-width: 64px; text-align: center; font-weight: 700; font-size: 15px; }
+.heat-bar { width: min(560px, calc(100% - 20px)); }
+@media (max-height: 520px) {
+  .fix-bar .fb-hint { display: none; }
+  .fix-group button, .fix-btn { height: 32px; min-width: 32px; }
+}
 body.page-view .combo, body.page-view .chrome-toggle { z-index: 11; }
 
 /* Retour visuel des commandes aux pédales */

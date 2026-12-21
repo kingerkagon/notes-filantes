@@ -222,6 +222,7 @@ export class Player {
           if (!n.hit) {
             n.missed = true;
             this.stats.missed++;
+            this.onMiss?.(n);
           }
         }
         this.groupIdx++;
@@ -258,6 +259,8 @@ export class Player {
         }
       }
       this.stats.wrong++;
+      // Fausse note : comptée sur l'accord attendu (là où l'on bute)
+      if (g && g.time - this.time <= EARLY) this.onWrong?.(g.notes.filter((x) => !x.hit));
       return 'wrong';
     }
 
@@ -276,6 +279,13 @@ export class Player {
       }
     }
     this.stats.wrong++;
+    // Fausse note : comptée sur l'accord le plus proche
+    let near = null;
+    for (let i = Math.max(0, this.groupIdx - 1); i < this.groups.length && i <= this.groupIdx + 1; i++) {
+      const g = this.groups[i];
+      if (Math.abs(g.time - this.time) < 1 && (!near || Math.abs(g.time - this.time) < Math.abs(near.time - this.time))) near = g;
+    }
+    if (near) this.onWrong?.(near.notes.filter((x) => !x.hit));
     return 'wrong';
   }
 

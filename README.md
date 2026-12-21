@@ -63,6 +63,10 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Sons** : grand piano enregistré (ou piano de synthèse, plus léger) pour le son intégré, instrument au choix
   pour les notes jouées sans le piano, et **son du Clavinova** choisi par l'appli (général ou propre à chaque morceau) :
   l'appli mémorise les sons choisis sur le panneau du piano (sélection de banque + programme MIDI) pour les rappeler
+- **Correction de partition** : sur la partition en pages, « Corriger » permet de toucher une note pour changer sa hauteur
+  (ou la rejouer au piano), sa durée (la suite de la mesure suit), sa main, l'ajouter ou la supprimer ; doigtés conservés
+- **Carte des erreurs** : les fausses notes et notes ratées de vos séances, en couleur sur la partition, avec les mesures
+  les plus difficiles et une boucle en un geste sur la pire
 - **Compte partagé** : la tablette et l'ordinateur connectés au même compte (Supabase) partagent automatiquement
   morceaux, doigtés, records et progression ; les suppressions suivent aussi. Préparation du projet : `supabase-setup.sql`,
   puis adresse et clé publique dans `js/cloud-config.js`
@@ -108,8 +112,8 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 ## Connecter le Clavinova
 
 - **Câble (recommandé)** : câble USB A → B (port « USB TO HOST » du piano) + adaptateur USB-C OTG.
-- **Bluetooth** : activez le Bluetooth MIDI du piano, connectez-le avec l'appli « MIDI BLE Connect »,
-  puis dans Notes Filantes : Réglages → « Rechercher le piano ».
+- **Bluetooth** : fermez complètement l'appli Yamaha (Smart Pianist), puis dans Notes Filantes :
+  Réglages → « Connecter en Bluetooth » et choisissez le piano (à refaire à chaque ouverture).
 - Utilisez Chrome : Samsung Internet ne prend pas en charge le MIDI.
 
 ## Structure
@@ -123,6 +127,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/player.js` | Lecture, mode attente, score |
 | `js/renderer.js` | Dessin des notes et du clavier |
 | `js/synth.js` | Synthé intégré (Web Audio) |
+| `js/ble-midi.js` | Piano en Bluetooth MIDI direct (Web Bluetooth) |
 | `js/inputs.js` | Piano MIDI et clavier d'ordinateur |
 | `js/library.js` | Bibliothèque de morceaux (IndexedDB) |
 | `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |

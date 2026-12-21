@@ -1,4 +1,6 @@
-// Entrées : piano via Web MIDI (USB ou Bluetooth) et clavier d'ordinateur.
+// Entrées : piano via Web MIDI (USB) ou Bluetooth direct, et clavier d'ordinateur.
+
+import { BleMidiPort, BLE_MIDI_SERVICE } from './ble-midi.js';
 
 export class MidiConnection {
   constructor({ onNoteOn, onNoteOff, onPedal, onChange, onProgram, onPedalCommand }) {
@@ -10,6 +12,7 @@ export class MidiConnection {
     this.onPedal = onPedal;
     this.onChange = onChange;
     this.access = null;
+    this.ble = null; // piano connecté directement en Bluetooth
     this.error = null;
     this.output = null; // MIDIOutput choisi pour l'accompagnement (ou null = synthé)
   }
@@ -36,6 +39,46 @@ export class MidiConnection {
       this.error = 'Accès MIDI refusé. Autorisez-le dans les réglages du site.';
     }
     this.onChange();
+  }
+
+  get bluetoothSupported() {
+    return typeof navigator.bluetooth?.requestDevice === 'function';
+  }
+
+  // Ouvre la liste des pianos Bluetooth du navigateur (à appeler depuis un appui sur un bouton).
+  // Renvoie false si l'utilisateur ferme la liste ; lève une erreur si la liaison échoue.
+  async connectBluetooth() {
+    let device;
+    try {
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [BLE_MIDI_SERVICE] }, { namePrefix: 'CLP' }],
+        optionalServices: [BLE_MIDI_SERVICE],
+      });
+    } catch (e) {
+      if (e.name === 'NotFoundError') return false;
+      throw e;
+    }
+    this.ble?.close();
+    const port = new BleMidiPort(device, () => {
+      this.bindInputs();
+      this.onChange();
+    });
+    this.ble = port;
+    try {
+      await port.open();
+    } catch (e) {
+      port.close();
+      if (this.ble === port) this.ble = null;
+      throw e;
+    }
+    return true;
+  }
+
+  // Ports connectés : ceux du système (Web MIDI), puis le piano Bluetooth
+  ports(kind) {
+    const all = this.access ? [...this.access[kind].values()] : [];
+    if (this.ble) all.push(this.ble);
+    return all.filter((p) => p.state === 'connected');
   }
 
   bindInputs() {
@@ -78,11 +121,11 @@ export class MidiConnection {
   }
 
   get inputs() {
-    return this.access ? [...this.access.inputs.values()].filter((p) => p.state === 'connected') : [];
+    return this.ports('inputs');
   }
 
   get outputs() {
-    return this.access ? [...this.access.outputs.values()].filter((p) => p.state === 'connected') : [];
+    return this.ports('outputs');
   }
 
   setOutput(id) {

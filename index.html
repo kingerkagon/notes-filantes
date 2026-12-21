@@ -17,7 +17,48 @@
     <canvas id="canvas"></canvas>
     <div class="score-wrap" id="scoreWrap" hidden><canvas id="scoreCanvas" aria-label="Partition"></canvas></div>
     <div class="sheet-wrap" id="sheetWrap" hidden><div class="sheet-lines" id="sheetLines"></div></div>
-    <div class="page-wrap" id="pageWrap" hidden><canvas id="pageCanvas" aria-label="Partition en pages"></canvas></div>
+    <div class="page-wrap" id="pageWrap" hidden><canvas id="pageCanvas" aria-label="Partition en pages"></canvas>
+      <div class="page-tools" id="pageTools">
+        <button class="pill" id="btnHeat" title="Voir où vous faites le plus d’erreurs dans ce morceau">Erreurs</button>
+        <button class="pill" id="btnFix" title="Corriger une note mal lue : hauteur, durée, main">Corriger</button>
+      </div>
+      <div class="fix-bar" id="fixBar" hidden>
+        <p class="fb-hint" id="fixHint"></p>
+        <div class="fix-row" id="fixTools">
+          <div class="fix-group" role="group" aria-label="Hauteur">
+            <button class="fix-btn" id="btnFixDown" title="Un demi-ton plus bas (flèche bas)">▼</button>
+            <span class="fix-name" id="fixName">—</span>
+            <button class="fix-btn" id="btnFixUp" title="Un demi-ton plus haut (flèche haut)">▲</button>
+          </div>
+          <div class="fix-group fix-durations" id="fixDurations" role="group" aria-label="Durée">
+            <button data-beats="4">Ronde</button><button data-beats="2">Blanche</button><button data-beats="1">Noire</button><button data-beats="0.5">Croche</button><button data-beats="0.25" title="Double croche">Double</button><button data-beats="0.125" title="Triple croche">Triple</button>
+            <button data-dot="1" class="fix-dot" title="Pointée : une fois et demie la valeur">Pointée</button>
+          </div>
+          <div class="fix-group" role="group" aria-label="Main">
+            <button class="fix-btn wide" id="btnFixHandR" title="Passer cette note à la main droite">MD</button>
+            <button class="fix-btn wide" id="btnFixHandL" title="Passer cette note à la main gauche">MG</button>
+          </div>
+          <div class="fix-group">
+            <button class="fix-btn wide" id="btnFixAdd" title="Ajouter une note à cet accord : jouez-la ensuite">+ Note</button>
+            <button class="fix-btn danger" id="btnFixDelete" title="Supprimer cette note (touche Suppr)">✕</button>
+          </div>
+        </div>
+        <div class="fix-row">
+          <button class="btn small" id="btnFixPrev" title="Note précédente (flèche gauche)">◀</button>
+          <button class="btn small" id="btnFixNext" title="Note suivante (flèche droite)">▶</button>
+          <button class="btn small" id="btnFixUndo" disabled>Annuler</button>
+          <button class="btn primary small" id="btnFixDone">Terminé</button>
+        </div>
+      </div>
+      <div class="fix-bar heat-bar" id="heatBar" hidden>
+        <p class="fb-hint" id="heatHint"></p>
+        <div class="fix-row">
+          <button class="btn small" id="btnHeatLoop" hidden></button>
+          <button class="btn small" id="btnHeatClear">Effacer</button>
+          <button class="btn primary small" id="btnHeatDone">Fermer</button>
+        </div>
+      </div>
+    </div>
 
     <section class="reading" id="reading" hidden>
       <div class="reading-card">
@@ -462,6 +503,7 @@
         <div class="row">
           <button class="btn" id="btnCloseEnd">Fermer</button>
           <button class="btn" id="btnReview" hidden>Revoir mon jeu</button>
+          <button class="btn" id="btnEndHeat" hidden>Carte des erreurs</button>
           <button class="btn primary" id="btnAgain">Rejouer</button>
           <button class="btn primary" id="btnNextSight" hidden>Morceau suivant</button>
           <button class="btn primary" id="btnNextLesson" hidden>Leçon suivante</button>
@@ -630,12 +672,15 @@
       <h3>Piano</h3>
       <div class="group-box">
         <div id="midiInfo" class="midi-info"></div>
-        <button type="button" class="btn small" id="btnReconnect">Rechercher le piano</button>
+        <div class="row">
+          <button type="button" class="btn small" id="btnBluetooth" hidden>Connecter en Bluetooth</button>
+          <button type="button" class="btn small" id="btnReconnect">Rechercher le piano (câble)</button>
+        </div>
         <details class="help">
           <summary>Comment connecter le Clavinova ?</summary>
           <ul>
             <li><b>Par câble (recommandé)</b> : câble USB A → B du piano vers un adaptateur USB-C (OTG) branché sur la tablette ou le téléphone.</li>
-            <li><b>En Bluetooth</b> : activez le Bluetooth du piano, connectez-le avec une appli comme « MIDI BLE Connect », puis revenez ici et touchez « Rechercher le piano ».</li>
+            <li><b>En Bluetooth</b> : fermez complètement l’appli Yamaha (le piano n’accepte qu’une appli à la fois), touchez « Connecter en Bluetooth » et choisissez le piano dans la liste. À refaire à chaque ouverture de l’appli. Liste vide ? Vérifiez que le Bluetooth de l’appareil est activé et que Chrome a l’autorisation « Appareils à proximité ».</li>
             <li>Utilisez <b>Chrome</b> : Samsung Internet ne gère pas le MIDI.</li>
           </ul>
         </details>
@@ -735,6 +780,8 @@
         <div class="row">
           <button type="button" class="btn small" id="btnSongTracks" disabled>Pistes, instruments et volumes…</button>
           <button type="button" class="btn small" id="btnSongFingers" disabled>Modifier les doigtés</button>
+          <button type="button" class="btn small" id="btnSongFix" disabled>Corriger la partition</button>
+          <button type="button" class="btn small" id="btnSongHeat" disabled>Carte des erreurs</button>
         </div>
       </div>
 

@@ -71,7 +71,7 @@ export function mergeEntry(mine, theirs) {
     if (typeof v === 'number') best[k] = Math.max(best[k] ?? 0, v);
     else if (!(k in best)) best[k] = v;
   }
-  return {
+  const out = {
     ...mine,
     settings: newer.settings ?? mine.settings,
     tracks: newer.tracks ?? mine.tracks ?? theirs.tracks,
@@ -79,10 +79,20 @@ export function mergeEntry(mine, theirs) {
     pianoVoice: newer.pianoVoice ?? mine.pianoVoice,
     // Doigtés : ceux des deux appareils, les plus récents l'emportent en cas de conflit
     fingers: mine.fingers || theirs.fingers ? { ...(newer === mine ? theirs.fingers : mine.fingers), ...(newer.fingers || {}) } : undefined,
+    // Carte des erreurs : celle de l'appareil qui a joué en dernier ; partition corrigée : la plus récente
+    errors: newer.errors ?? (newer === mine ? undefined : mine.errors),
     lastPlayed: newer.lastPlayed ?? mine.lastPlayed,
     best,
     data: mine.data || theirs.data,
   };
+  // Notes corrigées sur l'autre appareil plus récemment : son fichier l'emporte, avec ses doigtés
+  if ((theirs.edited || 0) > (mine.edited || 0) && theirs.data) {
+    for (const k of ['data', 'size', 'format', 'edited', 'fingers', 'noteCount', 'duration', 'assign', 'timing', 'pickup', 'errors']) {
+      if (theirs[k] === undefined) delete out[k];
+      else out[k] = theirs[k];
+    }
+  }
+  return out;
 }
 
 export function mergeProgress(mineText, theirsText) {

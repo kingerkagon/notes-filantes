@@ -6,9 +6,11 @@ import { buildSong, guessAssignment, demoParts, applyFingers, fingerKey, default
 import { noteName, pcName, spelledLabel, setNaming } from '../js/names.js';
 import { voice } from '../js/catalog.js';
 import { MidiConnection } from '../js/inputs.js';
+import { BleMidiParser, BleMidiPort, packBleMidi } from '../js/ble-midi.js';
 import { parseSheet, buildSheetSong, parseChord, chordLabel } from '../js/sheet.js';
 import { readScorePdf, playOrder } from '../js/omr.js';
 import { Cloud } from '../js/cloud.js';
+import { fixNote, noteValue, carryFingers, mergeErrors, hardestBars } from '../js/score-fix.js';
 import { aiToModel, modelToSong, parseVoice } from '../js/score-model.js';
 import { Player } from '../js/player.js';
 import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
@@ -1387,6 +1389,74 @@ test('compte partagé : les suppressions gagnent les autres appareils', () => {
   assert.ok(LOCAL_KEYS.includes('notes-filantes-deleted'));
 });
 
+test('correction de partition : hauteur, durée (la suite de la mesure suit), main, ajout, suppression', () => {
+  // 4/4 à 60 à la noire (1 noire = 1 s) ; main droite : do ré mi fa (noires) | sol (ronde) ; main gauche : do (ronde) x2
+  const meta = { tempo: [{ beat: 0, sec: 0, spb: 1 }], time: [{ beat: 0, num: 4, den: 4 }], key: [] };
+  const N = (midi, start, end, finger) => ({ midi, start, end, velocity: 80, ...(finger ? { finger } : {}) });
+  const parts = [
+    { name: 'MD', notes: [N(60, 0, 1, 1), N(62, 1, 2), N(64, 2, 3), N(65, 3, 4), N(67, 4, 8)] },
+    { name: 'MG', notes: [N(48, 0, 4), N(48, 4, 8)] },
+  ];
+  const pitches = (ps, k) => ps[k].notes.map((n) => [n.midi, +n.start.toFixed(3), +n.end.toFixed(3)]);
+  // hauteur
+  let r = fixNote(parts, meta, { part: 0, midi: 62, start: 1 }, { type: 'pitch', midi: 63 });
+  assert.deepStrictEqual(r.ref, { part: 0, midi: 63, start: 1 });
+  assert.strictEqual(parts[0].notes[1].midi, 62, 'pistes d’origine intactes');
+  assert.deepStrictEqual(pitches(r.parts, 0).map((x) => x[0]), [60, 63, 64, 65, 67]);
+  // durée : ré devient une croche → mi et fa avancent d'une demi-noire, la mesure suivante ne bouge pas
+  r = fixNote(parts, meta, { part: 0, midi: 62, start: 1 }, { type: 'duration', beats: 0.5 });
+  assert.deepStrictEqual(pitches(r.parts, 0), [[60, 0, 1], [62, 1, 1.5], [64, 1.5, 2.5], [65, 2.5, 3.5], [67, 4, 8]]);
+  assert.deepStrictEqual(pitches(r.parts, 1), pitches(parts, 1), 'l’autre main ne bouge pas');
+  assert.deepStrictEqual(noteValue(meta, r.parts[0].notes[1]), { beats: 0.5, dotted: false, base: 0.5, written: 0.5 });
+  assert.deepStrictEqual(noteValue(meta, { start: 0, end: 1.5 }), { beats: 1.5, dotted: true, base: 1, written: 1.5 });
+  assert.strictEqual(noteValue(meta, { start: 0, end: 0.9 }).written, 1, 'noire jouée détachée');
+  assert.strictEqual(noteValue(meta, { start: 0, end: 0.7 }).written, 0.75, 'croche pointée jouée détachée');
+  // notes détachées : la suite se décale de la différence de valeur écrite, le détaché est gardé
+  const det = [{ name: 'MD', notes: [N(60, 0, 0.9), N(62, 1, 1.9), N(64, 2, 2.9)] }];
+  const rd = fixNote(det, meta, { part: 0, midi: 60, start: 0 }, { type: 'duration', beats: 2 });
+  assert.deepStrictEqual(pitches(rd.parts, 0), [[60, 0, 1.8], [62, 2, 2.9], [64, 3, 3.9]]);
+  // main : fa passe à la main gauche
+  r = fixNote(parts, meta, { part: 0, midi: 65, start: 3 }, { type: 'part', to: 1 });
+  assert.strictEqual(r.parts[0].notes.length, 4);
+  assert.deepStrictEqual(r.ref, { part: 1, midi: 65, start: 3 });
+  // ajout dans l'accord, puis suppression
+  r = fixNote(parts, meta, { part: 1, midi: 48, start: 0 }, { type: 'add', midi: 55 });
+  assert.deepStrictEqual(pitches(r.parts, 1).slice(0, 2), [[48, 0, 4], [55, 0, 4]]);
+  r = fixNote(r.parts, meta, { part: 1, midi: 55, start: 0 }, { type: 'delete' });
+  assert.deepStrictEqual(pitches(r.parts, 1), pitches(parts, 1));
+  assert.deepStrictEqual(r.ref, { part: 1, midi: 48, start: 0 });
+  assert.throws(() => fixNote([{ notes: [N(60, 0, 1)] }], meta, { part: 0, midi: 60, start: 0 }, { type: 'delete' }), /dernière note/);
+  assert.throws(() => fixNote(parts, meta, { part: 0, midi: 62, start: 1 }, { type: 'add', midi: 62 }), /déjà/);
+  // écriture du fichier puis relecture : mêmes pistes, doigtés rattachés
+  r = fixNote(parts, meta, { part: 0, midi: 62, start: 1 }, { type: 'duration', beats: 0.5 });
+  const bytes = writeMidi(r.parts.map((p) => ({ name: p.name, notes: p.notes })), { title: 'T', meta });
+  const back = parseMidi(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  assert.strictEqual(back.parts.length, 2);
+  assert.deepStrictEqual(pitches(back.parts, 0), pitches(r.parts, 0));
+  assert.deepStrictEqual(carryFingers(r.parts, back.parts, fingerKey), { '0:0:60': 1 });
+});
+
+test('compte partagé : une partition corrigée sur un appareil remplace l’ancienne sur l’autre', () => {
+  const old = { id: 'p', title: 'P', data: new Uint8Array([1]).buffer, fingers: { a: 1 }, lastPlayed: 50, errors: { x: 2 }, best: {} };
+  const fixed = { id: 'p', title: 'P', data: new Uint8Array([2]).buffer, edited: 100, lastPlayed: 40, best: {} };
+  const m = mergeEntry(old, fixed);
+  assert.strictEqual(new Uint8Array(m.data)[0], 2);
+  assert.strictEqual(m.fingers, undefined, 'doigtés de l’ancien fichier oubliés');
+  assert.strictEqual(m.errors, undefined, 'carte des erreurs de l’ancien fichier oubliée');
+  assert.strictEqual(new Uint8Array(mergeEntry(fixed, old).data)[0], 2, 'l’appareil qui a corrigé garde sa version');
+  assert.deepStrictEqual(mergeEntry({ ...old, lastPlayed: 10 }, { ...old, data: null, errors: { y: 1 }, lastPlayed: 60 }).errors, { y: 1 });
+});
+
+test('carte des erreurs : séances qui s’estompent, mesures les plus difficiles', () => {
+  const m = mergeErrors({ a: 2, b: 0.3 }, { a: 1, c: 2 });
+  assert.deepStrictEqual(m, { a: 2.4, c: 2 }, 'b oublié, a estompé puis augmenté');
+  const meta = { tempo: [{ beat: 0, sec: 0, spb: 0.5 }], time: [{ beat: 0, num: 3, den: 4 }], key: [] };
+  const bars = [{ beat: 0, len: 1, pickup: true }, { beat: 1, len: 3 }, { beat: 4, len: 3 }];
+  const notes = [{ part: 0, start: 0, midi: 60 }, { part: 0, start: 1, midi: 62 }, { part: 0, start: 2.5, midi: 64 }, { part: 1, start: 2.5, midi: 48 }];
+  const errors = { [fingerKey(notes[0])]: 1, [fingerKey(notes[2])]: 2, [fingerKey(notes[3])]: 1.5 };
+  assert.deepStrictEqual(hardestBars(notes, errors, fingerKey, bars, meta), [{ bar: 2, num: 2, errors: 3.5 }, { bar: 0, num: 0, errors: 1 }]);
+});
+
 test('ordre de jeu : D.S. al Coda, reprise sans début marqué', () => {
   const f = (o) => o;
   // 0 1(segno) 2(vers coda) 3 « D.S. al Coda » 4(coda)
@@ -1423,6 +1493,56 @@ test('partition lue par l’IA : voix, accords, liaisons et anacrouse', () => {
   const rh = song.parts[0].notes;
   assert.deepStrictEqual(rh.map((n) => n.midi), [64, 67, 69, 71]);
   assert.ok(Math.abs(rh[0].start - 0.5) < 1e-9 && rh[0].end > 3 - 0.1, 'liaison sur deux mesures');
+});
+
+test('Bluetooth MIDI : décodage des paquets', () => {
+  const p = new BleMidiParser();
+  assert.deepStrictEqual(p.parse([0x80, 0x81, 0x90, 60, 90, 0x82, 0x90, 64, 80]), [[0x90, 60, 90], [0x90, 64, 80]]);
+  // « running status », avec puis sans horodatage
+  assert.deepStrictEqual(p.parse([0x80, 0x81, 0x90, 60, 90, 0x82, 64, 80, 67, 70]), [[0x90, 60, 90], [0x90, 64, 80], [0x90, 67, 70]]);
+  // Active sensing au milieu, puis SysEx réparti sur deux paquets
+  assert.deepStrictEqual(p.parse([0x80, 0x81, 0xfe, 0x81, 0xb0, 64, 127]), [[0xb0, 64, 127]]);
+  assert.deepStrictEqual(p.parse([0x80, 0x81, 0xf0, 0x43, 0x10]), []);
+  assert.deepStrictEqual(p.parse([0x80, 0x4c, 0x81, 0xf7, 0x82, 0xc0, 5]), [[0xc0, 5]]);
+});
+
+test('Bluetooth MIDI : liaison, envoi groupé et coupure', async () => {
+  const bus = () => {
+    const l = {};
+    return {
+      addEventListener: (t, f) => (l[t] = f),
+      removeEventListener: (t) => delete l[t],
+      emit: (t, e) => l[t]?.(e),
+    };
+  };
+  const written = [];
+  const ch = {
+    ...bus(),
+    readValue: async () => {},
+    startNotifications: async () => {},
+    writeValueWithoutResponse: async (b) => written.push(b),
+  };
+  const gatt = { connect: async () => ({ getPrimaryService: async () => ({ getCharacteristic: async () => ch }) }), disconnect() {} };
+  const device = { ...bus(), id: 'x', name: 'CLP-825', gatt };
+  const got = [];
+  const m = new MidiConnection({ onNoteOn: (n) => got.push(['on', n]), onNoteOff: (n) => got.push(['off', n]), onChange() {} });
+  m.ble = new BleMidiPort(device, () => m.bindInputs(), 1);
+  await m.ble.open();
+  assert.strictEqual(m.inputs.length, 1);
+  assert.strictEqual(m.pianoOutput, m.ble);
+  ch.emit('characteristicvaluechanged', { target: { value: new DataView(new Uint8Array([0x80, 0x80, 0x90, 60, 90]).buffer) } });
+  const notes = [60, 62, 64, 65, 67, 69].map((n) => [0x90, n, 80]);
+  notes.forEach((n) => m.ble.send(n));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.strictEqual(written.length, 2);
+  assert.ok(written.every((b) => b.length <= 20));
+  assert.deepStrictEqual(written.map((b) => new BleMidiParser().parse(b)).flat(), notes);
+  device.emit('gattserverdisconnected');
+  assert.deepStrictEqual(got, [['on', 60], ['off', 60]]);
+  assert.strictEqual(m.inputs.length, 0);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.strictEqual(m.inputs.length, 1, 'reconnexion automatique');
+  assert.strictEqual(packBleMidi([[0x90, 60, 1]], 0).count, 1);
 });
 
 for (const [name, fn] of queue) {

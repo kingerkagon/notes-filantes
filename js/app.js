@@ -21,6 +21,12 @@ import { Progress, STREAK_MIN_SECONDS } from './progress.js';
 import { PulseGrid, TempoRamp } from './metronome.js';
 import { makeBackup, readBackup, mergeEntry, mergeLocal, DELETED_KEY, mergeDeleted, isDeleted } from './backup.js';
 import { Cloud } from './cloud.js';
+import { fixNote, noteValue, carryFingers, mergeErrors, hardestBars } from './score-fix.js';
+
+// Correction de la partition et carte des erreurs (état utilisé dès le chargement d'un morceau)
+const fix = { on: false, sel: null, adding: false, undo: [], reloading: false, dot: false };
+const heat = { on: false, notes: null, bars: null, worst: null };
+let sessionErrors = new Map(); // note du morceau → erreurs pendant cette séance
 import { parseMusicXml, unzipMxl, isZip, isMidi, looksLikeMusicXml } from './musicxml.js';
 import { DYN, DYN_LEVELS, DynamicsTrainer, judgeDynamic, songHasDynamics, velocityLevel } from './dynamics.js';
 import { EarTrainer, EAR_LEVELS, EAR_MODES } from './ear.js';
@@ -143,6 +149,10 @@ function userNoteOn(midi, velocity, fromPiano) {
   }
   if (drill.trainer) {
     pressed.set(midi, drillNote(midi, velocity, fromPiano));
+    return;
+  }
+  if (fix.on) {
+    fixKey(midi);
     return;
   }
   takeNoteOn(midi, velocity);
@@ -391,6 +401,10 @@ function updateSongTools() {
   $('btnSongTracks').disabled = !ok;
   $('btnSongFingers').disabled = !ok;
   $('btnFingerPill').disabled = !ok;
+  $('btnSongFix').disabled = !ok || !fixable(current);
+  $('btnSongHeat').disabled = !ok;
+  $('btnFix').hidden = !ok || !fixable(current);
+  $('btnHeat').hidden = !ok;
   $('songToolsHint').hidden = ok;
 }
 
@@ -651,7 +665,7 @@ async function importScore(files) {
     if (Object.keys(fingers).length) entry.fingers = fingers;
     await library.put(entry);
     $('omrDialog').close();
-    const warn = model.warnings?.length ? ' Quelques passages sont douteux : écoutez-le et corrigez avec « Modifier les notes ».' : ' Écoutez-le pour vérifier ; « Modifier les notes » permet de corriger.';
+    const warn = model.warnings?.length ? ' Quelques passages sont douteux : écoutez-le et corrigez-les sur la partition en pages, bouton « Corriger ».' : ' Écoutez-le pour vérifier ; sur la partition en pages, « Corriger » permet de rectifier une note.';
     const bars = model.repeats ? `${model.written} mesures écrites, ${built.measures} jouées avec les reprises` : `${built.measures} mesures`;
     toast(`Partition lue${how === 'ai' ? ' par l’IA' : ''} : ${bars}, ${built.noteCount} notes.${warn}`);
     await openEntry(entry);
@@ -1244,6 +1258,11 @@ function saveSettings() {
 
 function loadSong(song) {
   if (fingerEdit.on) setFingerEdit(false);
+  if (!fix.reloading) {
+    saveSessionErrors();
+    if (fix.on) setFix(false);
+    if (heat.on) setHeat(false);
+  }
   dropReview();
   stopFreePlay();
   if (ramp.on) stopRamp();
@@ -1301,6 +1320,8 @@ function togglePlay() {
     player.pause();
     releaseWakeLock();
   } else {
+    if (fix.on) setFix(false);
+    if (heat.on) setHeat(false);
     $('endCard').hidden = true;
     player.play();
     requestWakeLock();
@@ -1460,6 +1481,8 @@ function showEnd(s) {
   lastTake = null;
   captureTake(player.endTime);
   $('btnReview').hidden = !lastTake;
+  saveSessionErrors();
+  $('btnEndHeat').hidden = !current || !Object.keys(current.errors || {}).length;
   const total = s.correct + s.wrong + s.missed;
   const pct = total ? Math.round((s.correct / total) * 100) : 0;
   if (total > 0) {
@@ -1520,7 +1543,7 @@ function updateMidiStatus() {
   const chip = $('midiStatus');
   const inputs = midi_.inputs;
   chip.classList.toggle('ok', inputs.length > 0);
-  chip.classList.toggle('err', !!midi_.error);
+  chip.classList.toggle('err', !!midi_.error && !inputs.length);
   chip.querySelector('.label').textContent = inputs.length
     ? inputs.map((i) => i.name).join(', ')
     : midi_.error
@@ -1528,15 +1551,14 @@ function updateMidiStatus() {
       : 'Aucun piano';
 
   const info = $('midiInfo');
-  if (midi_.error) info.textContent = midi_.error;
-  else if (inputs.length) {
+  if (inputs.length) {
     info.innerHTML = 'Connecté :<ul></ul>';
     for (const i of inputs) {
       const li = document.createElement('li');
       li.textContent = i.name;
       info.querySelector('ul').append(li);
     }
-  } else info.textContent = 'Aucun piano détecté pour le moment.';
+  } else info.textContent = midi_.error || 'Aucun piano détecté pour le moment.';
 
   const sel = $('outputSelect');
   const current = midi_.output?.id || '';
@@ -1557,6 +1579,22 @@ $('btnSettings').onclick = () => {
   $('settingsDialog').showModal();
 };
 $('btnReconnect').onclick = () => midi_.connect();
+$('btnBluetooth').hidden = !midi_.bluetoothSupported;
+$('btnBluetooth').onclick = async () => {
+  const btn = $('btnBluetooth');
+  const info = $('midiInfo');
+  btn.disabled = true;
+  info.textContent = 'Connexion au piano en Bluetooth…';
+  try {
+    await midi_.connectBluetooth();
+    updateMidiStatus();
+  } catch (e) {
+    updateMidiStatus();
+    info.textContent = `La connexion Bluetooth a échoué. Fermez complètement l’appli Yamaha, éteignez puis rallumez le piano, et réessayez. (${e.message || e.name})`;
+  } finally {
+    btn.disabled = false;
+  }
+};
 $('outputSelect').addEventListener('change', (e) => {
   player.stopAuto();
   synth.allOff();
@@ -1670,6 +1708,10 @@ function syncLayout() {
 $('pageCanvas').addEventListener('pointerdown', (e) => {
   if (!player.song || !scoreFor) return;
   const r = $('pageCanvas').getBoundingClientRect();
+  if (fix.on) {
+    selectFix(pageView.noteAt(e.clientX - r.left, e.clientY - r.top), false);
+    return;
+  }
   const bar = pageView.barAtPoint(e.clientX - r.left, e.clientY - r.top, player.time);
   if (!bar) return;
   player.seek(Math.max(player.startTime, bar.sec - 0.05));
@@ -1691,6 +1733,328 @@ $('scoreCanvas').addEventListener('pointerdown', (e) => {
   if (!bar) return;
   player.seek(Math.max(player.startTime, bar.sec - 0.05));
   updateStats();
+});
+
+// --- Correction de la partition (partition en pages) ---
+function fixable(e) {
+  return !!e?.data && !isMusicXml(e) && e.kind !== 'sheet';
+}
+const fixRef = (n) => ({ part: n.part ?? 0, midi: n.midi, start: n.start });
+const handPart = (hand) => (current?.assign || []).indexOf(hand);
+
+function setFix(on) {
+  if (on && (!player.song || !current || !fixable(current))) {
+    toast('Ouvrez un morceau importé (MIDI, PDF ou photo) pour corriger sa partition.');
+    return;
+  }
+  if (on && heat.on) setHeat(false);
+  if (on && fingerEdit.on) setFingerEdit(false);
+  fix.on = on;
+  fix.adding = false;
+  fix.undo = [];
+  if (on) {
+    if (player.playing) togglePlay();
+    if (view !== 'pages') setView('pages', false);
+    $('settingsDialog').open && $('settingsDialog').close();
+    $('endCard').hidden = true;
+    const first = player.song.notes.find((n) => n.start >= player.time - 0.01 && !n.hidden);
+    fix.sel = null;
+    if (first) selectFix(first, false);
+  } else {
+    fix.sel = null;
+    if (view !== userView) setView(userView, false);
+  }
+  document.body.classList.toggle('fixing', on);
+  $('fixBar').hidden = !on;
+  $('btnFix').classList.toggle('active', on);
+  updateFixBar();
+}
+
+function selectFix(n, follow = true) {
+  fix.sel = n || null;
+  fix.adding = false;
+  if (n) {
+    soundOn(n.midi, 80);
+    setTimeout(() => soundOff(n.midi), 350);
+    // La page suit la note choisie
+    if (follow && pageView.score) {
+      const sys = pageView.systemAt(beatAt(pageView.score.meta, n.start));
+      const shown = pageView.visible(beatAt(pageView.score.meta, player.time)).out.some((o) => o.k === sys);
+      if (!shown) player.seek(Math.max(player.startTime, n.start - 0.01));
+    }
+  }
+  updateFixBar();
+}
+
+function updateFixBar() {
+  if (!fix.on) return;
+  const n = fix.sel;
+  for (const b of $('fixTools').querySelectorAll('button')) b.disabled = !n;
+  $('btnFixUndo').disabled = !fix.undo.length;
+  $('btnFixAdd').classList.toggle('armed', fix.adding);
+  const meta = player.song?.meta;
+  if (!n) {
+    $('fixName').textContent = '—';
+    $('fixHint').textContent = 'Touchez une note de la partition pour la corriger.';
+    for (const b of $('fixDurations').querySelectorAll('button')) b.classList.remove('active');
+    return;
+  }
+  $('fixName').textContent = noteName(n.midi);
+  const v = meta?.tempo?.length ? noteValue(meta, n) : null;
+  fix.dot = !!v?.dotted;
+  for (const b of $('fixDurations').querySelectorAll('button')) {
+    if (b.dataset.dot) b.classList.toggle('active', fix.dot);
+    else b.classList.toggle('active', !!v && +b.dataset.beats === v.base);
+    if (!meta?.tempo?.length) b.disabled = true;
+  }
+  const r = handPart('R');
+  const l = handPart('L');
+  $('btnFixHandR').disabled = r < 0 || l < 0 || (n.part ?? 0) === r;
+  $('btnFixHandL').disabled = r < 0 || l < 0 || (n.part ?? 0) === l;
+  const hand = n.hand === 'R' ? 'main droite' : n.hand === 'L' ? 'main gauche' : 'accompagnement';
+  $('fixHint').textContent = fix.adding
+    ? 'Jouez la note à ajouter à cet accord (au piano ou sur les touches à l’écran).'
+    : `${noteName(n.midi)}, ${hand}. Jouez la bonne note au piano pour la remplacer, ou utilisez les boutons. Changer la durée décale la suite de la mesure.`;
+}
+
+// Applique une correction : fichier réécrit, morceau rechargé, note gardée sélectionnée
+async function applyFix(op) {
+  if (!fix.sel || !current) return;
+  const src = sourceOf(current);
+  src.parts.forEach((p, k) => {
+    for (const n of p.notes) {
+      const f = current.fingers?.[fingerKey({ ...n, part: k })];
+      if (f) n.finger = f;
+    }
+  });
+  let res;
+  try {
+    res = fixNote(src.parts, src.meta, fixRef(fix.sel), op);
+  } catch (err) {
+    toast(err.message);
+    return;
+  }
+  const before = { data: current.data, fingers: current.fingers, ref: fixRef(fix.sel) };
+  if (!(await writeFixed(res.parts, src.meta, res.ref, src.parts.length))) return;
+  fix.undo.push(before);
+  if (fix.undo.length > 60) fix.undo.shift();
+  updateFixBar();
+}
+
+async function writeFixed(parts, meta, ref, partCount) {
+  const tracks = parts.map((p) => ({ name: p.name, notes: p.notes }));
+  const bytes = writeMidi(tracks, { title: current.title, meta });
+  const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  let back;
+  try {
+    back = parseMidi(data);
+  } catch {
+    back = null;
+  }
+  if (!back || back.parts.length !== partCount) {
+    toast('Cette correction ne peut pas être enregistrée pour ce morceau.');
+    return false;
+  }
+  const fingers = carryFingers(parts, back.parts, fingerKey);
+  await reloadFixed(data, Object.keys(fingers).length ? fingers : undefined, ref);
+  return true;
+}
+
+async function reloadFixed(data, fingers, ref) {
+  Object.assign(current, { data, size: data.byteLength, format: 'midi', edited: Date.now() });
+  if (fingers) current.fingers = fingers;
+  else delete current.fingers;
+  delete current.errors; // les notes ont changé : la carte des erreurs repart de zéro
+  const t = player.time;
+  const src = sourceOf(current);
+  const song = buildSong(current.title, src.parts, current.assign);
+  song.meta = src.meta;
+  song.tracks = trackSettings(src.parts, current.tracks);
+  applyFingers(song, current.fingers);
+  fix.reloading = true;
+  try {
+    loadSong(song);
+  } finally {
+    fix.reloading = false;
+  }
+  ensureScore();
+  player.seek(Math.max(player.startTime, Math.min(t, player.endTime)));
+  current.duration = song.duration;
+  current.noteCount = song.notes.length;
+  fix.sel = ref ? song.notes.find((n) => (n.part ?? 0) === ref.part && n.midi === ref.midi && Math.abs(n.start - ref.start) < 0.02) || null : null;
+  library.put(current).catch(() => toast('Impossible d’enregistrer sur cet appareil.'));
+}
+
+function fixKey(midi) {
+  if (!fix.sel) return;
+  if (fix.adding) applyFix({ type: 'add', midi });
+  else if (midi !== fix.sel.midi) applyFix({ type: 'pitch', midi });
+}
+
+function stepFix(dir) {
+  const notes = player.song?.notes.filter((n) => !n.hidden) || [];
+  if (!notes.length) return;
+  if (!fix.sel) return selectFix(notes[0]);
+  const i = notes.indexOf(fix.sel);
+  selectFix(notes[Math.max(0, Math.min(notes.length - 1, i + dir))]);
+}
+
+$('btnFix').onclick = () => setFix(!fix.on);
+$('btnSongFix').onclick = () => setFix(true);
+$('btnFixDone').onclick = () => {
+  const n = fix.undo.length;
+  setFix(false);
+  if (n) toast(`Partition corrigée (${n} modification${n > 1 ? 's' : ''}), enregistrée sur vos appareils.`);
+};
+$('btnFixUp').onclick = () => fix.sel && applyFix({ type: 'pitch', midi: fix.sel.midi + 1 });
+$('btnFixDown').onclick = () => fix.sel && applyFix({ type: 'pitch', midi: fix.sel.midi - 1 });
+$('btnFixDelete').onclick = () => applyFix({ type: 'delete' });
+$('btnFixHandR').onclick = () => applyFix({ type: 'part', to: handPart('R') });
+$('btnFixHandL').onclick = () => applyFix({ type: 'part', to: handPart('L') });
+$('btnFixAdd').onclick = () => {
+  fix.adding = !fix.adding;
+  updateFixBar();
+};
+$('btnFixPrev').onclick = () => stepFix(-1);
+$('btnFixNext').onclick = () => stepFix(1);
+$('fixDurations').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.disabled || !fix.sel) return;
+  const v = noteValue(player.song.meta, fix.sel);
+  if (b.dataset.dot) {
+    if (!v.base) return toast('Choisissez d’abord une valeur (noire, croche…).');
+    applyFix({ type: 'duration', beats: v.base * (fix.dot ? 1 : 1.5) });
+  } else applyFix({ type: 'duration', beats: +b.dataset.beats * (fix.dot ? 1.5 : 1) });
+});
+$('btnFixUndo').onclick = async () => {
+  const last = fix.undo.pop();
+  if (!last) return;
+  await reloadFixed(last.data, last.fingers, last.ref);
+  updateFixBar();
+};
+window.addEventListener('keydown', (e) => {
+  if (!fix.on || document.querySelector('dialog[open]') || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target?.tagName)) return;
+  const acts = {
+    ArrowUp: () => $('btnFixUp').click(),
+    ArrowDown: () => $('btnFixDown').click(),
+    ArrowLeft: () => stepFix(-1),
+    ArrowRight: () => stepFix(1),
+    Delete: () => $('btnFixDelete').click(),
+    Backspace: () => $('btnFixDelete').click(),
+    Escape: () => $('btnFixDone').click(),
+  };
+  if (e.key === 'z' && (e.ctrlKey || e.metaKey)) acts.z = () => $('btnFixUndo').click();
+  const act = acts[e.key === 'z' ? 'z' : e.key];
+  if (!act) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (fix.sel || !/Arrow(Up|Down)|Delete|Backspace/.test(e.key)) act();
+}, true);
+
+// --- Carte des erreurs ---
+player.onWrong = (notes) => {
+  for (const n of notes) sessionErrors.set(n, (sessionErrors.get(n) || 0) + 1);
+};
+player.onMiss = (n) => sessionErrors.set(n, (sessionErrors.get(n) || 0) + 1);
+
+// Ajoute les erreurs de la séance à celles du morceau (enregistrées et synchronisées)
+function saveSessionErrors() {
+  if (!sessionErrors.size) return;
+  const entry = current;
+  const song = player.song;
+  const errs = sessionErrors;
+  sessionErrors = new Map();
+  if (!entry || !song || !song.notes.includes(errs.keys().next().value)) return;
+  const session = {};
+  for (const [n, v] of errs) session[fingerKey(n)] = (session[fingerKey(n)] || 0) + v;
+  entry.errors = mergeErrors(entry.errors, session);
+  library.put(entry).catch(() => {});
+}
+
+function setHeat(on) {
+  if (on && (!player.song || !current)) {
+    toast('Ouvrez un morceau de la bibliothèque pour voir sa carte des erreurs.');
+    return;
+  }
+  if (on) {
+    saveSessionErrors();
+    if (fix.on) setFix(false);
+    if (player.playing) togglePlay();
+    if (view !== 'pages') setView('pages', false);
+    ensureScore();
+    $('settingsDialog').open && $('settingsDialog').close();
+    $('endCard').hidden = true;
+    const errors = current.errors || {};
+    const notes = new Map();
+    let max = 0;
+    for (const n of player.song.notes) {
+      const v = errors[fingerKey(n)];
+      if (v) {
+        notes.set(n, v);
+        max = Math.max(max, v);
+      }
+    }
+    const top = Math.max(3, max);
+    for (const [n, v] of notes) notes.set(n, Math.max(0.15, v / top));
+    const score = pageView.score;
+    const ranked = score ? hardestBars(player.song.notes, errors, fingerKey, score.bars, score.meta) : [];
+    const barTop = Math.max(4, ranked[0]?.errors || 0);
+    heat.notes = notes;
+    heat.bars = new Map(ranked.map((b) => [b.bar, b.errors / barTop]));
+    heat.worst = ranked[0] || null;
+    if (!ranked.length) $('heatHint').textContent = 'Aucune erreur enregistrée pour ce morceau : jouez-le en mode Apprendre ou En rythme, la carte se remplira.';
+    else {
+      const list = ranked.slice(0, 4).map((b) => b.num);
+      const names = list.length > 1 ? `${list.slice(0, -1).join(', ')} et ${list[list.length - 1]}` : `${list[0]}`;
+      $('heatHint').textContent = `Erreurs de vos dernières séances (les plus anciennes s’estompent). ${list.length > 1 ? 'Mesures les plus difficiles' : 'Mesure la plus difficile'} : ${names}. Touchez une mesure pour vous y rendre.`;
+      // Première mesure difficile à l'écran
+      const bar = score.bars[ranked[0].bar];
+      const t = secAt(score.meta, bar.beat);
+      const shown = pageView.visible(beatAt(score.meta, player.time)).out.some((o) => o.k === pageView.systemAt(bar.beat));
+      if (!shown) player.seek(Math.max(player.startTime, t - 0.01));
+    }
+    $('btnHeatLoop').hidden = !heat.worst;
+    if (heat.worst) $('btnHeatLoop').textContent = `Travailler la mesure ${heat.worst.num} en boucle`;
+    $('btnHeatClear').hidden = !ranked.length;
+  } else {
+    heat.notes = heat.bars = heat.worst = null;
+    if (view !== userView && !fix.on) setView(userView, false);
+  }
+  heat.on = on;
+  document.body.classList.toggle('heat-map', on);
+  $('heatBar').hidden = !on;
+}
+
+$('btnHeat').onclick = () => setHeat(!heat.on);
+$('btnSongHeat').onclick = () => setHeat(true);
+$('btnEndHeat').onclick = () => setHeat(true);
+$('btnHeatDone').onclick = () => setHeat(false);
+$('btnHeatClear').onclick = async () => {
+  const ok = await ask({ title: 'Effacer la carte des erreurs ?', message: 'Les erreurs enregistrées pour ce morceau seront oubliées.', okLabel: 'Effacer', danger: true });
+  if (!ok || !current) return;
+  delete current.errors;
+  library.put(current).catch(() => {});
+  setHeat(false);
+  toast('Carte des erreurs effacée.');
+};
+$('btnHeatLoop').onclick = () => {
+  const score = pageView.score;
+  const w = heat.worst;
+  if (!score || !w) return;
+  const bar = score.bars[w.bar];
+  setHeat(false);
+  // Boucle sur la mesure, en commençant un peu avant pour s'y préparer
+  player.loop.a = null;
+  player.loop.b = null;
+  player.setLoopA(Math.max(player.startTime, secAt(score.meta, bar.beat) - 0.05));
+  player.setLoopB(secAt(score.meta, bar.beat + bar.len) - 0.02);
+  player.jumpToLoopStart();
+  updateLoopUI();
+  updateStats();
+  toast(`Boucle sur la mesure ${w.num} : touchez lecture pour la travailler.`);
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveSessionErrors();
 });
 
 // --- Lecture de notes ---
@@ -4470,7 +4834,11 @@ function frame(now) {
       expectedNotes: player.expectedNotes(),
       isPracticed: (n) => player.isPracticed(n),
       waiting: player.waiting,
-      loop: player.loopActive ? player.loop : null,
+      loop: player.loopActive && !fix.on && !heat.on ? player.loop : null,
+      still: fix.on || heat.on,
+      selected: fix.on ? fix.sel : null,
+      heat: heat.on ? heat.notes : null,
+      barHeat: heat.on ? heat.bars : null,
     });
   }
   if (!$('scoreWrap').hidden && scoreFor) {
