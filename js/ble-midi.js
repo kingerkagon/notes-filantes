@@ -74,6 +74,9 @@ export class BleMidiPort {
     this.state = 'disconnected';
     this.onmidimessage = null;
     this.closed = false;
+    this.opened = false; // la liaison a déjà fonctionné
+    this.reconnecting = false;
+    this.run = 0;
     this.held = new Set(); // notes tenues, à relâcher si la liaison tombe
     this.queue = [];
     this.writing = false;
@@ -98,6 +101,8 @@ export class BleMidiPort {
     await ch.startNotifications();
     if (this.closed) return this.device.gatt.disconnect();
     this.state = 'connected';
+    this.opened = true;
+    this.reconnecting = false;
     this.onChange();
   }
 
@@ -134,7 +139,7 @@ export class BleMidiPort {
     this.writing = false;
   }
 
-  lost() {
+  lost(retry = true) {
     if (this.state !== 'connected') return;
     this.state = 'disconnected';
     this.queue = [];
@@ -144,19 +149,35 @@ export class BleMidiPort {
     }
     this.held.clear();
     this.onChange();
-    if (!this.closed) this.retry();
+    if (retry && !this.closed) this.retry();
   }
 
-  async retry() {
-    for (let i = 0; i < 5 && !this.closed && this.state !== 'connected'; i++) {
-      await new Promise((r) => setTimeout(r, this.retryDelay));
-      if (this.closed || this.state === 'connected') return;
-      await this.open().catch(() => {});
+  // Une nouvelle série d'essais remplace celle en cours
+  async retry(delay = this.retryDelay) {
+    const run = ++this.run;
+    const active = () => run === this.run && !this.closed && this.state !== 'connected';
+    this.reconnecting = true;
+    this.onChange();
+    for (let i = 0; i < 5 && active(); i++) {
+      if (i || delay) await new Promise((r) => setTimeout(r, this.retryDelay));
+      if (active()) await this.open().catch(() => {});
     }
+    if (run !== this.run) return;
+    this.reconnecting = false;
+    this.onChange();
+  }
+
+  // Retour au premier plan : Android a pu couper la liaison pendant que la page était cachée
+  resume() {
+    if (this.closed || !this.opened || this.device.gatt.connected) return;
+    this.lost(false); // coupure passée inaperçue
+    this.device.gatt.disconnect(); // abandonne un essai resté bloqué en arrière-plan
+    return this.retry(0);
   }
 
   close() {
     this.closed = true;
+    this.reconnecting = false;
     this.device.gatt.disconnect();
     this.lost();
     this.device.removeEventListener('gattserverdisconnected', this.onDisconnected);

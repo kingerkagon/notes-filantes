@@ -1542,6 +1542,30 @@ test('Bluetooth MIDI : liaison, envoi groupé et coupure', async () => {
   assert.strictEqual(m.inputs.length, 0);
   await new Promise((r) => setTimeout(r, 40));
   assert.strictEqual(m.inputs.length, 1, 'reconnexion automatique');
+  // Page en arrière-plan : tous les essais échouent, puis retour au premier plan
+  const connect = gatt.connect;
+  gatt.connect = async () => {
+    throw new Error('hors de portée');
+  };
+  device.emit('gattserverdisconnected');
+  assert.ok(m.ble.reconnecting);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.strictEqual(m.inputs.length, 0);
+  assert.ok(!m.ble.reconnecting);
+  gatt.connect = connect;
+  await m.ble.resume();
+  assert.strictEqual(m.inputs.length, 1, 'reconnexion au retour');
+  // Essai resté bloqué en arrière-plan : le retour en lance un autre
+  gatt.connect = () => new Promise(() => {});
+  device.emit('gattserverdisconnected');
+  await new Promise((r) => setTimeout(r, 30));
+  gatt.connect = connect;
+  await m.ble.resume();
+  assert.strictEqual(m.inputs.length, 1, 'reconnexion après un essai bloqué');
+  assert.ok(!m.ble.reconnecting);
+  m.ble.close();
+  await m.ble.resume();
+  assert.strictEqual(m.inputs.length, 0, 'pas de reconnexion après fermeture');
   assert.strictEqual(packBleMidi([[0x90, 60, 1]], 0).count, 1);
 });
 

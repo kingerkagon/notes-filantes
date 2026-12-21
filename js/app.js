@@ -1546,9 +1546,11 @@ function updateMidiStatus() {
   chip.classList.toggle('err', !!midi_.error && !inputs.length);
   chip.querySelector('.label').textContent = inputs.length
     ? inputs.map((i) => i.name).join(', ')
-    : midi_.error
-      ? 'MIDI indisponible'
-      : 'Aucun piano';
+    : midi_.ble?.reconnecting
+      ? 'Reconnexion…'
+      : midi_.error
+        ? 'MIDI indisponible'
+        : 'Aucun piano';
 
   const info = $('midiInfo');
   if (inputs.length) {
@@ -1579,6 +1581,9 @@ $('btnSettings').onclick = () => {
   $('settingsDialog').showModal();
 };
 $('btnReconnect').onclick = () => midi_.connect();
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) midi_.ble?.resume();
+});
 $('btnBluetooth').hidden = !midi_.bluetoothSupported;
 $('btnBluetooth').onclick = async () => {
   const btn = $('btnBluetooth');
@@ -1604,7 +1609,10 @@ $('volume').addEventListener('input', (e) => {
   synth.setVolume(+e.target.value);
   paintRange(e.target);
 });
-$('showNames').addEventListener('change', (e) => (renderer.showNames = e.target.checked));
+$('showNames').addEventListener('change', (e) => {
+  renderer.showNames = e.target.checked;
+  updateFreeChord();
+});
 $('scoreNames').addEventListener('change', (e) => (scoreView.showNames = e.target.checked));
 $('showFingers').addEventListener('change', (e) => {
   renderer.showFingers = e.target.checked;
@@ -3887,7 +3895,7 @@ function freeNoteOff(midi) {
 }
 function updateFreeChord() {
   const box = $('freeChord');
-  if (!freePlay.on) {
+  if (!freePlay.on || !renderer.showNames) {
     box.hidden = true;
     return;
   }
