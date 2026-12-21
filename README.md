@@ -74,7 +74,7 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   MIDI piano (main droite / main gauche, armure, mesure, tempo, liaisons et doigtés), triolets, petites notes, reprises déroulées
   (barres de reprise, 1re et 2e fins, D.C. / D.S. al Fine ou al Coda). Les PDF créés par un logiciel
   (Sibelius, Finale, MuseScore…) sont lus directement sur l'appareil ; les scans et photos sont lus par l'IA Claude
-  avec votre propre clé API Anthropic (réglages)
+  avec votre propre clé API Anthropic (réglages), après confirmation avant chaque lecture payante
 - **Partition en pages** (pupitre) : la partition en pleine page, sans notes qui tombent ; la page se tourne toute seule
   en suivant la lecture (les lignes jouées laissent la place à la suite), toucher une mesure pour s'y rendre
 - **Pédales de commande** : les pédales gauche et du milieu du piano (appui court ou long) lancent la lecture,

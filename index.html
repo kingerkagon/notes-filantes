@@ -790,7 +790,7 @@
         <p class="muted small">« Importer » accepte aussi les partitions en PDF et en photo. Les PDF créés par un logiciel
           (Sibelius, Finale, MuseScore…) sont lus directement sur l'appareil, gratuitement. Les scans et les photos sont lus par
           l'IA Claude d'Anthropic : il faut votre propre clé API (console.anthropic.com), et chaque lecture est facturée
-          sur votre compte Anthropic. La clé reste sur cet appareil.</p>
+          sur votre compte Anthropic. L'appli demande votre accord avant chaque lecture payante. La clé reste sur cet appareil.</p>
         <label class="field-row">Clé API Anthropic
           <input type="password" id="aiKey" class="key-input" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
         </label>
@@ -880,11 +880,12 @@
     <form method="dialog" class="dialog small">
       <h2>Lecture de la partition</h2>
       <p class="muted" id="omrFile"></p>
-      <div class="reading-bar"><div id="omrBar" class="indeterminate"></div></div>
+      <div class="reading-bar" id="omrProgress"><div id="omrBar" class="indeterminate"></div></div>
       <p id="omrStatus">Préparation…</p>
       <p class="muted small" id="omrHint"></p>
       <div class="row end">
         <button type="button" class="btn" id="btnOmrCancel">Annuler</button>
+        <button type="button" class="btn primary" id="btnOmrPay" hidden>Lire avec l’IA (payant)</button>
       </div>
     </form>
   </dialog>

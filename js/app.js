@@ -597,6 +597,27 @@ $('aiKey').addEventListener('change', () => {
 $('aiAlways').value = localStorage.getItem('notes-filantes-ai-always') || '0';
 $('aiAlways').addEventListener('change', () => localStorage.setItem('notes-filantes-ai-always', $('aiAlways').value));
 
+// Accord demandé avant chaque lecture payante : rien n'est envoyé tant que le bouton n'est pas touché.
+// Annuler (ou la touche Retour) interrompt l'import comme pendant une lecture.
+function confirmPaidRead(reason, signal) {
+  const asking = (on) => {
+    $('omrProgress').hidden = on;
+    $('btnOmrPay').hidden = !on;
+  };
+  $('omrStatus').textContent = `${reason} Lancer la lecture par l’IA Claude ?`;
+  $('omrHint').textContent = 'Cette lecture est payante : elle sera facturée sur votre compte Anthropic, selon la longueur de la partition. La partition sera envoyée à Anthropic.';
+  asking(true);
+  return new Promise((resolve, reject) => {
+    const cancel = () => reject(new DOMException('Lecture annulée', 'AbortError'));
+    $('btnOmrPay').onclick = () => resolve();
+    if (signal.aborted) cancel();
+    else signal.addEventListener('abort', cancel, { once: true });
+  }).finally(() => {
+    $('btnOmrPay').onclick = null;
+    asking(false);
+  });
+}
+
 async function importScore(files) {
   const first = files[0];
   const entry = await library.entryFromFile(first);
@@ -615,12 +636,14 @@ async function importScore(files) {
   omrAbort = new AbortController();
   let model = null;
   let how = 'pdf';
+  let reason = isPdf ? 'Vos réglages demandent de lire tous les PDF avec l’IA.' : 'Une photo ne peut être lue que par l’IA.';
   try {
     if (isPdf && $('aiAlways').value !== '1') {
       try {
         model = await readScorePdf(entry.data);
       } catch (err) {
         if (!err.scanned) console.warn(err);
+        reason = err.scanned ? 'Ce PDF semble être un scan : la lecture gratuite est impossible.' : 'La lecture gratuite de ce PDF a échoué.';
         if (!aiKey()) {
           throw new Error(err.scanned
             ? 'Ce PDF est un scan (une image) : pour le lire, ajoutez une clé API Anthropic dans les réglages, rubrique « Partitions PDF et photos ».'
@@ -630,7 +653,9 @@ async function importScore(files) {
     }
     if (!model) {
       if (!aiKey()) throw new Error('Pour lire une photo de partition, ajoutez une clé API Anthropic dans les réglages, rubrique « Partitions PDF et photos ».');
+      await confirmPaidRead(reason, omrAbort.signal);
       how = 'ai';
+      $('omrStatus').textContent = 'Préparation…';
       $('omrHint').textContent = 'Lecture par l’IA Claude : comptez une à quelques minutes selon la longueur. Gardez l’appli ouverte.';
       model = await readScoreWithAI(files, { apiKey: aiKey(), signal: omrAbort.signal, onProgress: (t) => ($('omrStatus').textContent = t) });
     }
