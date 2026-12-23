@@ -1,7 +1,7 @@
 // Lecture d'une partition PDF « numérique » (exportée par Sibelius, Finale, MuseScore, Dorico…) :
 // les symboles musicaux y sont des caractères d'une police musicale et les portées des traits.
 // On retrouve les portées, les mesures, puis chaque note (hauteur, durée, doigté) par la géométrie.
-// Résultat : un modèle de partition commun avec la lecture par l'IA (voir score-model.js).
+// Résultat : un modèle de partition (voir score-model.js).
 
 import { readPdf } from './pdf-read.js';
 

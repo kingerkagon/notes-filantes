@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Rien dans le nuage (la clé API de l'utilisateur est dans les données) ; le transfert direct vers un nouveau téléphone reste permis -->
+<!-- Rien dans le nuage, comme l'annonce la politique de confidentialité ; le transfert direct vers un nouveau téléphone reste permis -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />

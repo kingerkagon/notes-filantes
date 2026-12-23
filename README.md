@@ -71,11 +71,9 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Compte partagé** : la tablette et l'ordinateur connectés au même compte (Supabase) partagent automatiquement
   morceaux, doigtés, records et progression ; les suppressions suivent aussi. Préparation du projet : `supabase-setup.sql`,
   puis adresse et clé publique dans `js/cloud-config.js`
-- **Partitions PDF et photos** : « Importer » accepte aussi un PDF ou des photos de partition, convertis en morceau
+- **Partitions PDF** : « Importer » accepte aussi les PDF créés par un logiciel (Sibelius, Finale, MuseScore…), convertis en morceau
   MIDI piano (main droite / main gauche, armure, mesure, tempo, liaisons et doigtés), triolets, petites notes, reprises déroulées
-  (barres de reprise, 1re et 2e fins, D.C. / D.S. al Fine ou al Coda). Les PDF créés par un logiciel
-  (Sibelius, Finale, MuseScore…) sont lus directement sur l'appareil ; les scans et photos sont lus par l'IA Claude
-  avec votre propre clé API Anthropic (réglages), après confirmation avant chaque lecture payante
+  (barres de reprise, 1re et 2e fins, D.C. / D.S. al Fine ou al Coda), directement sur l'appareil. Les scans et photos ne sont pas lus
 - **Partition en pages** (pupitre) : la partition en pleine page, sans notes qui tombent ; la page se tourne toute seule
   en suivant la lecture (les lignes jouées laissent la place à la suite), toucher une mesure pour s'y rendre
 - **Pédales de commande** : les pédales gauche et du milieu du piano (appui court ou long) lancent la lecture,

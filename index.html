@@ -535,7 +535,7 @@
         <button class="btn icon ghost" id="btnSettings" title="Réglages" aria-label="Réglages">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M4 7h9.2a3 3 0 0 1 5.6 0H20a1 1 0 1 1 0 2h-1.2a3 3 0 0 1-5.6 0H4a1 1 0 0 1 0-2zm12 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM4 15h1.2a3 3 0 0 1 5.6 0H20a1 1 0 1 1 0 2h-9.2a3 3 0 0 1-5.6 0H4a1 1 0 1 1 0-2zm4 2a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>
         </button>
-        <input type="file" id="fileInput" accept=".mid,.midi,.kar,.pdf,application/pdf,image/*,.musicxml,.mxl,.xml,.txt,.json,text/plain,application/json,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,audio/*,audio/midi,audio/x-midi,audio/mid,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" multiple hidden>
+        <input type="file" id="fileInput" accept=".mid,.midi,.kar,.pdf,application/pdf,.musicxml,.mxl,.xml,.txt,.json,text/plain,application/json,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,audio/*,audio/midi,audio/x-midi,audio/mid,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml,application/xml,text/xml" multiple hidden>
       </div>
     </header>
 
@@ -822,18 +822,10 @@
         </div>
       </div>
 
-      <h3>Partitions PDF et photos</h3>
+      <h3>Partitions PDF</h3>
       <div class="group-box">
-        <p class="muted small">« Importer » accepte aussi les partitions en PDF et en photo. Les PDF créés par un logiciel
-          (Sibelius, Finale, MuseScore…) sont lus directement sur l'appareil, gratuitement. Les scans et les photos sont lus par
-          l'IA Claude d'Anthropic : il faut votre propre clé API (console.anthropic.com), et chaque lecture est facturée
-          sur votre compte Anthropic. L'appli demande votre accord avant chaque lecture payante. La clé reste sur cet appareil.</p>
-        <label class="field-row">Clé API Anthropic
-          <input type="password" id="aiKey" class="key-input" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
-        </label>
-        <label class="field-row">Lire aussi les PDF de logiciels avec l'IA
-          <select id="aiAlways"><option value="0">Non (lecture directe)</option><option value="1">Oui</option></select>
-        </label>
+        <p class="muted small">« Importer » accepte aussi les partitions en PDF créées par un logiciel (Sibelius, Finale, MuseScore…).
+          Elles sont lues directement sur l'appareil. Les scans et les photos ne peuvent pas être lus.</p>
       </div>
 
       <h3>Pédales</h3>
@@ -900,7 +892,7 @@
       <h3>À propos</h3>
       <div class="group-box">
         <p class="muted small"><a href="confidentialite.html" target="_blank" rel="noopener">Politique de confidentialité</a></p>
-        <p class="muted small">Notes Filantes est une application indépendante, sans lien avec Yamaha ni Anthropic.
+        <p class="muted small">Notes Filantes est une application indépendante, sans lien avec Yamaha.
           Clavinova est une marque de Yamaha Corporation.</p>
         <details class="help">
           <summary>Crédits et licences</summary>
@@ -934,12 +926,10 @@
     <form method="dialog" class="dialog small">
       <h2>Lecture de la partition</h2>
       <p class="muted" id="omrFile"></p>
-      <div class="reading-bar" id="omrProgress"><div id="omrBar" class="indeterminate"></div></div>
+      <div class="reading-bar"><div id="omrBar" class="indeterminate"></div></div>
       <p id="omrStatus">Préparation…</p>
-      <p class="muted small" id="omrHint"></p>
       <div class="row end">
         <button type="button" class="btn" id="btnOmrCancel">Annuler</button>
-        <button type="button" class="btn primary" id="btnOmrPay" hidden>Lire avec l’IA (payant)</button>
       </div>
     </form>
   </dialog>

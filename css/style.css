@@ -1560,7 +1560,7 @@ body.page-view .pedal-hint { bottom: 28px; }
 .cs-played.ok { color: var(--green); }
 body.in-library .sheet-wrap, body.in-reading .sheet-wrap, body.free-play .sheet-wrap { display: none !important; }
 
-/* ---------- Lecture de partitions PDF / photos ---------- */
+/* ---------- Lecture de partitions PDF ---------- */
 .key-input { width: 52%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--fill); color: inherit; font: inherit; font-size: 14px; user-select: text; -webkit-user-select: text; }
 #omrBar.indeterminate { width: 35% !important; animation: omrSlide 1.4s ease-in-out infinite; }
 @keyframes omrSlide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }

@@ -6,7 +6,6 @@ import { Renderer, noteName, HAND_COLORS } from './renderer.js';
 import { setNaming, naming } from './names.js';
 import { parseSheet, buildSheetSong, SHEET_STYLES, chordLabel } from './sheet.js';
 import { readScorePdf } from './omr.js';
-import { readScoreWithAI, AI_KEY } from './omr-ai.js';
 import { modelToSong } from './score-model.js';
 import { HAND_PALETTE, DEFAULT_HANDS, BACKDROPS, applyHandColor, applyBackdrop } from './theme.js';
 import { Effects } from './effects.js';
@@ -578,7 +577,7 @@ async function readEntry(file) {
   return entry;
 }
 
-// --- Import d'une partition PDF ou photo : lecture des notes ---
+// --- Import d'une partition PDF : lecture des notes ---
 let omrAbort = null;
 $('btnOmrCancel').onclick = () => {
   omrAbort?.abort();
@@ -588,79 +587,30 @@ $('omrDialog').addEventListener('cancel', (e) => {
   e.preventDefault();
   omrAbort?.abort();
 });
-const aiKey = () => localStorage.getItem(AI_KEY) || '';
-$('aiKey').value = aiKey();
-$('aiKey').addEventListener('change', () => {
-  const v = $('aiKey').value.trim();
-  if (v) localStorage.setItem(AI_KEY, v);
-  else localStorage.removeItem(AI_KEY);
-  toast(v ? 'Clé enregistrée sur cet appareil.' : 'Clé effacée.');
-});
-$('aiAlways').value = localStorage.getItem('notes-filantes-ai-always') || '0';
-$('aiAlways').addEventListener('change', () => localStorage.setItem('notes-filantes-ai-always', $('aiAlways').value));
+// Réglages de l'ancienne lecture par l'IA : la clé ne doit pas rester sur l'appareil
+for (const k of ['notes-filantes-apikey', 'notes-filantes-ai-always']) localStorage.removeItem(k);
 
-// Accord demandé avant chaque lecture payante : rien n'est envoyé tant que le bouton n'est pas touché.
-// Annuler (ou la touche Retour) interrompt l'import comme pendant une lecture.
-function confirmPaidRead(reason, signal) {
-  const asking = (on) => {
-    $('omrProgress').hidden = on;
-    $('btnOmrPay').hidden = !on;
-  };
-  $('omrStatus').textContent = `${reason} Lancer la lecture par l’IA Claude ?`;
-  $('omrHint').textContent = 'Cette lecture est payante : elle sera facturée sur votre compte Anthropic, selon la longueur de la partition. La partition sera envoyée à Anthropic.';
-  asking(true);
-  return new Promise((resolve, reject) => {
-    const cancel = () => reject(new DOMException('Lecture annulée', 'AbortError'));
-    $('btnOmrPay').onclick = () => resolve();
-    if (signal.aborted) cancel();
-    else signal.addEventListener('abort', cancel, { once: true });
-  }).finally(() => {
-    $('btnOmrPay').onclick = null;
-    asking(false);
-  });
-}
-
-async function importScore(files) {
-  const first = files[0];
-  const entry = await library.entryFromFile(first);
-  if (files.length > 1) entry.id = `${entry.id}-${files.length}`;
+async function importScore(file) {
+  const entry = await library.entryFromFile(file);
   const existing = await library.get(entry.id);
   if (existing) {
     toast('Cette partition est déjà dans la bibliothèque.');
     return openEntry(existing);
   }
-  const isPdf = !isImageFile(first);
-  $('omrFile').textContent = files.length > 1 ? `${files.length} photos` : first.name;
+  $('omrFile').textContent = file.name;
   $('omrStatus').textContent = 'Lecture du fichier…';
-  $('omrHint').textContent = '';
   $('omrDialog').showModal();
   requestWakeLock();
   omrAbort = new AbortController();
-  let model = null;
-  let how = 'pdf';
-  let reason = isPdf ? 'Vos réglages demandent de lire tous les PDF avec l’IA.' : 'Une photo ne peut être lue que par l’IA.';
   try {
-    if (isPdf && $('aiAlways').value !== '1') {
-      try {
-        model = await readScorePdf(entry.data);
-      } catch (err) {
-        if (!err.scanned) console.warn(err);
-        reason = err.scanned ? 'Ce PDF semble être un scan : la lecture gratuite est impossible.' : 'La lecture gratuite de ce PDF a échoué.';
-        if (!aiKey()) {
-          throw new Error(err.scanned
-            ? 'Ce PDF est un scan (une image) : pour le lire, ajoutez une clé API Anthropic dans les réglages, rubrique « Partitions PDF et photos ».'
-            : `Lecture directe impossible (${err.message}). Avec une clé API Anthropic dans les réglages, l’IA peut essayer.`);
-        }
-      }
+    let model;
+    try {
+      model = await readScorePdf(entry.data);
+    } catch (err) {
+      if (!err.scanned) throw new Error(`Lecture de ce PDF impossible (${err.message}).`, { cause: err });
+      throw new Error('Ce PDF est un scan (une image) et ne peut pas être lu. Cherchez une version créée par un logiciel de partition, ou un fichier MusicXML ou MIDI.', { cause: err });
     }
-    if (!model) {
-      if (!aiKey()) throw new Error('Pour lire une photo de partition, ajoutez une clé API Anthropic dans les réglages, rubrique « Partitions PDF et photos ».');
-      await confirmPaidRead(reason, omrAbort.signal);
-      how = 'ai';
-      $('omrStatus').textContent = 'Préparation…';
-      $('omrHint').textContent = 'Lecture par l’IA Claude : comptez une à quelques minutes selon la longueur. Gardez l’appli ouverte.';
-      model = await readScoreWithAI(files, { apiKey: aiKey(), signal: omrAbort.signal, onProgress: (t) => ($('omrStatus').textContent = t) });
-    }
+    omrAbort.signal.throwIfAborted();
     $('omrStatus').textContent = 'Création du morceau…';
     const built = modelToSong(model);
     const title = model.title && model.title.length > 2 ? model.title : entry.title;
@@ -671,7 +621,7 @@ async function importScore(files) {
       data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       size: bytes.byteLength,
       format: 'midi',
-      fromScore: how,
+      fromScore: 'pdf',
       pickup: built.meta.pickup,
       assign: built.parts.length === 2 ? ['R', 'L'] : null,
       noteCount: built.noteCount,
@@ -694,7 +644,7 @@ async function importScore(files) {
     $('omrDialog').close();
     const warn = model.warnings?.length ? ' Quelques passages sont douteux : écoutez-le et corrigez-les sur la partition en pages, bouton « Corriger ».' : ' Écoutez-le pour vérifier ; sur la partition en pages, « Corriger » permet de rectifier une note.';
     const bars = model.repeats ? `${model.written} mesures écrites, ${built.measures} jouées avec les reprises` : `${built.measures} mesures`;
-    toast(`Partition lue${how === 'ai' ? ' par l’IA' : ''} : ${bars}, ${built.noteCount} notes.${warn}`);
+    toast(`Partition lue : ${bars}, ${built.noteCount} notes.${warn}`);
     await openEntry(entry);
   } catch (err) {
     $('omrDialog').close();
@@ -814,15 +764,14 @@ async function importFiles(files) {
     }
     if (!files.length) return;
   }
-  // Partitions PDF et photos : lues une à une (les photos d'un même envoi = pages d'une même partition)
+  // Partitions PDF : lues une à une ; les photos ne sont pas lisibles
   const scores = files.filter(isScoreFile);
   if (scores.length) {
     files = files.filter((f) => !isScoreFile(f));
     if (files.length) await importFiles(files);
     const pdfs = scores.filter((f) => !isImageFile(f));
-    const images = scores.filter(isImageFile);
-    for (const f of pdfs) await importScore([f]);
-    if (images.length) await importScore(images);
+    for (const f of pdfs) await importScore(f);
+    if (pdfs.length < scores.length) toast('Les photos de partition ne peuvent pas être lues. Importez plutôt un PDF créé par un logiciel de partition, ou un fichier MusicXML ou MIDI.');
     return;
   }
   // Enregistrements audio : transcrits un par un
@@ -1913,7 +1862,7 @@ const handPart = (hand) => (current?.assign || []).indexOf(hand);
 
 function setFix(on) {
   if (on && (!player.song || !current || !fixable(current))) {
-    toast('Ouvrez un morceau importé (MIDI, PDF ou photo) pour corriger sa partition.');
+    toast('Ouvrez un morceau importé (MIDI ou PDF) pour corriger sa partition.');
     return;
   }
   if (on && heat.on) setHeat(false);

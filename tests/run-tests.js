@@ -11,7 +11,7 @@ import { parseSheet, buildSheetSong, parseChord, chordLabel } from '../js/sheet.
 import { readScorePdf, playOrder } from '../js/omr.js';
 import { Cloud } from '../js/cloud.js';
 import { fixNote, noteValue, carryFingers, mergeErrors, hardestBars } from '../js/score-fix.js';
-import { aiToModel, modelToSong, parseVoice } from '../js/score-model.js';
+import { modelToSong } from '../js/score-model.js';
 import { Player } from '../js/player.js';
 import { CATALOG, _PIECES, catalogParts, catalogBeats, catalogMeta, noteToMidi } from '../js/catalog.js';
 import { writeMidi } from '../js/midi-writer.js';
@@ -1468,27 +1468,17 @@ test('ordre de jeu : D.S. al Coda, reprise sans début marqué', () => {
   assert.deepStrictEqual(playOrder([{}, {}, {}]), [0, 1, 2]);
 });
 
-test('partition lue par l’IA : voix, accords, liaisons et anacrouse', () => {
-  const r = parseVoice('E4_1:4. G4:8 F#4:4 C3+G3:2.~ R:8t Bb3:16');
-  assert.deepStrictEqual(r.events.map((e) => e.d), [1.5, 0.5, 1, 3, 1 / 3, 0.25]);
-  assert.strictEqual(r.events[3].notes[0].tieStart, true);
-  assert.deepStrictEqual(r.events[5].notes.map((n) => n.midi), [58]);
-  // petites notes : sans durée propre, prises sur la note suivante
-  const g = parseVoice('C5:4 A#4:g B4:4 G4:g A4+C5:g A4:2');
-  assert.strictEqual(g.length, 4);
-  assert.deepStrictEqual(g.events.map((e) => [e.t, e.d, e.notes.map((n) => n.midi), !!e.grace]), [
-    [0, 1, [72], false], [1, 0.125, [70], true], [1.125, 0.875, [71], false],
-    [2, 0.125, [67], true], [2.125, 0.125, [69, 72], true], [2.25, 1.75, [69], false],
-  ]);
-  const model = aiToModel({
-    title: 'Essai', tempo: 120, time_num: 3, time_den: 4, key_fifths: 1, pickup_beats: 1, staves: 2,
+test('partition lue : liaison sur deux mesures et anacrouse', () => {
+  const n = (t, d, midi, tieStart = false) => ({ t, d, rest: false, notes: [{ midi, tieStart }] });
+  const bar = (len, ...staves) => ({ num: 3, den: 4, fifths: 1, len, staves });
+  const model = {
+    title: 'Essai', bpm: 120, staves: 2, pickup: 1,
     measures: [
-      { time_num: 3, time_den: 4, key_fifths: 1, staves: [{ voices: ['R:4'] }, { voices: ['B3:4'] }] },
-      { time_num: 3, time_den: 4, key_fifths: 1, staves: [{ voices: ['E4:2.~'] }, { voices: ['E3:2.'] }] },
-      { time_num: 3, time_den: 4, key_fifths: 1, staves: [{ voices: ['E4:2', 'G4:4 A4:4 B4:4'] }, { voices: ['E3:2.'] }] },
+      bar(1, [{ t: 0, d: 1, rest: true, notes: [] }], [n(0, 1, 59)]),
+      bar(3, [n(0, 3, 64, true)], [n(0, 3, 52)]),
+      bar(3, [n(0, 2, 64), n(0, 1, 67), n(1, 1, 69), n(2, 1, 71)], [n(0, 3, 52)]),
     ],
-  });
-  assert.strictEqual(model.pickup, 1);
+  };
   const song = modelToSong(model);
   assert.strictEqual(song.meta.pickup, 1);
   const rh = song.parts[0].notes;
