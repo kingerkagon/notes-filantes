@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Généré par tools/make_icons.py : ne pas modifier à la main. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="768" android:viewportHeight="768">
+    <path android:pathData="M0,0H768V768H0Z" android:fillColor="#0C0E15"/>
+    <path android:pathData="M0,0H293.67V768H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:endX="0"
+                android:startY="128" android:endY="640"
+                android:startColor="#E9EDF5" android:endColor="#C3CCDD"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M303.67,0H464.33V768H303.67Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:endX="0"
+                android:startY="168" android:endY="640"
+                android:startColor="#FFB03A" android:endColor="#FF6A2B"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M474.33,0H768V768H474.33Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:endX="0"
+                android:startY="128" android:endY="640"
+                android:startColor="#E9EDF5" android:endColor="#C3CCDD"/>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M244.67,0H352.67V420a20,20 0 0 1 -20,20H264.67a20,20 0 0 1 -20,-20Z" android:fillColor="#0C0E15"/>
+    <path android:pathData="M258.67,0H338.67V396a14,14 0 0 1 -14,14H272.67a14,14 0 0 1 -14,-14Z" android:fillColor="#2A2E3B"/>
+    <path android:pathData="M415.33,0H523.33V420a20,20 0 0 1 -20,20H435.33a20,20 0 0 1 -20,-20Z" android:fillColor="#0C0E15"/>
+    <path android:pathData="M429.33,0H509.33V396a14,14 0 0 1 -14,14H443.33a14,14 0 0 1 -14,-14Z" android:fillColor="#2A2E3B"/>
+</vector>
