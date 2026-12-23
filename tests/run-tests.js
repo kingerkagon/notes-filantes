@@ -23,6 +23,7 @@ import { Progress, addDays } from '../js/progress.js';
 import { PulseGrid, TempoRamp, pulseUnit } from '../js/metronome.js';
 import { makeBackup, readBackup, mergeEntry, mergeLocal, mergeDeleted, isDeleted, LOCAL_KEYS } from '../js/backup.js';
 import { defaultMeta } from '../js/score.js';
+import { staffReach } from '../js/score-view.js';
 import { splitSections, makeSection, sectionLabel, sectionTimes } from '../js/sections.js';
 import { parseMusicXml, parseXml, unzipMxl, isZip, isMidi } from '../js/musicxml.js';
 import { velocityLevel, judgeDynamic, songHasDynamics, DynamicsTrainer } from '../js/dynamics.js';
@@ -1682,6 +1683,25 @@ test('Appli mobile : piano relié par le système du téléphone', async () => {
   listeners.ports({ ports: [], reconnecting: true });
   assert.deepStrictEqual(got, [['usb:1', 0x80, 64, 0]]);
   assert.ok(port.state === 'disconnected' && midi.reconnecting && !midi.ports.length);
+});
+
+test('Partition : place réservée aux notes très graves ou très aiguës, des deux côtés', () => {
+  const chord = (step, stem, beat = 0) => ({ kind: 'chord', beat, stem, value: {}, heads: [{ step, note: {} }] });
+  const reach = (treble, bass, ...range) => staffReach({ staffs: { treble, bass } }, 10, ...range);
+  // Do1 en clé de fa (step 7) : 5,5 interlignes sous la portée
+  assert.ok(reach([], [chord(7, 'up')]).below >= 6);
+  // Do7 en clé de sol (step 49), hampe vers le bas puis vers le haut
+  assert.ok(reach([chord(49, 'down')], []).above >= 6);
+  assert.ok(reach([chord(49, 'up')], []).above >= 9);
+  // Main gauche montée au-dessus de la portée de sol, toujours écrite en clé de fa
+  assert.ok(reach([], [chord(49, 'down')]).above >= 0.5);
+  // Doigté sous une note grave
+  const low = chord(16, 'up');
+  low.heads[0].note = { finger: 5 };
+  assert.ok(reach([], [low]).below > reach([], [chord(16, 'up')]).below);
+  // Seules les notes de la ligne comptent
+  const two = [chord(20, 'up', 0), chord(5, 'up', 4)];
+  assert.ok(reach([], two, 0, 4).below <= 0.6 && reach([], two, 4, 8).below > 6);
 });
 
 for (const [name, fn] of queue) {

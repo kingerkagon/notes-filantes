@@ -22,6 +22,46 @@ export function heatColor(level) {
   return `rgb(${Math.round(245 - 16 * l)},${Math.round(160 - 120 * l)},${Math.round(20 + 16 * l)})`;
 }
 
+/**
+ * Place occupée hors des portées, en interlignes : { above } au-dessus de la portée de sol, { below } sous celle de fa.
+ * Compte les têtes, hampes, ligatures, crochets, liaisons, triolets et doigtés (chiffres de 9 px au moins),
+ * entre les temps `from` et `to`.
+ */
+export function staffReach(score, sp, from = -Infinity, to = Infinity) {
+  const digit = Math.max(1.05, 9 / sp);
+  let above = 0;
+  let below = 0;
+  for (const clef of ['treble', 'bass']) {
+    for (const it of score.staffs[clef]) {
+      if (it.kind !== 'chord' || it.beat < from - 1e-6 || it.beat >= to - 1e-6) continue;
+      // Hauteurs comptées vers le bas depuis la ligne du haut de cette portée
+      const ys = it.heads.map((h) => (STAFF[clef].top - h.step) / 2);
+      const high = Math.min(...ys);
+      const low = Math.max(...ys);
+      let y0 = high - 0.6;
+      let y1 = low + 0.6;
+      const stem = (it.beam ? 4 : 3.6) + (it.value.triplet ? 2 : 0);
+      if (it.stem === 'up') y0 = high - stem;
+      else if (it.stem === 'down') y1 = low + stem;
+      if (it.heads.some((h) => h.tieTo)) {
+        if (it.stem === 'up') y1 = Math.max(y1, low + 1.9);
+        else y0 = Math.min(y0, high - 1.9);
+      }
+      const fingers = it.heads.filter((h) => h.note?.finger && !h.tied).length;
+      if (fingers) {
+        const room = 1.1 + (fingers - 1) * digit * 0.95 + digit * 0.55;
+        if (it.stem === 'up') y1 = Math.max(y1, Math.max(low, 4) + room);
+        else y0 = Math.min(y0, Math.min(high, 0) - room);
+      }
+      // La portée de fa commence 11 interlignes sous celle de sol
+      const shift = clef === 'treble' ? 0 : 11;
+      above = Math.max(above, -(y0 + shift));
+      below = Math.max(below, y1 + shift - 15);
+    }
+  }
+  return { above, below };
+}
+
 export class ScoreView {
   constructor(canvas) {
     this.canvas = canvas;
@@ -90,12 +130,22 @@ export class ScoreView {
   }
 
   layout() {
-    // Hauteur : 4,5 interlignes de marge + portée de sol + 7 + portée de fa + 4
-    const sp = Math.max(5, Math.min(13, this.h / 23.5, this.w / 60));
+    // Hauteur : 4,5 interlignes de marge + portée de sol + 7 + portée de fa + 4 ;
+    // davantage de marge si des notes très aiguës ou très graves en sortent
+    const size = (units) => Math.max(4.4, Math.min(13, this.h / units, this.w / 60));
+    let above = 4.5;
+    let units = 23.5;
+    let sp = size(units);
+    // Deux passes : les doigtés prennent relativement plus de place quand les notes rapetissent
+    for (let pass = 0; pass < 2 && this.score; pass++) {
+      const reach = staffReach(this.score, sp);
+      above = Math.max(4.5, reach.above + 0.3);
+      units = above + 15 + Math.max(4, reach.below + 0.3);
+      sp = size(units);
+    }
     this.sp = sp;
-    const used = sp * 23.5;
-    const top = (this.h - used) / 2;
-    this.trebleTop = top + sp * 4.5;
+    const top = (this.h - sp * units) / 2;
+    this.trebleTop = top + sp * above;
     this.bassTop = this.trebleTop + sp * 4 + sp * 7;
     this.headerW = sp * 11.5;
     this.cursorX = Math.min(this.w * 0.3, this.headerW + sp * 8);
@@ -546,13 +596,30 @@ export class PageView extends ScoreView {
   }
 
   layout() {
-    const sp = Math.max(5, Math.min(14, (this.w / 140) * (this.zoom || 1)));
-    this.sp = sp;
-    this.margin = sp * 1.6;
-    this.sysH = sp * 20;
+    this.setSize(Math.max(5, Math.min(14, (this.w / 140) * (this.zoom || 1))));
+    // Écran trop bas pour une seule ligne entière : notes plus petites
+    const room = this.h / (this.sysH + this.sp);
+    if (room < 1 && this.sp > 5) this.setSize(Math.max(5, this.sp * room));
+    const { sp } = this;
     this.slots = Math.max(1, Math.floor((this.h - sp) / this.sysH));
     this.slotGap = this.slots > 1 ? (this.h - sp - this.slots * this.sysH) / this.slots : 0;
-    if (this.score) this.paginate();
+  }
+
+  // Hauteur d'une ligne : 3,7 interlignes (clé de sol comprise) + les deux portées (15) + 1,5, ou plus si les notes d'une ligne
+  // montent ou descendent davantage. Dans cette hauteur, chaque ligne se décale juste de ce qu'il lui faut.
+  setSize(sp) {
+    this.sp = sp;
+    this.margin = sp * 1.6;
+    this.sysH = sp * 20.2;
+    if (!this.score) return;
+    this.paginate();
+    for (const sys of this.systems) {
+      const reach = staffReach(this.score, sp, sys.beat0, sys.beat1);
+      sys.above = Math.max(3.7, reach.above) * sp;
+      sys.below = Math.max(1.5, reach.below) * sp;
+      this.sysH = Math.max(this.sysH, sys.above + sp * 15 + sys.below);
+    }
+    for (const sys of this.systems) sys.above = Math.max(sys.above, Math.min(sp * 3.7 + (this.sysH - sp * 20.2) / 2, this.sysH - sp * 15 - sys.below));
   }
 
   headerWidth(sf, first) {
@@ -697,7 +764,7 @@ export class PageView extends ScoreView {
     const { cur, out } = this.visible(now);
     for (const { k, slot, ahead } of out) {
       const top = this.slotTop(slot);
-      this.trebleTop = top + sp * 3.5;
+      this.trebleTop = top + this.systems[k].above;
       this.bassTop = this.trebleTop + sp * 11;
       ctx.save();
       ctx.beginPath();

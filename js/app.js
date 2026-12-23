@@ -4980,6 +4980,8 @@ function frame(now) {
     updateCombo(false);
   }
 
+  // En mode écoute, toutes les notes sont affichées pleinement
+  const isPracticed = (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A');
   const expected = reading.trainer ? reading.hintKeys : drill.trainer ? drill.hintKeys : player.expected();
   renderer.draw({
     time: player.time,
@@ -4989,8 +4991,7 @@ function frame(now) {
     marks: improv.on ? improv.marks : null,
     chordPcs: improv.on ? backing.position()?.pcs : null,
     now: now / 1000,
-    // En mode écoute, toutes les notes sont affichées pleinement
-    isPracticed: (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A'),
+    isPracticed,
     pressed,
     auto,
     expected,
@@ -5004,7 +5005,7 @@ function frame(now) {
     pageView.draw({
       time: player.time,
       expectedNotes: player.expectedNotes(),
-      isPracticed: (n) => player.isPracticed(n),
+      isPracticed,
       waiting: player.waiting,
       loop: player.loopActive && !fix.on && !heat.on ? player.loop : null,
       still: fix.on || heat.on,
@@ -5017,7 +5018,7 @@ function frame(now) {
     scoreView.draw({
       time: player.time,
       expectedNotes: player.expectedNotes(),
-      isPracticed: (n) => player.isPracticed(n),
+      isPracticed,
       waiting: player.waiting,
       loop: player.loopActive ? player.loop : null,
     });
