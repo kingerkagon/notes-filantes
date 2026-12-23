@@ -253,6 +253,13 @@ const midi_ = new MidiConnection({
   onProgram: (v) => pianoProgramChanged(v),
   onPedalCommand: (which, down) => pedalCommand(which, down),
 });
+// Piano choisi pour l'accompagnement : propre à cet appareil, donc hors des sauvegardes
+const OUTPUT_KEY = 'notes-filantes-output';
+try {
+  midi_.wanted = localStorage.getItem(OUTPUT_KEY) || '';
+} catch {
+  /* stockage indisponible */
+}
 
 const keyboard = new ComputerKeyboard({
   onNoteOn: (m, v) => userNoteOn(m, v, false),
@@ -1673,7 +1680,9 @@ function updateMidiStatus() {
   } else info.textContent = midi_.error || 'Aucun piano détecté pour le moment.';
 
   const sel = $('outputSelect');
-  const current = midi_.output?.id || '';
+  // Piano éteint puis rallumé, ou appli rouverte : le piano retenu reprend l'accompagnement
+  const best = midi_.bestOutput;
+  if (best !== midi_.output) switchOutput(() => midi_.setOutput(best?.id));
   sel.innerHTML = '<option value="">Son intégré de l’appareil</option>';
   for (const o of midi_.outputs) {
     const opt = document.createElement('option');
@@ -1681,8 +1690,21 @@ function updateMidiStatus() {
     opt.textContent = `Le piano : ${o.name}`;
     sel.append(opt);
   }
-  sel.value = midi_.outputs.some((o) => o.id === current) ? current : '';
-  if (sel.value !== current) midi_.setOutput(sel.value);
+  if (midi_.wanted && !midi_.output) {
+    const opt = document.createElement('option');
+    opt.value = 'attente';
+    opt.textContent = 'Le piano, dès qu’il sera connecté';
+    sel.append(opt);
+  }
+  sel.value = midi_.output?.id || (midi_.wanted ? 'attente' : '');
+}
+
+// Change de sortie sans laisser de note tenue sur l'ancienne
+function switchOutput(change) {
+  player.stopAuto();
+  synth.allOff();
+  change();
+  sentPrograms.output = null; // un piano rallumé a oublié les instruments choisis
 }
 
 $('midiStatus').onclick = () => $('settingsDialog').showModal();
@@ -1711,9 +1733,14 @@ $('btnBluetooth').onclick = async () => {
   }
 };
 $('outputSelect').addEventListener('change', (e) => {
-  player.stopAuto();
-  synth.allOff();
-  midi_.setOutput(e.target.value);
+  let wanted = '';
+  switchOutput(() => (wanted = midi_.chooseOutput(e.target.value)));
+  try {
+    localStorage.setItem(OUTPUT_KEY, wanted);
+  } catch {
+    /* stockage indisponible */
+  }
+  updateMidiStatus();
 });
 $('volume').addEventListener('input', (e) => {
   synth.setVolume(+e.target.value);

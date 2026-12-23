@@ -21,6 +21,7 @@ export class MidiConnection {
     }) : null;
     this.error = null;
     this.output = null; // MIDIOutput choisi pour l'accompagnement (ou null = synthé)
+    this.wanted = ''; // nom du piano choisi, repris dès qu'il est connecté
   }
 
   get supported() {
@@ -160,6 +161,23 @@ export class MidiConnection {
 
   setOutput(id) {
     this.output = this.outputs.find((o) => o.id === id) || null;
+  }
+
+  // Choix de l'utilisateur, à retenir : le nom du piano ('' = son intégré)
+  chooseOutput(id) {
+    this.setOutput(id);
+    this.wanted = this.output?.name || '';
+    return this.wanted;
+  }
+
+  // Sortie à utiliser maintenant : celle en cours, sinon le piano retenu s'il est là, sinon le son intégré.
+  // Un même piano porte un nom un peu différent selon la liaison : « CLP-825 MIDI (Bluetooth) ».
+  get bestOutput() {
+    const all = this.outputs;
+    const model = (name) => (name || '').replace(/\s*\(.*\)\s*$/, '').trim();
+    return all.find((o) => o.id === this.output?.id)
+      || (this.wanted && (all.find((o) => o.name === this.wanted) || all.find((o) => model(o.name) && model(o.name) === model(this.wanted))))
+      || null;
   }
 
   send(bytes) {

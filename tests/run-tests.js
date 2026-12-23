@@ -1704,6 +1704,38 @@ test('Partition : place réservée aux notes très graves ou très aiguës, des 
   assert.ok(reach([], two, 0, 4).below <= 0.6 && reach([], two, 4, 8).below > 6);
 });
 
+test('Accompagnement : le piano choisi est retenu et repris dès qu’il est connecté', () => {
+  const port = (id, name) => ({ id, name, state: 'connected' });
+  const connection = (...outs) => {
+    const m = new MidiConnection({ onNoteOn() {}, onNoteOff() {}, onChange() {} });
+    m.access = { inputs: new Map(), outputs: new Map(outs.map((o) => [o.id, o])) };
+    return m;
+  };
+  const synth = port('0', 'Microsoft GS Wavetable Synth');
+  const piano = port('1', 'CLP-825 MIDI (Bluetooth MIDI OUT)');
+  const m = connection(synth, piano);
+  assert.strictEqual(m.bestOutput, null, 'son intégré par défaut');
+  assert.strictEqual(m.chooseOutput('1'), piano.name);
+  assert.strictEqual(m.bestOutput, piano);
+  // Piano éteint : son intégré ; rallumé : de nouveau le piano
+  piano.state = 'disconnected';
+  assert.strictEqual(m.bestOutput, null);
+  m.setOutput(undefined);
+  piano.state = 'connected';
+  assert.strictEqual(m.bestOutput, piano);
+  // Appli rouverte, même piano relié autrement ; un autre appareil n'est jamais pris à sa place
+  const direct = port('ble:x', 'CLP-825 MIDI (Bluetooth)');
+  const again = connection(synth, direct);
+  again.wanted = piano.name;
+  assert.strictEqual(again.bestOutput, direct);
+  const other = connection(synth);
+  other.wanted = piano.name;
+  assert.strictEqual(other.bestOutput, null);
+  // Retour au son intégré : le piano n'est plus repris
+  assert.strictEqual(m.chooseOutput(''), '');
+  assert.strictEqual(m.bestOutput, null);
+});
+
 for (const [name, fn] of queue) {
   try {
     await fn();
