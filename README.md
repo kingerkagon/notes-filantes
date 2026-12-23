@@ -156,6 +156,10 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `tests/run-tests.js` | Tests (`node tests/run-tests.js`) |
 | `tools/make_icons.py` | Génère les icônes |
 
+## Application Android
+
+Le site est aussi embarqué dans une application Android : voir [MOBILE.md](MOBILE.md).
+
 ## Crédits
 
 Son de grand piano intégré (dossier `sounds/piano/`) : **Salamander Grand Piano** d'Alexander Holm,

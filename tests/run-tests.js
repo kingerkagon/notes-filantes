@@ -1646,6 +1646,54 @@ test('sections : découpage, anacrouse, fin courte et synchronisation', () => {
   assert.deepStrictEqual(mergeEntry(mine, { id: 'a', lastPlayed: 100 }).sections, [1]);
 });
 
+test('Appli mobile : piano relié par le système du téléphone', async () => {
+  const listeners = {};
+  const sent = [];
+  globalThis.Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: {
+      Piano: {
+        addListener: async (name, fn) => (listeners[name] = fn),
+        connect: async () => ({ ports: [], reconnecting: false }),
+        send: async (m) => sent.push(m),
+      },
+    },
+  };
+  let mod;
+  try {
+    mod = await import('../js/native.js?appli');
+  } finally {
+    delete globalThis.Capacitor;
+  }
+  assert.ok(mod.native);
+  assert.deepStrictEqual(mod.splitMessages([0x90, 60, 80, 0xc0, 5, 0x80, 60, 0]), [[0x90, 60, 80], [0xc0, 5], [0x80, 60, 0]]);
+
+  const got = [];
+  const midi = new mod.NativeMidi(() => {
+    for (const p of midi.ports) p.onmidimessage = (e) => got.push([p.id, ...e.data]);
+  });
+  await midi.connect();
+  listeners.ports({ ports: [{ id: 'usb:1', name: 'CLP-825' }], reconnecting: false });
+  const [port] = midi.ports;
+  listeners.midi({ id: 'usb:1', data: [0x90, 60, 80, 0x90, 64, 81, 0x80, 60, 0] });
+  listeners.midi({ id: 'inconnu', data: [0x90, 1, 1] });
+  assert.deepStrictEqual(got, [['usb:1', 0x90, 60, 80], ['usb:1', 0x90, 64, 81], ['usb:1', 0x80, 60, 0]]);
+
+  // Un accord part en un seul envoi, puis le suivant part bien à son tour
+  port.send([0x90, 60, 70]);
+  port.send([0x90, 64, 70]);
+  await Promise.resolve();
+  port.send([0x80, 60, 0]);
+  await Promise.resolve();
+  assert.deepStrictEqual(sent, [{ id: 'usb:1', data: [0x90, 60, 70, 0x90, 64, 70] }, { id: 'usb:1', data: [0x80, 60, 0] }]);
+
+  // Coupure : la note encore tenue est relâchée et le port disparaît
+  got.length = 0;
+  listeners.ports({ ports: [], reconnecting: true });
+  assert.deepStrictEqual(got, [['usb:1', 0x80, 64, 0]]);
+  assert.ok(port.state === 'disconnected' && midi.reconnecting && !midi.ports.length);
+});
+
 for (const [name, fn] of queue) {
   try {
     await fn();

@@ -27,6 +27,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html.native .web-only, html:not(.native) .native-only { display: none !important; }
 
 html, body {
   margin: 0;
@@ -799,6 +800,14 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   .loop-controls { width: 100%; justify-content: center; }
   .combo-n { font-size: 40px; }
   .lib-head h1 { font-size: 28px; }
+  .group-box .row .btn.small { height: auto; min-height: 30px; padding-block: 5px; line-height: 1.2; }
+  .lib-head { flex-wrap: wrap; }
+  .lib-item:has(.lib-actions) { flex-wrap: wrap; }
+  .lib-item:has(.lib-actions) .lib-open { flex: 1 1 100%; padding-bottom: 2px; }
+  .lib-actions { margin-left: 68px; padding-bottom: 6px; }
+  .lib-head-actions { width: 100%; }
+  .lib-head-actions .btn { white-space: nowrap; }
+  .lib-head-actions .btn:not(.icon) { flex: 1 1 auto; padding: 0 10px; font-size: 14px; }
 }
 @media (max-height: 520px) {
   .stats { display: none; }

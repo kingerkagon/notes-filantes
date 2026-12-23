@@ -6,6 +6,19 @@
   "description": "Application web (PWA) pour apprendre le piano avec des notes qui tombent.",
   "scripts": {
     "start": "python -m http.server 8080",
-    "test": "node tests/run-tests.js"
+    "test": "node tests/run-tests.js",
+    "mobile": "node tools/build-mobile.mjs && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@spotify/basic-pitch": "^1.0.1",
+    "esbuild": "^0.28.2"
   }
 }

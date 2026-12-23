@@ -1,6 +1,7 @@
 // Entrées : piano via Web MIDI (USB) ou Bluetooth direct, et clavier d'ordinateur.
 
 import { BleMidiPort, BLE_MIDI_SERVICE } from './ble-midi.js';
+import { native, NativeMidi } from './native.js';
 
 export class MidiConnection {
   constructor({ onNoteOn, onNoteOff, onPedal, onChange, onProgram, onPedalCommand }) {
@@ -13,6 +14,11 @@ export class MidiConnection {
     this.onChange = onChange;
     this.access = null;
     this.ble = null; // piano connecté directement en Bluetooth
+    // Appli mobile : câble et Bluetooth passent par le système du téléphone
+    this.native = native ? new NativeMidi(() => {
+      this.bindInputs();
+      this.onChange();
+    }) : null;
     this.error = null;
     this.output = null; // MIDIOutput choisi pour l'accompagnement (ou null = synthé)
   }
@@ -21,7 +27,28 @@ export class MidiConnection {
     return typeof navigator.requestMIDIAccess === 'function';
   }
 
+  // Une liaison perdue est-elle en train d'être rétablie ?
+  get reconnecting() {
+    return !!(this.ble?.reconnecting || this.native?.reconnecting);
+  }
+
+  // Retour au premier plan
+  resume() {
+    this.ble?.resume();
+    this.native?.resume();
+  }
+
   async connect() {
+    if (this.native) {
+      try {
+        await this.native.connect();
+        this.error = null;
+      } catch (e) {
+        this.error = e.message || 'MIDI indisponible sur cet appareil.';
+      }
+      this.onChange();
+      return;
+    }
     if (!this.supported) {
       this.error = 'MIDI non disponible dans ce navigateur (utilisez Chrome).';
       this.onChange();
@@ -42,12 +69,14 @@ export class MidiConnection {
   }
 
   get bluetoothSupported() {
+    if (this.native) return true;
     return typeof navigator.bluetooth?.requestDevice === 'function';
   }
 
   // Ouvre la liste des pianos Bluetooth du navigateur (à appeler depuis un appui sur un bouton).
   // Renvoie false si l'utilisateur ferme la liste ; lève une erreur si la liaison échoue.
   async connectBluetooth() {
+    if (this.native) return this.native.connectBluetooth();
     let device;
     try {
       device = await navigator.bluetooth.requestDevice({
@@ -78,6 +107,7 @@ export class MidiConnection {
   ports(kind) {
     const all = this.access ? [...this.access[kind].values()] : [];
     if (this.ble) all.push(this.ble);
+    if (this.native) all.push(...this.native.ports);
     return all.filter((p) => p.state === 'connected');
   }
 
@@ -195,6 +225,7 @@ export class ComputerKeyboard {
     try {
       if (!navigator.keyboard?.getLayoutMap) return fallback;
       const map = await navigator.keyboard.getLayoutMap();
+      if (!map.size) return fallback; // téléphone sans clavier
       const get = (code) => (map.get(code) || '?').toUpperCase();
       return {
         notes: KEY_CODES.slice(0, 13).map(get).join(' '),

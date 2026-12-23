@@ -3,8 +3,12 @@
 // depuis le CDN jsDelivr à la première utilisation, puis gardé en cache par l'appli.
 // L'audio n'est jamais envoyé : tout le calcul se fait dans le navigateur.
 
-const BASIC_PITCH = 'https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@1.0.1/+esm';
-const MODEL = 'https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@1.0.1/model/model.json';
+import { native } from './native.js';
+
+// L'appli mobile embarque le moteur (tools/build-mobile.mjs) : aucun code n'y est téléchargé.
+const local = (path) => new URL(`../vendor/${path}`, import.meta.url).href;
+const BASIC_PITCH = native ? local('basic-pitch.js') : 'https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@1.0.1/+esm';
+const MODEL = native ? local('basic-pitch-model/model.json') : 'https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@1.0.1/model/model.json';
 const SAMPLE_RATE = 22050; // fréquence imposée par le modèle
 export const MAX_SECONDS = 12 * 60;
 

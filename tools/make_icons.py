@@ -38,12 +38,12 @@ def inside_rounded(x, y, x0, y0, x1, y1, r):
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
 
-def make(size, maskable):
+def make(size, maskable, inner=None):
     s = size / 512
     pad = 0 if maskable else 0
     corner = 0 if maskable else 110 * s
     # zone de dessin (plus petite pour l'icône « maskable »)
-    inner = 0.72 if maskable else 1.0
+    inner = inner or (0.72 if maskable else 1.0)
     off = (1 - inner) * 256 * s
 
     def m(v):
@@ -90,4 +90,8 @@ if __name__ == '__main__':
     write_png(os.path.join(OUT, 'icon-192.png'), 192, make(192, False))
     write_png(os.path.join(OUT, 'icon-512.png'), 512, make(512, False))
     write_png(os.path.join(OUT, 'icon-maskable-512.png'), 512, make(512, True))
+    # Appli Android : icône adaptative, dont le téléphone ne montre que le centre
+    android = os.path.join(OUT, '..', 'android', 'app', 'src', 'main', 'res', 'mipmap-xxxhdpi')
+    if os.path.isdir(android):
+        write_png(os.path.join(android, 'ic_launcher_foreground.png'), 432, make(432, True, 0.6))
     print('Icônes générées dans', os.path.abspath(OUT))

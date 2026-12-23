@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.kingerkagon.notesfilantes",
+  "appName": "Notes Filantes",
+  "webDir": "www",
+  "backgroundColor": "#05060a",
+  "plugins": {
+    "SystemBars": { "style": "DARK" }
+  }
+}

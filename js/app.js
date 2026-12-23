@@ -44,6 +44,7 @@ import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
+import { native, nativeDebug, keepAwake, saveNative, shareNative, onSharedFiles, onBack } from './native.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1111,14 +1112,7 @@ function exportEntry(e) {
   }
   if (e.data && isMusicXml(e)) {
     // Partition MusicXML : on rend le fichier d'origine
-    const url = URL.createObjectURL(new Blob([e.data], { type: 'application/vnd.recordare.musicxml+xml' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${e.title.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'partition'}.musicxml`;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    downloadFile(new File([e.data], `${safeName(e.title)}.musicxml`, { type: 'application/vnd.recordare.musicxml+xml' }));
     return;
   }
   try {
@@ -1126,15 +1120,9 @@ function exportEntry(e) {
       ? new Uint8Array(e.data)
       : writeMidi(partsOf(e).map((p) => ({ name: p.name, notes: p.notes })), { title: e.title });
     const name = `${e.title.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'morceau'}.mid`;
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/midi' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    toast(`Fichier « ${name} » enregistré dans vos téléchargements.`);
+    downloadFile(new File([bytes], name, { type: 'audio/midi' })).then((saved) => {
+      if (saved) toast(`Fichier « ${name} » enregistré${native ? '' : ' dans vos téléchargements'}.`);
+    });
   } catch (err) {
     toast(err.message || 'Export impossible.');
   }
@@ -1719,7 +1707,7 @@ function updateMidiStatus() {
   chip.classList.toggle('err', !!midi_.error && !inputs.length);
   chip.querySelector('.label').textContent = inputs.length
     ? inputs.map((i) => i.name).join(', ')
-    : midi_.ble?.reconnecting
+    : midi_.reconnecting
       ? 'Reconnexion…'
       : midi_.error
         ? 'MIDI indisponible'
@@ -1755,7 +1743,7 @@ $('btnSettings').onclick = () => {
 };
 $('btnReconnect').onclick = () => midi_.connect();
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) midi_.ble?.resume();
+  if (!document.hidden) midi_.resume();
 });
 $('btnBluetooth').hidden = !midi_.bluetoothSupported;
 $('btnBluetooth').onclick = async () => {
@@ -2937,16 +2925,10 @@ $('btnBackupExport').onclick = async () => {
     const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
     const d = new Date();
     const name = `notes-filantes-sauvegarde-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    if (!(await downloadFile(new File([blob], name, { type: blob.type })))) return;
     localStorage.setItem('notes-filantes-last-backup', String(Date.now()));
     showBackupInfo();
-    toast(`Sauvegarde créée : ${name} (${backup.library.length} morceau${backup.library.length > 1 ? 'x' : ''}). Elle se trouve dans vos téléchargements.`);
+    toast(`Sauvegarde créée : ${name} (${backup.library.length} morceau${backup.library.length > 1 ? 'x' : ''}).${native ? '' : ' Elle se trouve dans vos téléchargements.'}`);
   } catch (err) {
     console.error(err);
     toast('Impossible de créer la sauvegarde.');
@@ -4356,7 +4338,7 @@ new ResizeObserver(() => {
 // --- Envoi vers un autre appareil (partage Android) ---
 // Android n'accepte de partager que certains types de fichiers (pas le MIDI) : on envoie un petit fichier texte
 // au format des sauvegardes, que Notes Filantes sait importer sur l'autre appareil.
-const canShareFiles = (() => {
+const canShareFiles = native || (() => {
   try {
     return !!navigator.canShare?.({ files: [new File(['x'], 'test.txt', { type: 'text/plain' })] });
   } catch {
@@ -4365,7 +4347,17 @@ const canShareFiles = (() => {
 })();
 const safeName = (t) => t.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'morceau';
 
-function downloadFile(file) {
+// Renvoie false si l'utilisateur annule (appli mobile : il choisit où ranger le fichier)
+async function downloadFile(file) {
+  if (native) {
+    try {
+      return await saveNative(file);
+    } catch (err) {
+      console.error(err);
+      toast('Impossible d’enregistrer le fichier.');
+      return false;
+    }
+  }
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
@@ -4374,10 +4366,12 @@ function downloadFile(file) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
 }
 
 // 'shared' | 'cancelled' | 'downloaded'
 async function sendFile(file, title) {
+  if (native) return (await shareNative(file, title)) ? 'shared' : 'cancelled';
   if (canShareFiles && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title });
@@ -4419,6 +4413,12 @@ $('btnBackupShare').onclick = async () => {
 
 // Fichiers reçus par le menu « Partager » d'Android (appli installée), déposés par le service worker
 async function receiveShared() {
+  if (native) {
+    return onSharedFiles(async (files, failed) => {
+      if (failed) toast('Un fichier reçu est illisible ou trop gros.');
+      await importFiles(files);
+    }).catch((err) => console.error(err));
+  }
   if (!new URLSearchParams(location.search).has('partage')) return;
   history.replaceState(null, '', location.pathname);
   try {
@@ -4948,6 +4948,14 @@ const wantsAwake = () =>
   !document.hidden &&
   (awake.busy || player.playing || improv.on || recorder.active || performance.now() - Math.max(awake.touchedAt, lastInputAt) < AWAKE_MS);
 async function updateWakeLock() {
+  if (native) {
+    const on = wantsAwake();
+    if (on !== awake.native) {
+      awake.native = on;
+      keepAwake(on).catch(() => {});
+    }
+    return;
+  }
   if (!navigator.wakeLock || awake.pending) return;
   if (!wantsAwake()) {
     awake.lock?.release().catch(() => {});
@@ -5088,6 +5096,44 @@ requestAnimationFrame(frame);
 
 midi_.connect();
 
+// --- Appli mobile : textes propres au téléphone et bouton Retour ---
+document.documentElement.classList.toggle('native', native);
+if (native) {
+  onBack(() => {
+    const dialog = [...document.querySelectorAll('dialog[open]')].pop();
+    if (dialog) {
+      if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+      return true;
+    }
+    // Du plus superficiel au plus profond : le premier bouton de fermeture visible
+    for (const id of ['btnFixDone', 'btnCloseEnd', 'btnEdBack', 'btnReviewClose', 'btnCloseReading', 'btnCloseDrill']) {
+      if ($(id).checkVisibility()) {
+        $(id).click();
+        return true;
+      }
+    }
+    if (!$('library').hidden) return false;
+    showLibrary(true);
+    return true;
+  });
+}
+
+// --- Crédits ---
+for (const p of CATALOG.filter((c) => c.file)) {
+  const li = document.createElement('li');
+  li.append(`${p.composer}, ${p.title} : saisie de ${p.by}, `);
+  const a = document.createElement('a');
+  Object.assign(a, { href: p.url, target: '_blank', rel: 'noopener', textContent: 'Mutopia Project' });
+  const version = /^CC BY-SA ([\d.]+)/.exec(p.license)?.[1];
+  li.append(a, ', ');
+  if (version) {
+    const l = document.createElement('a');
+    Object.assign(l, { href: `https://creativecommons.org/licenses/by-sa/${version}/`, target: '_blank', rel: 'noopener', textContent: p.license });
+    li.append(l);
+  } else li.append(p.license);
+  $('songCredits').append(li);
+}
+
 library
   .open()
   .then(() => showLibrary(true))
@@ -5097,8 +5143,8 @@ library
   });
 
 // Accès de débogage, uniquement en local
-if (['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, midi_, pianoProgramChanged, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }), editor, openEditor, saveEditor, closeEditor, startReview, exitReview, lastTake: () => lastTake, startFreePlay, freePlay, startAccompaniment, drillPrefs, backing, improv, startImprov, stopImprov, shareEntry, sendFile };
+if (native ? nativeDebug : ['localhost', '127.0.0.1'].includes(location.hostname)) window.__debug = { player, midi_, pianoProgramChanged, userNoteOn, userNoteOff, library, importFiles, scoreView, reading, setView, progress, startSight, metro, ramp, setTempo, importBackup, makeBackup, synth, drill, startDrill, courseState, startLesson, ALL_LESSONS, lessonResult, songDynState: () => ({ songDyn, dynStats }), editor, openEditor, saveEditor, closeEditor, startReview, exitReview, lastTake: () => lastTake, startFreePlay, freePlay, startAccompaniment, drillPrefs, backing, improv, startImprov, stopImprov, shareEntry, sendFile };
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+if (!native && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }

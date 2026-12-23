@@ -478,8 +478,8 @@
           <button class="btn primary big" id="btnDynStart">Commencer</button>
         </div>
         <p class="lib-foot" id="libFoot"></p>
-        <p class="lib-foot">Sans piano : clavier de l'ordinateur
-          (<span id="kbHelp">Q Z S E D F T G Y H U J K</span>) ou touches à l'écran.</p>
+        <p class="lib-foot">Sans piano : <span class="web-only">clavier de l'ordinateur
+          (<span id="kbHelp">Q Z S E D F T G Y H U J K</span>) ou </span>touches à l'écran.</p>
       </div>
     </section>
 
@@ -717,8 +717,8 @@
           <summary>Comment connecter le Clavinova ?</summary>
           <ul>
             <li><b>Par câble (recommandé)</b> : câble USB A → B du piano vers un adaptateur USB-C (OTG) branché sur la tablette ou le téléphone.</li>
-            <li><b>En Bluetooth</b> : fermez complètement l’appli Yamaha (le piano n’accepte qu’une appli à la fois), touchez « Connecter en Bluetooth » et choisissez le piano dans la liste. À refaire à chaque ouverture de l’appli. Liste vide ? Vérifiez que le Bluetooth de l’appareil est activé et que Chrome a l’autorisation « Appareils à proximité ».</li>
-            <li>Utilisez <b>Chrome</b> : Samsung Internet ne gère pas le MIDI.</li>
+            <li><b>En Bluetooth</b> : fermez complètement l’appli Yamaha (le piano n’accepte qu’une appli à la fois), touchez « Connecter en Bluetooth » et choisissez le piano dans la liste. À refaire à chaque ouverture de l’appli. Liste vide ? Vérifiez que le Bluetooth de l’appareil est activé et que <span class="web-only">Chrome</span><span class="native-only">Notes Filantes</span> a l’autorisation « Appareils à proximité ».</li>
+            <li class="web-only">Utilisez <b>Chrome</b> : Samsung Internet ne gère pas le MIDI.</li>
           </ul>
         </details>
       </div>
@@ -896,6 +896,23 @@
 
       <h3>Clavier d'ordinateur</h3>
       <div class="group-box"><p class="muted" id="kbHelpFull"></p></div>
+
+      <h3>À propos</h3>
+      <div class="group-box">
+        <p class="muted small"><a href="confidentialite.html" target="_blank" rel="noopener">Politique de confidentialité</a></p>
+        <p class="muted small">Notes Filantes est une application indépendante, sans lien avec Yamaha ni Anthropic.
+          Clavinova est une marque de Yamaha Corporation.</p>
+        <details class="help">
+          <summary>Crédits et licences</summary>
+          <ul>
+            <li>Son de piano : Salamander Grand Piano d'Alexander Holm, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>,
+              converti en mp3 par le projet Tone.js.</li>
+            <li>Transcription audio : Basic Pitch de Spotify et TensorFlow.js de Google, <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">licence Apache 2.0</a>.</li>
+          </ul>
+          <p class="muted small">Partitions du domaine public, fichiers MIDI repris sans modification :</p>
+          <ul id="songCredits"></ul>
+        </details>
+      </div>
     </form>
   </dialog>
 
