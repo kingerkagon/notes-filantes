@@ -17,15 +17,16 @@ export const handLook = { skin: 'golden' }; // teinte choisie dans les réglages
 /**
  * @param r Renderer (positions des touches)
  * @param plan { R: poses, L: poses }
- * @param opts { time, strong(hand) : main travaillée ou écoutée (l'autre est estompée) }
+ * @param opts { time, strong(hand) : main travaillée ou écoutée (l'autre est estompée),
+ *   numbers : afficher le numéro des doigts }
  */
-export function drawHands(r, plan, { time, strong }) {
+export function drawHands(r, plan, { time, strong, numbers }) {
   for (const hand of ['L', 'R']) {
     const state = handAt(plan[hand], time);
     if (!state) continue;
     const tips = tipsOf(r, state);
     if (!drawReal(r, tips, state, hand, strong(hand))) drawSimple(r, tips, hand, strong(hand));
-    drawNumbers(r, tips, state, hand, strong(hand));
+    if (numbers) drawNumbers(r, tips, state, hand, strong(hand));
   }
 }
 

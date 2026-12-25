@@ -186,7 +186,7 @@ export class Renderer {
     if (this.palm) {
       ctx.fillStyle = '#101014';
       ctx.fillRect(0, kbTop + this.kbH, w, this.palmH);
-      if (s.hands) drawHands(this, s.hands, { time: s.time, strong: s.handStrong });
+      if (s.hands) drawHands(this, s.hands, { time: s.time, strong: s.handStrong, numbers: this.showFingers || s.fingerEdit });
     }
   }
 
