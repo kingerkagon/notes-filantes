@@ -304,7 +304,7 @@ export function handPoses(slices, hand) {
         depth[f] = f === 1 || !near.length ? 0 : (near.reduce((a, g) => a + on(g), 0) / near.length) * 0.8;
       }
     }
-    return { time: s.time, end: s.end, tips: tips.map((x) => x * dir), depth, keys: map, playing: placed[i] };
+    return { time: s.time, end: s.end, tips: tips.map((x) => x * dir), depth, free: [0, 1, 2, 3, 4, 5].map((f) => (map.has(f) ? 0 : 1)), keys: map, playing: placed[i] };
   });
 }
 
@@ -339,7 +339,11 @@ export function handAt(poses, t) {
   }
   const tips = [];
   const depth = [];
+  const free = []; // 1 = doigt au repos, sans touche à préparer
+  const lift = []; // le doigt se lève pour changer de touche
   for (let f = 1; f <= 5; f++) {
+    lift[f] = b ? 4 * k * (1 - k) * Math.min(1, Math.abs(b.tips[f] - a.tips[f])) : 0;
+    free[f] = b ? a.free[f] + (b.free[f] - a.free[f]) * k : a.free[f];
     tips[f] = b ? a.tips[f] + (b.tips[f] - a.tips[f]) * k : a.tips[f];
     depth[f] = b ? a.depth[f] + (b.depth[f] - a.depth[f]) * k : a.depth[f];
   }
@@ -347,5 +351,5 @@ export function handAt(poses, t) {
   // Doigts qui jouent : ceux encore sur leur touche (un doigt en déplacement n'est plus allumé)
   const sounding = started && t < Math.max(a.end, a.time + 0.05);
   const playing = new Map([...(sounding ? a.playing : [])].filter(([f]) => Math.abs(tips[f] - a.tips[f]) < 0.2));
-  return { tips, depth, playing };
+  return { tips, depth, free, lift, playing };
 }

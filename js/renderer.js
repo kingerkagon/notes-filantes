@@ -97,7 +97,7 @@ export class Renderer {
     const ww = this.w / whites.length;
     this.whiteWidth = ww;
     this.kbH = Math.max(70, Math.min(ww * 5.2, this.h * this.kbFrac, 230));
-    this.palmH = this.palm ? Math.round(Math.max(28, Math.min(ww * 2.7, this.h * 0.14, 110))) : 0;
+    this.palmH = this.palm ? Math.round(Math.max(40, Math.min(ww * 6.2, this.h * 0.19))) : 0;
     this.kbTop = this.h - this.kbH - this.palmH;
     this.keys = new Map();
     whites.forEach((m, i) => this.keys.set(m, { x: i * ww, w: ww, black: false }));

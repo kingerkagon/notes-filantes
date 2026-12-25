@@ -1,0 +1,231 @@
+// Pose anatomique d'une main sur le clavier : à partir de la place des cinq bouts de doigts, trouve la
+// position du poignet et l'angle de chaque articulation (cinématique inverse).
+//
+// Tout est calculé pour une main gauche vue de dessus, en mètres : x vers la droite, y vers le fond du
+// clavier, z vers le haut. La main droite est son reflet dans un miroir.
+
+export const KEY = 0.0218; // largeur d'une touche blanche (23,5 mm, ramenée à la taille du modèle : main de pianiste)
+const JOINTS = 26; // 25 os du modèle + avant-bras
+export const WRIST = 24;
+export const FOREARM = 25;
+// Os de chaque doigt dans le modèle : [métacarpe, 1re, 2e, 3e phalange, bout]
+export const BONES = { 1: [23, 22, 21, 20], 2: [19, 18, 17, 16, 15], 3: [14, 13, 12, 11, 10], 4: [9, 8, 7, 6, 5], 5: [4, 3, 2, 1, 0] };
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = (a) => Math.hypot(a[0], a[1], a[2]);
+const norm = (a) => mul(a, 1 / (len(a) || 1));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// Transformations 3 x 4 (lignes) : rotation puis translation
+const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+const apply = (m, p) => [
+  m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3],
+  m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
+  m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11],
+];
+const unrotate = (m, v) => [
+  m[0] * v[0] + m[4] * v[1] + m[8] * v[2],
+  m[1] * v[0] + m[5] * v[1] + m[9] * v[2],
+  m[2] * v[0] + m[6] * v[1] + m[10] * v[2],
+];
+function compose(a, b) {
+  const o = [];
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      o.push(a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + (c === 3 ? a[r * 4 + 3] : 0));
+    }
+  }
+  return o;
+}
+// Rotation d'angle t autour de l'axe k passant par p
+function around(p, k, t) {
+  const c = Math.cos(t);
+  const s = Math.sin(t);
+  const [x, y, z] = k;
+  const d = 1 - c;
+  const m = [c + x * x * d, x * y * d - z * s, x * z * d + y * s, 0, y * x * d + z * s, c + y * y * d, y * z * d - x * s, 0, z * x * d - y * s, z * y * d + x * s, c + z * z * d, 0];
+  const q = apply(m, p);
+  m[3] = p[0] - q[0];
+  m[7] = p[1] - q[1];
+  m[11] = p[2] - q[2];
+  return m;
+}
+const UP = [0, 0, 1];
+
+// Mesures tirées du modèle au repos. rest : position de chaque os
+export function makeRig(rest) {
+  const fingers = {};
+  for (const f of [2, 3, 4, 5]) {
+    const [, a, b, c, t] = BONES[f].map((j) => rest[j]);
+    const dir = norm(sub(t, a));
+    fingers[f] = { a, b, c, t, axis: norm(cross(UP, dir)), az: Math.atan2(dir[1], dir[0]), reach: len(sub(t, a)) };
+  }
+  const [m, p, d, t] = BONES[1].map((j) => rest[j]);
+  const dir = norm(sub(t, m));
+  // Dos du pouce : tourné vers le côté libre et un peu vers le haut
+  const back = norm(cross(dir, cross(norm([0.75, 0, 0.66]), dir)));
+  fingers[1] = { a: m, b: p, c: d, t, axis: norm(cross(back, dir)), back, reach: len(sub(p, m)) + len(sub(d, p)) + len(sub(t, d)) };
+  return { rest, fingers, wrist: rest[WRIST] };
+}
+
+// Bout du doigt (depuis sa base) quand les deux dernières articulations sont pliées
+function bent(fg, thumb, q) {
+  const r1 = around(fg.b, fg.axis, thumb ? q * 0.45 : q);
+  const r2 = compose(r1, around(fg.c, fg.axis, thumb ? q * 0.9 : q * 0.62));
+  return { r1, r2, tip: sub(apply(r2, fg.t), fg.a) };
+}
+
+// Pliure qui met le bout à la distance voulue
+function solveBend(fg, thumb, dist) {
+  let lo = thumb ? -0.25 : 0.1;
+  let hi = thumb ? 1.5 : 2;
+  for (let i = 0; i < 14; i++) {
+    const q = (lo + hi) / 2;
+    if (len(bent(fg, thumb, q).tip) > dist) lo = q;
+    else hi = q;
+  }
+  return bent(fg, thumb, (lo + hi) / 2);
+}
+
+/**
+ * @param rig makeRig()
+ * @param want want[1..5] = [x, y, z] visés
+ * @param free free[1..5] : 0 = le doigt doit être sur sa touche, 1 = au repos
+ * @param bodyX place du corps du pianiste (x)
+ * @returns { bones : 26 transformations 3x4, wrist, tips : bouts des doigts obtenus }
+ */
+export function solveHand(rig, want, free, bodyX) {
+  const { fingers, wrist, rest } = rig;
+  let sum = 0;
+  let mx = 0;
+  let my = 0;
+  let mz = 0;
+  for (let f = 1; f <= 5; f++) {
+    const k = 1.05 - free[f];
+    sum += k;
+    mx += want[f][0] * k;
+    my += want[f][1] * k;
+    mz += want[f][2] * k;
+  }
+  // Le coude est à côté du corps : la main suit en partie la direction de l'avant-bras
+  const elbow = [bodyX - 0.22, my / sum - 0.44];
+  const lean = Math.atan2(mx / sum - elbow[0], my / sum - elbow[1]); // > 0 : doigts vers la droite
+  const yaw0 = clamp(-lean * 0.6, -0.4, 0.4);
+  const tilt = compose(around([0, 0, 0], [0, 1, 0], 0.08), around([0, 0, 0], [1, 0, 0], 0.06));
+  const height = 0.033 + (mz / sum) * 0.8; // hauteur des jointures
+
+  // Poignet et orientation les plus confortables : chaque doigt aime tomber droit devant sa jointure, à demi plié
+  const local = [];
+  for (let f = 1; f <= 5; f++) local[f] = apply(tilt, sub(fingers[f].a, wrist));
+  const wz = height - local[3][2];
+  const thumbTip = apply(tilt, sub(fingers[1].t, wrist));
+  // (x, y) : milieu des jointures, autour duquel la main pivote : la recherche converge bien mieux que depuis le poignet
+  const hub = [(local[2][0] + local[5][0]) / 2, (local[2][1] + local[5][1]) / 2];
+  const cost = (hx, hy, yaw) => {
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const x = hx - c * hub[0] + s * hub[1];
+    const y = hy - s * hub[0] - c * hub[1];
+    let e = ((yaw - yaw0) * 0.045) ** 2;
+    for (let f = 1; f <= 5; f++) {
+      const dx = want[f][0] - x;
+      const dy = want[f][1] - y;
+      // Cible vue depuis la base du doigt, dans le repère de la main
+      const lx = c * dx + s * dy - local[f][0];
+      const ly = -s * dx + c * dy - local[f][1];
+      const lz = want[f][2] - wz - local[f][2];
+      const fg = fingers[f];
+      const k = 1.06 - free[f];
+      const over = Math.max(0, Math.hypot(lx, ly, lz) - fg.reach * 0.95);
+      e += over * over * 90 * k;
+      if (f === 1) e += k * 0.25 * ((lx - (thumbTip[0] - local[1][0]) * 0.8) ** 2 + (ly - (thumbTip[1] - local[1][1]) * 0.95) ** 2);
+      else {
+        const ideal = fg.reach * 0.74;
+        const near = Math.max(0, fg.reach * 0.42 - ly);
+        e += k * (0.5 * (lx - Math.cos(fg.az) * ideal) ** 2 + 0.8 * (ly - ideal) ** 2 + 12 * near * near);
+      }
+    }
+    return e;
+  };
+  let x = mx / sum;
+  let y = my / sum - 0.055;
+  let yaw = yaw0;
+  let best = cost(x, y, yaw);
+  for (let step = 0.04; step > 0.00004; step *= 0.6) {
+    for (let r = 0; r < 30; r++) {
+      let moved = false;
+      for (const [dx, dy, da] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 6], [0, 0, -6], [1, 0, 6], [-1, 0, -6]]) {
+        const a = clamp(yaw + da * step, -0.7, 0.7);
+        const e = cost(x + dx * step, y + dy * step, a);
+        if (e < best - 1e-12) {
+          best = e;
+          x += dx * step;
+          y += dy * step;
+          yaw = a;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
+  const w = [x - cy * hub[0] + sy * hub[1], y - sy * hub[0] - cy * hub[1], wz];
+  const turn = compose(around([0, 0, 0], UP, yaw), tilt);
+
+  // Doigts au repos : ils tombent naturellement devant la main
+  const tips = [];
+  for (let f = 1; f <= 5; f++) {
+    const fg = fingers[f];
+    const k = free[f] * 0.8;
+    const ideal = fg.reach * 0.68;
+    const natural = f === 1 ? sub(fg.t, wrist) : add(sub(fg.a, wrist), [Math.cos(fg.az) * ideal, Math.sin(fg.az) * ideal, 0]);
+    const p = add(w, apply(turn, natural));
+    tips[f] = [want[f][0] + (p[0] - want[f][0]) * k, want[f][1] + (p[1] - want[f][1]) * k, want[f][2] + k * 0.005];
+  }
+
+  const bones = new Array(JOINTS);
+  const base = compose([1, 0, 0, w[0], 0, 1, 0, w[1], 0, 0, 1, w[2]], compose(turn, [1, 0, 0, -wrist[0], 0, 1, 0, -wrist[1], 0, 0, 1, -wrist[2]]));
+  bones[WRIST] = base;
+  for (let f = 1; f <= 5; f++) {
+    const fg = fingers[f];
+    const thumb = f === 1;
+    const v = unrotate(base, sub(tips[f], apply(base, fg.a)));
+    const { r1, r2, tip } = solveBend(fg, thumb, len(v));
+    let aim;
+    if (thumb) {
+      const a = norm(tip);
+      const b = norm(v);
+      const ax = cross(a, b);
+      aim = len(ax) > 1e-6 ? around(fg.a, norm(ax), Math.atan2(len(ax), dot(a, b))) : IDENT;
+    } else {
+      // Écarter (autour de la verticale) puis fléchir (autour de l'axe de la charnière)
+      const along = Math.hypot(v[0], v[1]);
+      let side = Math.atan2(v[1], v[0]) - fg.az;
+      if (side > Math.PI) side -= 2 * Math.PI;
+      if (side < -Math.PI) side += 2 * Math.PI;
+      const u = [Math.cos(fg.az), Math.sin(fg.az), 0];
+      const flex = Math.atan2(-v[2], along) - Math.atan2(-tip[2], dot(tip, u));
+      aim = compose(around(fg.a, UP, side), around(fg.a, fg.axis, flex));
+    }
+    const root = compose(base, aim);
+    const ids = BONES[f];
+    if (!thumb) bones[ids[0]] = base;
+    const o = thumb ? 0 : 1;
+    bones[ids[o]] = root;
+    bones[ids[o + 1]] = compose(root, r1);
+    bones[ids[o + 2]] = compose(root, r2);
+    bones[ids[o + 3]] = bones[ids[o + 2]];
+  }
+  // Avant-bras : pivote au poignet vers le coude
+  const pos = apply(base, rest[WRIST]);
+  const arm = Math.atan2(pos[0] - elbow[0], pos[1] - elbow[1]);
+  bones[FOREARM] = compose([1, 0, 0, pos[0], 0, 1, 0, pos[1], 0, 0, 1, pos[2]], compose(around([0, 0, 0], UP, -arm * 0.85 + yaw * 0.15), [1, 0, 0, -wrist[0], 0, 1, 0, -wrist[1], 0, 0, 1, -wrist[2]]));
+  const reached = [null];
+  for (let f = 1; f <= 5; f++) reached.push(apply(bones[BONES[f][BONES[f].length - 1]], fingers[f].t));
+  return { bones, wrist: pos, tips: reached };
+}

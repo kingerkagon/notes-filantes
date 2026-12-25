@@ -3,11 +3,12 @@
 import { HAND_COLORS } from './renderer.js';
 import { keyPos, handAt } from './fingering.js';
 import { renderHand } from './hand-gl.js';
+import { KEY } from './hand-pose.js';
 
 const FONT = '-apple-system, "SF Pro Text", "Segoe UI Variable Text", system-ui, sans-serif';
 // Avancée naturelle de chaque doigt sur les touches blanches (fraction de la hauteur du clavier)
-const REACH = [0, 0.89, 0.79, 0.76, 0.78, 0.84];
-const REACH_BLACK = 0.53;
+const REACH = [0, 0.93, 0.75, 0.71, 0.74, 0.81];
+const REACH_BLACK = [0, 0.58, 0.46, 0.43, 0.45, 0.51];
 
 let layer = null; // calque : la main est dessinée opaque, puis posée en transparence
 
@@ -33,99 +34,54 @@ function tipsOf(r, state) {
   const first = keyPos(r.range.lo);
   const tips = [];
   for (let f = 1; f <= 5; f++) {
-    const y = REACH[f] + (REACH_BLACK - REACH[f]) * state.depth[f];
+    // Pouce sur une noire : toute la main avance, les autres doigts jouent plus loin sur les blanches
+    const white = REACH[f] - (f > 1 ? 0.13 * state.depth[1] : 0);
+    const y = white + (REACH_BLACK[f] - white) * state.depth[f];
     tips[f] = { x: (state.tips[f] - first + 0.5) * r.whiteWidth, y: r.kbH * y };
   }
   return tips;
 }
 
-// Squelette : la paume suit les doigts, les articulations se placent entre la paume et les touches.
-// Rayons et longueurs en largeurs de touche, d'après une main adulte (touche blanche : 23 mm).
-const KNUCKLES = [null, null, [-1.28, 0.12], [-0.4, 0], [0.46, 0.16], [1.24, 0.5]];
-const RADII = [null, [0.52, 0.44, 0.42, 0.36], [0.44, 0.4, 0.345, 0.3], [0.45, 0.41, 0.355, 0.31], [0.43, 0.385, 0.335, 0.295], [0.38, 0.33, 0.29, 0.255]];
-function skeleton(tips, side, ww, screenW) {
-  const at = (f) => ({ x: (tips[f].x / ww) * side, y: tips[f].y / ww });
-  const t = [null, 1, 2, 3, 4, 5].map((f) => f && at(f));
-  // Milieu des quatre doigts longs. Quand la main s'ouvre, c'est elle qui se décale vers le pouce et avance
-  // sur les touches : le pouce ne s'allonge pas, l'auriculaire s'incline de l'autre côté.
-  let cx = (t[2].x + t[3].x + t[4].x + t[5].x) / 4;
-  const open = Math.max(0, Math.min(1, (t[5].x - t[1].x - 4.4) / 2.6));
-  const thumbReach = 2.95 + 0.85 * open;
-  const tooFar = cx - t[1].x - thumbReach;
-  if (tooFar > 0) cx -= Math.max(0, tooFar - Math.max(0, t[5].x - (cx - tooFar) - 3.9) * 0.5);
-  const ky = (t[2].y + t[3].y + t[4].y) / 3 + 2.55 - 0.55 * open;
-  // L'avant-bras vient du corps, au milieu du clavier
-  const mid = ((screenW / 2 / ww) * side - cx) * 0.07;
-  const lean = Math.max(-0.9, Math.min(0.9, mid));
-  const wrist = { x: cx - 0.1 + lean, y: ky + 4 };
-  const joints = [];
-  const mcp = [];
-  for (let f = 1; f <= 5; f++) {
-    const r = RADII[f];
-    const tip = t[f];
-    let pts;
-    if (f === 1) {
-      // Pouce : part du poignet, s'écarte puis revient vers sa touche, plus bas que les autres doigts
-      const base = { x: cx - 1.75 + lean * 0.5, y: ky + 2.1 };
-      const dx = tip.x - base.x;
-      const dy = tip.y - base.y;
-      const out = -0.34 - Math.max(0, dx) * 0.12;
-      pts = [
-        [base.x, base.y, 0.62],
-        [base.x + dx * 0.46 + out, base.y + dy * 0.44, 0.6],
-        [base.x + dx * 0.76 + out * 0.62, base.y + dy * 0.74, 0.48],
-        [tip.x, tip.y, 0.26],
-      ];
-    } else {
-      const k = KNUCKLES[f];
-      const base = { x: cx + k[0] * (1 + 0.14 * open), y: ky + k[1] }; // les jointures s'écartent un peu
-      const dx = tip.x - base.x;
-      const dy = tip.y - base.y;
-      // Doigt arrondi : plus il est tendu, plus il s'aplatit
-      const curl = Math.max(0, Math.min(1, (3.9 - Math.hypot(dx, dy)) / 1.4));
-      pts = [
-        [base.x, base.y, 0.5],
-        [base.x + dx * 0.5, base.y + dy * (0.5 + 0.03 * curl), 0.74 + 0.26 * curl],
-        [base.x + dx * 0.79, base.y + dy * (0.78 + 0.03 * curl), 0.6 + 0.12 * curl],
-        [tip.x, tip.y, 0.3],
-      ];
-    }
-    mcp[f] = pts[0];
-    pts.forEach((p, i) => joints.push(...p, r[i]));
-  }
-  const palm = [];
-  const bone = (a, ra, b, rb) => palm.push(a[0], a[1], a[2], ra, b[0], b[1], b[2], rb);
-  for (let f = 2; f <= 5; f++) bone([mcp[f][0], mcp[f][1], 0.68], f === 5 ? 0.46 : 0.52, [wrist.x + (f - 3.4) * 0.42, wrist.y, 0.6], 0.72);
-  // Peau tendue entre le pouce et l'index
-  const th = [joints[4], joints[5]];
-  bone([mcp[2][0] + 0.25, mcp[2][1] + 0.95, 0.5], 0.6, [mcp[1][0] + (th[0] - mcp[1][0]) * 0.6 + 0.3, mcp[1][1] + (th[1] - mcp[1][1]) * 0.6 + 0.1, 0.36], 0.62);
-  bone(mcp[1], 0.6, [wrist.x - 0.75, wrist.y, 0.45], 0.7);
-  bone([wrist.x, wrist.y, 0.5], 1.22, [wrist.x + lean * 1.5, wrist.y + 5, 0.55], 1.5);
-  return { joints, palm, cx };
-}
-
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+const BODY = keyPos(63); // le pianiste est assis au milieu du piano
 
+// Main en 3D. Renvoie false si l'appareil ne le permet pas (dessin simplifié à la place)
 function drawReal(r, tips, state, hand, strong) {
   const { ctx, kbTop, kbH, palmH, whiteWidth: ww } = r;
-  const side = hand === 'L' ? -1 : 1;
-  const { joints, palm } = skeleton(tips, side, ww, r.w);
-  const xs = tips.slice(1).map((t) => t.x / ww);
-  const c = xs.reduce((a, b) => a + b) / 5;
-  // Cadre autour de la main, coupé aux bords de l'écran
-  const x0 = Math.max(0, Math.min(...xs, c - 2.4) - 1.4);
-  const x1 = Math.min(r.w / ww, Math.max(...xs, c + 2.4) + 1.4);
-  const y0 = Math.max(0, Math.min(...tips.slice(1).map((t) => t.y / ww)) - 0.7);
-  const y1 = (kbH + palmH) / ww;
-  if (x1 - x0 < 0.2) return true;
+  const m = KEY / ww; // mètres par pixel
+  const points = [null];
+  for (let f = 1; f <= 5; f++) {
+    const on = state.playing.has(f);
+    // Doigt qui joue : touche enfoncée ; les autres, juste au-dessus de la leur
+    const z = 0.0065 + state.depth[f] * 0.011 + (on ? -0.003 : 0.004) + (state.lift[f] || 0) * 0.016;
+    points.push([tips[f].x * m, (kbH - tips[f].y) * m, z]);
+  }
+  const xs = points.slice(1).map((t) => t[0]);
+  // Cadre : la main et l'avant-bras, coupés aux bords de l'écran
+  const x0 = Math.max(0, Math.min(...xs) - 0.13);
+  const x1 = Math.min(r.w * m, Math.max(...xs) + 0.13);
+  const y0 = -palmH * m;
+  const y1 = kbH * m + 0.03;
+  if (x1 - x0 < 0.005) return true;
   const dpr = ctx.getTransform().a || 1;
-  const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-  const image = renderHand(hand, { joints, palm, box, scale: ww * dpr, skin: handLook.skin, rim: rgb(HAND_COLORS[hand].bottom) });
-  if (!image) return false;
+  const cloth = rgb(HAND_COLORS[hand].bottom).map((v) => 0.05 + v * 0.27);
+  const image = renderHand(hand, {
+    tips: points,
+    free: state.free,
+    bodyX: (BODY - keyPos(r.range.lo) + 0.5) * KEY,
+    box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
+    scale: dpr / m,
+    skin: handLook.skin,
+    cloth,
+  });
+  if (image === null) return false;
+  if (!image) return true; // modèle en cours de chargement
   ctx.save();
-  ctx.globalAlpha = strong ? 0.96 : 0.38;
-  ctx.drawImage(image, x0 * ww, kbTop + y0 * ww, image.width / dpr, image.height / dpr);
+  ctx.globalAlpha = strong ? 1 : 0.4;
+  ctx.drawImage(image.canvas, x0 / m, kbTop + kbH - y1 / m, (x1 - x0) / m, (y1 - y0) / m);
   ctx.restore();
+  // Numéros : au bout des doigts tels qu'ils sont dessinés (vue inclinée de 14 %)
+  for (let f = 1; f <= 5; f++) tips[f] = { x: image.tips[f][0] / m, y: kbH - (image.tips[f][1] + image.tips[f][2] * 0.14) / m };
   return true;
 }
 
@@ -141,7 +97,7 @@ function drawNumbers(r, tips, state, hand, strong) {
   for (let f = 1; f <= 5; f++) {
     const on = state.playing.has(f);
     const x = tips[f].x;
-    const y = kbTop + tips[f].y - u * 0.36 - rad * 1.15;
+    const y = kbTop + tips[f].y - u * 0.3 - rad * 1.2;
     ctx.globalAlpha = strong ? 1 : 0.45;
     ctx.shadowColor = color.glow;
     ctx.shadowBlur = on ? 14 : 0;

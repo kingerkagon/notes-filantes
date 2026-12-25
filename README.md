@@ -135,7 +135,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |
 | `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
 | `js/effects.js` | Effets visuels |
-| `js/fingering.js`, `js/hands.js`, `js/hand-gl.js` | Calcul des doigtés, squelette des mains et rendu réaliste (WebGL, dessin simplifié sinon) |
+| `js/fingering.js`, `js/hands.js`, `js/hand-pose.js`, `js/hand-gl.js`, `models/` | Calcul des doigtés, posture des mains (cinématique inverse) et rendu 3D (WebGL, dessin simplifié sinon) |
 | `js/score.js` | Transformation des notes en partition (orthographe, rythme, mesures) |
 | `js/score-view.js`, `js/notation.js` | Dessin de la partition |
 | `js/reading.js`, `js/reading-view.js` | Entraînement à la lecture de notes |
@@ -163,6 +163,9 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 Le site est aussi embarqué dans une application Android : voir [MOBILE.md](MOBILE.md).
 
 ## Crédits
+
+Modèle 3D des mains (`models/main.glb`) : « generic-hand » de
+[WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), licence MIT (voir `models/LICENCE-main.txt`).
 
 Son de grand piano intégré (dossier `sounds/piano/`) : **Salamander Grand Piano** d'Alexander Holm,
 licence [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/), version mp3 du dépôt

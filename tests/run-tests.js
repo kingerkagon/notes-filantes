@@ -38,6 +38,7 @@ import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.j
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
 import { planHand, planSong, handAt } from '../js/fingering.js';
+import { makeRig, solveHand, KEY } from '../js/hand-pose.js';
 
 let failed = 0;
 const queue = [];
@@ -1791,6 +1792,24 @@ test('Mains : pose complète, en place quand la note arrive', () => {
   // Accords de plus de cinq notes et notes simultanées en double : pas d'erreur
   const big = [48, 50, 52, 55, 57, 60, 60].map((midi) => ({ midi, hand: 'L', start: 0, end: 1 }));
   assert.strictEqual(planSong(big).L.length, 1);
+});
+
+test('Mains : posture 3D continue, doigts sur leurs touches', () => {
+  const glb = readFileSync(new URL('../models/main.glb', import.meta.url));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  const rig = makeRig(json.skins[0].joints.map((j) => json.nodes[j].translation).map((v) => [-v[2], -v[1], -v[0]]));
+  let prev = null;
+  // De la position serrée (5 touches) à l'octave, par petits pas
+  for (let i = 0; i <= 400; i++) {
+    const k = i / 400;
+    const want = [null];
+    for (let f = 1; f <= 5; f++) want.push([0.3 + (5 - f) * KEY * (1 + 0.75 * k), 0.04 + (f > 1 ? 0.02 : 0), 0.01]);
+    const { bones, wrist, tips } = solveHand(rig, want, [0, 0, k, k, k, 0], 0.5);
+    assert.ok(bones.flat().every(Number.isFinite));
+    for (const f of [1, 5]) assert.ok(Math.hypot(...tips[f].map((v, c) => v - want[f][c])) < 0.004, `doigt ${f} à ${Math.round(k * 100)} %`);
+    if (prev) assert.ok(Math.hypot(...wrist.map((v, c) => v - prev[c])) < 0.002, `saut du poignet à ${Math.round(k * 100)} %`);
+    prev = wrist;
+  }
 });
 
 for (const [name, fn] of queue) {
