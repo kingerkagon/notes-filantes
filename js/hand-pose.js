@@ -55,7 +55,6 @@ function around(p, k, t) {
   return m;
 }
 const UP = [0, 0, 1];
-const SPACING = 0.0175; // écart minimal entre deux bouts de doigts voisins
 const MAX_BEND = 0.38; // angle maximal entre la main et l'avant-bras (22°)
 
 // Mesures tirées du modèle au repos. rest : position de chaque os
@@ -93,14 +92,101 @@ function solveBend(fg, thumb, dist) {
   return bent(fg, thumb, (lo + hi) / 2);
 }
 
+// Plie et oriente un doigt pour que son bout atteigne la cible
+function poseFinger(rig, bones, f, target) {
+  const base = bones[WRIST];
+  const fg = rig.fingers[f];
+  const thumb = f === 1;
+  const v = unrotate(base, sub(target, apply(base, fg.a)));
+  const { r1, r2, tip } = solveBend(fg, thumb, len(v));
+  let aim;
+  if (thumb) {
+    const a = norm(tip);
+    const b = norm(v);
+    const ax = cross(a, b);
+    aim = len(ax) > 1e-6 ? around(fg.a, norm(ax), Math.atan2(len(ax), dot(a, b))) : IDENT;
+  } else {
+    // Écarter (autour de la verticale) puis fléchir (autour de l'axe de la charnière)
+    const along = Math.hypot(v[0], v[1]);
+    let side = Math.atan2(v[1], v[0]) - fg.az;
+    if (side > Math.PI) side -= 2 * Math.PI;
+    if (side < -Math.PI) side += 2 * Math.PI;
+    const u = [Math.cos(fg.az), Math.sin(fg.az), 0];
+    const flex = Math.atan2(-v[2], along) - Math.atan2(-tip[2], dot(tip, u));
+    aim = compose(around(fg.a, UP, side), around(fg.a, fg.axis, flex));
+  }
+  const root = compose(base, aim);
+  const ids = BONES[f];
+  if (!thumb) bones[ids[0]] = base;
+  const o = thumb ? 0 : 1;
+  bones[ids[o]] = root;
+  bones[ids[o + 1]] = compose(root, r1);
+  bones[ids[o + 2]] = compose(root, r2);
+  bones[ids[o + 3]] = bones[ids[o + 2]];
+}
+
+// Demi-largeur des doigts (m), pour qu'ils ne se traversent pas
+const HALF = [0, 0.0095, 0.0082, 0.0084, 0.008, 0.0068];
+
+/**
+ * Écarte les doigts voisins qui se chevauchent, vus de dessus, sur toute la longueur des deux dernières phalanges.
+ * Un doigt au repos cède la place ; un doigt sur sa touche peut seulement glisser dans la largeur de celle-ci.
+ */
+function spread(rig, bones, tips, free, black, yaw) {
+  const across = [Math.cos(yaw), Math.sin(yaw)];
+  const ahead = [-across[1], across[0]];
+  const moved = [0, 0, 0, 0, 0, 0];
+  const outline = (f) => {
+    const q = BONES[f].slice(-3).map((j) => {
+      const p = apply(bones[j], rig.rest[j]);
+      return [p[0] * across[0] + p[1] * across[1], p[0] * ahead[0] + p[1] * ahead[1]];
+    });
+    const pts = [];
+    for (let i = 0; i < 2; i++) for (let k = i; k <= 4; k++) pts.push([q[i][0] + ((q[i + 1][0] - q[i][0]) * k) / 4, q[i][1] + ((q[i + 1][1] - q[i][1]) * k) / 4]);
+    return pts;
+  };
+  for (let pass = 0; pass < 6; pass++) {
+    const lines = [null];
+    for (let f = 1; f <= 5; f++) lines.push(outline(f));
+    const shift = [0, 0, 0, 0, 0, 0];
+    for (let f = 1; f < 5; f++) {
+      // Le pouce qui joue peut passer sous l'index
+      if (f === 1 && free[1] < 0.05) continue;
+      const need = HALF[f] + HALF[f + 1];
+      let lack = 0;
+      for (const p of lines[f]) {
+        for (const q of lines[f + 1]) {
+          const d = Math.abs(p[1] - q[1]);
+          if (d < need) lack = Math.max(lack, Math.sqrt(need * need - d * d) - (p[0] - q[0]));
+        }
+      }
+      if (lack <= 0) continue;
+      const a = 0.12 + free[f];
+      const b = 0.12 + free[f + 1];
+      shift[f] += (lack * a) / (a + b);
+      shift[f + 1] -= (lack * b) / (a + b);
+    }
+    for (let f = 1; f <= 5; f++) {
+      const room = (black[f] > 0 ? 0.0065 - 0.0035 * black[f] : 0.0065) + free[f] * 0.04;
+      const to = clamp(moved[f] + shift[f] * 0.8, -room, room);
+      if (Math.abs(to - moved[f]) < 1e-5) continue;
+      tips[f] = [tips[f][0] + across[0] * (to - moved[f]), tips[f][1] + across[1] * (to - moved[f]), tips[f][2]];
+      moved[f] = to;
+      poseFinger(rig, bones, f, tips[f]);
+    }
+  }
+}
+
 /**
  * @param rig makeRig()
  * @param want want[1..5] = [x, y, z] visés
  * @param free free[1..5] : 0 = le doigt doit être sur sa touche, 1 = au repos
  * @param bodyX place du corps du pianiste (x)
+ * @param black black[1..5] : 1 = touche noire (plus étroite)
+ * @param other autre main, du côté du pouce : { edge : sa touche la plus proche, mid : milieu entre les deux mains, k : 0 à 1 }
  * @returns { bones : 26 transformations 3x4, wrist, tips : bouts des doigts obtenus }
  */
-export function solveHand(rig, want, free, bodyX) {
+export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], other = null } = {}) {
   const { fingers, wrist, rest } = rig;
   let sum = 0;
   let mx = 0;
@@ -136,6 +222,8 @@ export function solveHand(rig, want, free, bodyX) {
     // Le poignet se plie peu sur le côté : au-delà d'une dizaine de degrés, la gêne monte vite
     const bend = Math.max(0, Math.abs(yaw - armYaw) - 0.2);
     let e = ((yaw - yaw0) * 0.05) ** 2 + (bend * 0.16) ** 2;
+    // Les deux paumes ne se marchent pas dessus
+    if (other) e += other.k * 0.8 * Math.max(0, hx + 0.046 - other.mid) ** 2;
     for (let f = 1; f <= 5; f++) {
       const dx = want[f][0] - x;
       const dy = want[f][1] - y;
@@ -191,57 +279,15 @@ export function solveHand(rig, want, free, bodyX) {
     const natural = f === 1 ? sub(fg.t, wrist) : add(sub(fg.a, wrist), [Math.cos(fg.az) * ideal, Math.sin(fg.az) * ideal, 0]);
     const p = add(w, apply(turn, natural));
     tips[f] = [want[f][0] + (p[0] - want[f][0]) * k, want[f][1] + (p[1] - want[f][1]) * k, want[f][2] + k * 0.005];
-  }
-
-  // Un doigt au repos s'écarte de ses voisins au lieu de se superposer à eux
-  const across = [Math.cos(yaw), Math.sin(yaw)];
-  const lateral = (f) => tips[f][0] * across[0] + tips[f][1] * across[1];
-  for (let pass = 0; pass < 3; pass++) {
-    for (let f = 2; f < 5; f++) {
-      const push = SPACING - (lateral(f) - lateral(f + 1)); // du pouce (à droite) vers l'auriculaire (à gauche)
-      const share = free[f] + free[f + 1];
-      if (push <= 0 || share <= 0) continue;
-      const k = (push * Math.min(1, share)) / share;
-      for (const [g, dir] of [[f, 1], [f + 1, -1]]) {
-        tips[g][0] += across[0] * k * free[g] * dir;
-        tips[g][1] += across[1] * k * free[g] * dir;
-      }
-    }
+    // … sans aller sur les touches de l'autre main
+    if (other) tips[f][0] -= other.k * free[f] * Math.max(0, tips[f][0] + 0.015 - Math.min(other.edge, other.mid + 0.004));
   }
 
   const bones = new Array(JOINTS);
   const base = compose([1, 0, 0, w[0], 0, 1, 0, w[1], 0, 0, 1, w[2]], compose(turn, [1, 0, 0, -wrist[0], 0, 1, 0, -wrist[1], 0, 0, 1, -wrist[2]]));
   bones[WRIST] = base;
-  for (let f = 1; f <= 5; f++) {
-    const fg = fingers[f];
-    const thumb = f === 1;
-    const v = unrotate(base, sub(tips[f], apply(base, fg.a)));
-    const { r1, r2, tip } = solveBend(fg, thumb, len(v));
-    let aim;
-    if (thumb) {
-      const a = norm(tip);
-      const b = norm(v);
-      const ax = cross(a, b);
-      aim = len(ax) > 1e-6 ? around(fg.a, norm(ax), Math.atan2(len(ax), dot(a, b))) : IDENT;
-    } else {
-      // Écarter (autour de la verticale) puis fléchir (autour de l'axe de la charnière)
-      const along = Math.hypot(v[0], v[1]);
-      let side = Math.atan2(v[1], v[0]) - fg.az;
-      if (side > Math.PI) side -= 2 * Math.PI;
-      if (side < -Math.PI) side += 2 * Math.PI;
-      const u = [Math.cos(fg.az), Math.sin(fg.az), 0];
-      const flex = Math.atan2(-v[2], along) - Math.atan2(-tip[2], dot(tip, u));
-      aim = compose(around(fg.a, UP, side), around(fg.a, fg.axis, flex));
-    }
-    const root = compose(base, aim);
-    const ids = BONES[f];
-    if (!thumb) bones[ids[0]] = base;
-    const o = thumb ? 0 : 1;
-    bones[ids[o]] = root;
-    bones[ids[o + 1]] = compose(root, r1);
-    bones[ids[o + 2]] = compose(root, r2);
-    bones[ids[o + 3]] = bones[ids[o + 2]];
-  }
+  for (let f = 1; f <= 5; f++) poseFinger(rig, bones, f, tips[f]);
+  spread(rig, bones, tips, free, black, yaw);
   // Avant-bras : pivote au poignet vers le coude
   const pos = apply(base, rest[WRIST]);
   const arm = yaw + clamp(armYaw - yaw, -MAX_BEND, MAX_BEND);

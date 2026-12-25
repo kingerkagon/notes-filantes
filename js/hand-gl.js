@@ -447,7 +447,7 @@ function measurePace() {
     pace.count = pace.slow = 0;
   }
 }
-export function renderHand(hand, { tips, free, bodyX, box, scale, skin }) {
+export function renderHand(hand, { tips, free, black, other, bodyX, box, scale, skin }) {
   if (engine === null) return null;
   if (!model) {
     loadHands();
@@ -467,13 +467,13 @@ export function renderHand(hand, { tips, free, bodyX, box, scale, skin }) {
   const h = Math.max(1, Math.ceil(box.h * scale));
   const layer = (layers[hand] ||= { canvas: document.createElement('canvas'), key: '' });
   // Main immobile : l'image précédente suffit
-  const key = `${w},${h},${skin},${box.x.toFixed(4)},${box.y.toFixed(4)},${[...tips.slice(1).flat(), ...free.slice(1)].map((v) => v.toFixed(4))}`;
+  const key = `${w},${h},${skin},${box.x.toFixed(4)},${box.y.toFixed(4)},${[...tips.slice(1).flat(), ...free.slice(1), ...(other ? [other.edge, other.mid, other.k] : [])].map((v) => v.toFixed(4))}`;
   if (layer.key === key) return layer;
 
   measurePace();
   const mirror = hand === 'R' ? -1 : 1;
   const flip = (t) => [t[0] * mirror, t[1], t[2]];
-  const pose = solveHand(model.rig, tips.map((t) => t && flip(t)), free, bodyX * mirror);
+  const pose = solveHand(model.rig, tips.map((t) => t && flip(t)), free, bodyX * mirror, { black, other: other && { edge: other.edge * mirror, mid: other.mid * mirror, k: other.k } });
   const { canvas, gl, main, depth, cast, fbo, count } = engine;
   if (canvas.width < w || canvas.height < h) {
     canvas.width = Math.max(canvas.width, w);

@@ -21,11 +21,16 @@ export const handLook = { skin: 'golden' }; // teinte choisie dans les réglages
  *   numbers : afficher le numéro des doigts }
  */
 export function drawHands(r, plan, { time, strong, numbers }) {
+  const both = {};
   for (const hand of ['L', 'R']) {
     const state = handAt(plan[hand], time);
-    if (!state) continue;
-    const tips = tipsOf(r, state);
-    if (!drawReal(r, tips, state, hand, strong(hand))) drawSimple(r, tips, hand, strong(hand));
+    if (state) both[hand] = { state, tips: tipsOf(r, state) };
+  }
+  const near = neighbours(both, KEY / r.whiteWidth);
+  for (const hand of ['L', 'R']) {
+    if (!both[hand]) continue;
+    const { state, tips } = both[hand];
+    if (!drawReal(r, tips, state, hand, strong(hand), near?.[hand])) drawSimple(r, tips, hand, strong(hand));
     if (numbers) drawNumbers(r, tips, state, hand, strong(hand));
   }
 }
@@ -43,10 +48,37 @@ function tipsOf(r, state) {
   return tips;
 }
 
+// Mains proches : où commence l'autre main (rien si elles sont croisées)
+function neighbours({ L, R }, m) {
+  if (!L || !R) return null;
+  const used = ({ state, tips }) => {
+    let sum = 0;
+    let x = 0;
+    const xs = [];
+    for (let f = 1; f <= 5; f++) {
+      const w = 1.02 - state.free[f];
+      sum += w;
+      x += tips[f].x * m * w;
+      xs.push([tips[f].x * m, state.free[f]]);
+    }
+    return { x: x / sum, xs };
+  };
+  const l = used(L);
+  const r = used(R);
+  const k = Math.max(0, Math.min(1, (r.x - l.x) / 0.05));
+  if (!k) return null;
+  const mid = (l.x + r.x) / 2;
+  // Une touche seulement prévue compte moins qu'une touche jouée
+  return {
+    L: { edge: Math.min(...r.xs.map(([x, free]) => x + free * 0.04)), mid, k },
+    R: { edge: Math.max(...l.xs.map(([x, free]) => x - free * 0.04)), mid, k },
+  };
+}
+
 const BODY = keyPos(63); // le pianiste est assis au milieu du piano
 
 // Main en 3D. Renvoie false si l'appareil ne le permet pas (dessin simplifié à la place)
-function drawReal(r, tips, state, hand, strong) {
+function drawReal(r, tips, state, hand, strong, other) {
   const { ctx, kbTop, kbH, palmH, whiteWidth: ww } = r;
   const m = KEY / ww; // mètres par pixel
   const points = [null];
@@ -67,6 +99,8 @@ function drawReal(r, tips, state, hand, strong) {
   const image = renderHand(hand, {
     tips: points,
     free: state.free,
+    black: state.depth,
+    other,
     bodyX: (BODY - keyPos(r.range.lo) + 0.5) * KEY,
     box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
     scale: dpr / m,

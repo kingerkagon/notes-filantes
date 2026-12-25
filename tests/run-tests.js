@@ -1812,6 +1812,21 @@ test('Mains : posture 3D continue, doigts sur leurs touches', () => {
   }
 });
 
+test('Mains : les doigts voisins ne se chevauchent pas', () => {
+  const glb = readFileSync(new URL('../models/main.glb', import.meta.url));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  const rig = makeRig(json.skins[0].joints.map((j) => json.nodes[j].translation).map((v) => [-v[2], -v[1], -v[0]]));
+  const chords = [[53, 56], [54, 57, 61], [48, 49], [51, 58, 63], [48, 52, 55, 60], [50], [56, 63]];
+  for (const midis of chords) {
+    const plan = planSong(midis.map((midi) => ({ midi, hand: 'L', start: 0, end: 1 })));
+    const s = handAt(plan.L, 0.1);
+    const want = [null];
+    for (let f = 1; f <= 5; f++) want.push([s.tips[f] * KEY, 0.12 * (1 - (f > 1 ? 0.75 : 0.93) * (1 - s.depth[f]) - 0.45 * s.depth[f]), 0.0105 + 0.011 * s.depth[f]]);
+    const { tips } = solveHand(rig, want, s.free, 31 * KEY, { black: s.depth });
+    for (let f = 2; f < 5; f++) assert.ok(Math.hypot(tips[f][0] - tips[f + 1][0], tips[f][1] - tips[f + 1][1]) > 0.0115, `${midis} : doigts ${f} et ${f + 1}`);
+  }
+});
+
 for (const [name, fn] of queue) {
   try {
     await fn();

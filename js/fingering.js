@@ -304,7 +304,7 @@ export function handPoses(slices, hand) {
         depth[f] = f === 1 || !near.length ? 0 : (near.reduce((a, g) => a + on(g), 0) / near.length) * 0.8;
       }
     }
-    return { time: s.time, end: s.end, tips: tips.map((x) => x * dir), depth, free: [0, 1, 2, 3, 4, 5].map((f) => (map.has(f) ? 0 : 1)), keys: map, playing: placed[i] };
+    return { time: s.time, end: s.end, tips: tips.map((x) => x * dir), depth, free: [0, 1, 2, 3, 4, 5].map((f) => (placed[i].has(f) ? 0 : map.has(f) ? 0.5 : 1)), keys: map, playing: placed[i] };
   });
 }
 
@@ -339,7 +339,7 @@ export function handAt(poses, t) {
   }
   const tips = [];
   const depth = [];
-  const free = []; // 1 = doigt au repos, sans touche à préparer
+  const free = []; // 0 = joue, 0.5 = attend au-dessus de sa prochaine touche, 1 = au repos
   const lift = []; // le doigt se lève pour changer de touche
   for (let f = 1; f <= 5; f++) {
     lift[f] = b ? 4 * k * (1 - k) * Math.min(1, Math.abs(b.tips[f] - a.tips[f])) : 0;
