@@ -1919,6 +1919,13 @@ function ensureScore() {
 function syncLayout() {
   const chromeH = $('chrome').getBoundingClientRect().height;
   const root = document.documentElement.style;
+  // Écran bas (téléphone en paysage) : la partition et les notes passent avant le bas des mains
+  const room = renderer.h - chromeH - renderer.kbH;
+  const palmMax = Math.max(0, room - (view === 'both' ? 190 : view === 'notes' ? 80 : 150));
+  if (renderer.palmMax !== palmMax) {
+    renderer.palmMax = palmMax;
+    renderer.layout();
+  }
   root.setProperty('--kb-h', `${renderer.bottomH}px`);
   const canScore = !!player.song && $('library').hidden && !reading.trainer;
   const isSheet = !!player.song?.sheet;
