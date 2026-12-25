@@ -46,11 +46,14 @@ const RADII = [null, [0.52, 0.44, 0.42, 0.36], [0.44, 0.4, 0.345, 0.3], [0.45, 0
 function skeleton(tips, side, ww, screenW) {
   const at = (f) => ({ x: (tips[f].x / ww) * side, y: tips[f].y / ww });
   const t = [null, 1, 2, 3, 4, 5].map((f) => f && at(f));
-  // Milieu des quatre doigts longs, ramené vers le pouce quand la main s'ouvre
+  // Milieu des quatre doigts longs. Quand la main s'ouvre, c'est elle qui se décale vers le pouce et avance
+  // sur les touches : le pouce ne s'allonge pas, l'auriculaire s'incline de l'autre côté.
   let cx = (t[2].x + t[3].x + t[4].x + t[5].x) / 4;
-  const stretch = t[2].x - t[1].x - 1.6;
-  if (stretch > 0) cx -= Math.min(1.1, stretch * 0.28);
-  const ky = (t[2].y + t[3].y + t[4].y) / 3 + 2.55;
+  const open = Math.max(0, Math.min(1, (t[5].x - t[1].x - 4.4) / 2.6));
+  const thumbReach = 2.95 + 0.85 * open;
+  const tooFar = cx - t[1].x - thumbReach;
+  if (tooFar > 0) cx -= Math.max(0, tooFar - Math.max(0, t[5].x - (cx - tooFar) - 3.9) * 0.5);
+  const ky = (t[2].y + t[3].y + t[4].y) / 3 + 2.55 - 0.55 * open;
   // L'avant-bras vient du corps, au milieu du clavier
   const mid = ((screenW / 2 / ww) * side - cx) * 0.07;
   const lean = Math.max(-0.9, Math.min(0.9, mid));
@@ -75,7 +78,7 @@ function skeleton(tips, side, ww, screenW) {
       ];
     } else {
       const k = KNUCKLES[f];
-      const base = { x: cx + k[0], y: ky + k[1] };
+      const base = { x: cx + k[0] * (1 + 0.14 * open), y: ky + k[1] }; // les jointures s'écartent un peu
       const dx = tip.x - base.x;
       const dy = tip.y - base.y;
       // Doigt arrondi : plus il est tendu, plus il s'aplatit
@@ -93,7 +96,9 @@ function skeleton(tips, side, ww, screenW) {
   const palm = [];
   const bone = (a, ra, b, rb) => palm.push(a[0], a[1], a[2], ra, b[0], b[1], b[2], rb);
   for (let f = 2; f <= 5; f++) bone([mcp[f][0], mcp[f][1], 0.68], f === 5 ? 0.46 : 0.52, [wrist.x + (f - 3.4) * 0.42, wrist.y, 0.6], 0.72);
-  bone([mcp[2][0] + 0.25, mcp[2][1] + 1, 0.5], 0.6, [mcp[1][0] + 0.55, mcp[1][1] + 0.1, 0.4], 0.7); // peau entre pouce et index
+  // Peau tendue entre le pouce et l'index
+  const th = [joints[4], joints[5]];
+  bone([mcp[2][0] + 0.25, mcp[2][1] + 0.95, 0.5], 0.6, [mcp[1][0] + (th[0] - mcp[1][0]) * 0.6 + 0.3, mcp[1][1] + (th[1] - mcp[1][1]) * 0.6 + 0.1, 0.36], 0.62);
   bone(mcp[1], 0.6, [wrist.x - 0.75, wrist.y, 0.45], 0.7);
   bone([wrist.x, wrist.y, 0.5], 1.22, [wrist.x + lean * 1.5, wrist.y + 5, 0.55], 1.5);
   return { joints, palm, cx };

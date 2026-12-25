@@ -294,7 +294,17 @@ export function handPoses(slices, hand) {
       else if (lo) tips[f] = pos(lo) + (f - lo) * 0.95;
       else tips[f] = pos(hi) - (hi - f) * (f === 1 ? 1.05 : 0.95);
     }
-    return { time: s.time, end: s.end, tips: tips.map((x) => x * dir), keys: map, playing: placed[i] };
+    // Avancée sur les touches noires (1) ; un doigt au repos suit en partie ses voisins
+    const depth = [];
+    const on = (f) => (isBlack(map.get(f)) ? 1 : 0);
+    for (let f = 1; f <= 5; f++) {
+      if (map.has(f)) depth[f] = on(f);
+      else {
+        const near = known.filter((g) => g > 1 && Math.abs(g - f) <= 2);
+        depth[f] = f === 1 || !near.length ? 0 : (near.reduce((a, g) => a + on(g), 0) / near.length) * 0.8;
+      }
+    }
+    return { time: s.time, end: s.end, tips: tips.map((x) => x * dir), depth, keys: map, playing: placed[i] };
   });
 }
 
@@ -319,7 +329,6 @@ export function handAt(poses, t) {
     else hi = mid - 1;
   }
   const a = poses[lo];
-  const black = (p, f) => (p.keys.has(f) && isBlack(p.keys.get(f)) ? 1 : 0);
   const b = poses[lo + 1];
   let k = 0;
   if (b && t > a.time) {
@@ -332,7 +341,7 @@ export function handAt(poses, t) {
   const depth = [];
   for (let f = 1; f <= 5; f++) {
     tips[f] = b ? a.tips[f] + (b.tips[f] - a.tips[f]) * k : a.tips[f];
-    depth[f] = b ? black(a, f) + (black(b, f) - black(a, f)) * k : black(a, f);
+    depth[f] = b ? a.depth[f] + (b.depth[f] - a.depth[f]) * k : a.depth[f];
   }
   const started = t >= a.time - 0.001;
   // Doigts qui jouent : ceux encore sur leur touche (un doigt en déplacement n'est plus allumé)
