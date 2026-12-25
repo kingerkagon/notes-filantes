@@ -43,7 +43,6 @@ function tipsOf(r, state) {
   return tips;
 }
 
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const BODY = keyPos(63); // le pianiste est assis au milieu du piano
 
 // Main en 3D. Renvoie false si l'appareil ne le permet pas (dessin simplifié à la place)
@@ -65,7 +64,6 @@ function drawReal(r, tips, state, hand, strong) {
   const y1 = kbH * m + 0.03;
   if (x1 - x0 < 0.005) return true;
   const dpr = ctx.getTransform().a || 1;
-  const cloth = rgb(HAND_COLORS[hand].bottom).map((v) => 0.05 + v * 0.27);
   const image = renderHand(hand, {
     tips: points,
     free: state.free,
@@ -73,7 +71,6 @@ function drawReal(r, tips, state, hand, strong) {
     box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
     scale: dpr / m,
     skin: handLook.skin,
-    cloth,
   });
   if (image === null) return false;
   if (!image) return true; // modèle en cours de chargement

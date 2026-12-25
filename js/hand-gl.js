@@ -10,6 +10,8 @@ export const SKINS = {
   dark: { label: 'Foncée', skin: [0.32, 0.205, 0.155], blood: [0.3, 0.16, 0.12] },
 };
 
+const SLEEVE = [0.215, 0.225, 0.27]; // pull gris foncé
+
 const SKINNING = `
 attribute vec3 pos; attribute vec3 nor; attribute vec4 ids; attribute vec4 wei;
 uniform vec4 B[78];
@@ -35,7 +37,7 @@ void main() {
   vec3 n;
   vec3 p = world(n);
   vPos = p; vNor = n; vRest = pos;
-  vCloth = ids.x > 24.5 ? 1.0 : 0.0;
+  vCloth = ids.x > 24.5 ? 1.0 : 0.0; // la manche ; la peau du poignet n'a jamais l'avant-bras en premier
   vLight = vec3(dot(lightX, vec4(p, 1.0)), dot(lightY, vec4(p, 1.0)), dot(lightZ, vec4(p, 1.0)));
   gl_Position = vec4((p.x - frame.x) * frame.z, (p.y + p.z * 0.14 - frame.y) * frame.w, -p.z * 4.0, 1.0);
 }`;
@@ -239,6 +241,19 @@ function buildMesh(m) {
   const idx = [...m.idx];
   const first = pos.length / 3;
   const w = m.rest[WRIST];
+  // La peau du poignet suit progressivement l'avant-bras, pour rester dans la manche quand il se plie
+  for (let i = 0; i < first; i++) {
+    let t = Math.max(0, Math.min(1, (w[1] + 0.012 - pos[i * 3 + 1]) / 0.022));
+    t = t * t * (3 - 2 * t);
+    if (!t) continue;
+    let slot = 1;
+    for (const k of [2, 3]) if (wei[i * 4 + k] < wei[i * 4 + slot]) slot = k;
+    wei[i * 4 + slot] = 0;
+    const rest = wei[i * 4] + wei[i * 4 + 1] + wei[i * 4 + 2] + wei[i * 4 + 3] || 1;
+    for (let k = 0; k < 4; k++) wei[i * 4 + k] *= (1 - t) / rest;
+    ids[i * 4 + slot] = FOREARM;
+    wei[i * 4 + slot] = t;
+  }
   const SEG = 28;
   // Le long du bras : recul depuis le poignet, demi-largeur, demi-épaisseur (ourlet rentré au début)
   const rings = [[-0.007, 0.029, 0.021], [-0.0045, 0.0355, 0.0285], [-0.007, 0.0378, 0.031], [-0.016, 0.0378, 0.031], [-0.02, 0.0366, 0.0302], [-0.04, 0.0375, 0.031], [-0.08, 0.041, 0.034], [-0.14, 0.046, 0.038], [-0.3, 0.054, 0.046]];
@@ -432,7 +447,7 @@ function measurePace() {
     pace.count = pace.slow = 0;
   }
 }
-export function renderHand(hand, { tips, free, bodyX, box, scale, skin, cloth }) {
+export function renderHand(hand, { tips, free, bodyX, box, scale, skin }) {
   if (engine === null) return null;
   if (!model) {
     loadHands();
@@ -452,7 +467,7 @@ export function renderHand(hand, { tips, free, bodyX, box, scale, skin, cloth })
   const h = Math.max(1, Math.ceil(box.h * scale));
   const layer = (layers[hand] ||= { canvas: document.createElement('canvas'), key: '' });
   // Main immobile : l'image précédente suffit
-  const key = `${w},${h},${skin},${cloth},${box.x.toFixed(4)},${box.y.toFixed(4)},${[...tips.slice(1).flat(), ...free.slice(1)].map((v) => v.toFixed(4))}`;
+  const key = `${w},${h},${skin},${box.x.toFixed(4)},${box.y.toFixed(4)},${[...tips.slice(1).flat(), ...free.slice(1)].map((v) => v.toFixed(4))}`;
   if (layer.key === key) return layer;
 
   measurePace();
@@ -507,7 +522,7 @@ export function renderHand(hand, { tips, free, bodyX, box, scale, skin, cloth })
   const s = SKINS[skin] || SKINS.golden;
   gl.uniform3fv(main.u.skin, s.skin);
   gl.uniform3fv(main.u.blood, s.blood);
-  gl.uniform3fv(main.u.cloth, cloth);
+  gl.uniform3fv(main.u.cloth, SLEEVE);
   draw();
   if (gl.isContextLost()) return undefined;
 
