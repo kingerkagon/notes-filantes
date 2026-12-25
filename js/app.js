@@ -10,6 +10,8 @@ import { modelToSong } from './score-model.js';
 import { HAND_PALETTE, DEFAULT_HANDS, BACKDROPS, applyHandColor, applyBackdrop } from './theme.js';
 import { Effects } from './effects.js';
 import { planSong } from './fingering.js';
+import { handLook } from './hands.js';
+import { SKINS } from './hand-gl.js';
 import { CATALOG, LEVELS, catalogParts, catalogMeta, loadCatalogFile } from './catalog.js';
 import { buildScore } from './score.js';
 import { ScoreView, PageView } from './score-view.js';
@@ -421,6 +423,9 @@ $('showHands').addEventListener('change', () => {
   $('btnHandsPill').classList.toggle('active', handsOn());
   $('btnHandsPill').setAttribute('aria-pressed', String(handsOn()));
 });
+$('handSkin').innerHTML = Object.entries(SKINS).map(([k, s]) => `<option value="${k}">${s.label}</option>`).join('');
+$('handSkin').value = handLook.skin;
+$('handSkin').addEventListener('change', (e) => (handLook.skin = e.target.value));
 $('btnHandsPill').onclick = () => $('showHands').click();
 
 // Outils du morceau (réglages) : disponibles pour un morceau de la bibliothèque
@@ -4835,7 +4840,7 @@ function pedalFeedback(text) {
   pedalFeedback.t = setTimeout(() => (el.hidden = true), 1400);
 }
 
-const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'handSkin', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {

@@ -135,7 +135,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |
 | `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
 | `js/effects.js` | Effets visuels |
-| `js/fingering.js`, `js/hands.js` | Calcul des doigtés et dessin des mains sur le clavier |
+| `js/fingering.js`, `js/hands.js`, `js/hand-gl.js` | Calcul des doigtés, squelette des mains et rendu réaliste (WebGL, dessin simplifié sinon) |
 | `js/score.js` | Transformation des notes en partition (orthographe, rythme, mesures) |
 | `js/score-view.js`, `js/notation.js` | Dessin de la partition |
 | `js/reading.js`, `js/reading-view.js` | Entraînement à la lecture de notes |
