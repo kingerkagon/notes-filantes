@@ -9,6 +9,7 @@ import { readScorePdf } from './omr.js';
 import { modelToSong } from './score-model.js';
 import { HAND_PALETTE, DEFAULT_HANDS, BACKDROPS, applyHandColor, applyBackdrop } from './theme.js';
 import { Effects } from './effects.js';
+import { planSong } from './fingering.js';
 import { CATALOG, LEVELS, catalogParts, catalogMeta, loadCatalogFile } from './catalog.js';
 import { buildScore } from './score.js';
 import { ScoreView, PageView } from './score-view.js';
@@ -347,6 +348,7 @@ function setFinger(f) {
   if (!n || !current) return;
   if (f) n.finger = f;
   else delete n.finger;
+  hands.song = null; // les autres doigtés s'adaptent à celui-ci
   current.fingers = { ...(current.fingers || {}), [fingerKey(n)]: f };
   clearTimeout(fingerSaveTimer);
   fingerSaveTimer = setTimeout(() => library.put(current).catch(() => {}), 500);
@@ -401,6 +403,26 @@ window.addEventListener('keydown', (e) => {
   e.stopImmediatePropagation();
   setFinger(f < 0 ? 0 : f);
 }, true);
+
+// --- Mode « Mains » : position des mains sur le clavier, calculée pour tout le morceau ---
+const hands = { song: null, plan: null };
+const handsOn = () => $('showHands').checked;
+// Affiché pendant un morceau seulement (pas en lecture de notes, exercice, jeu libre, improvisation ou révision)
+const handsVisible = () =>
+  handsOn() && !!player.song && !review && !reading.trainer && !drill.trainer && !freePlay.on && !improv.on;
+function handPlan() {
+  if (hands.song !== player.song) {
+    hands.song = player.song;
+    hands.plan = planSong(player.song.notes);
+  }
+  return hands.plan;
+}
+$('showHands').addEventListener('change', () => {
+  $('btnHandsPill').classList.toggle('active', handsOn());
+  $('btnHandsPill').setAttribute('aria-pressed', String(handsOn()));
+});
+$('btnHandsPill').onclick = () => $('showHands').click();
+
 // Outils du morceau (réglages) : disponibles pour un morceau de la bibliothèque
 function updateSongTools() {
   const ok = !!(player.song && current);
@@ -1263,6 +1285,7 @@ function loadSong(song) {
   $('btnRestart').disabled = false;
   $('seek').disabled = false;
   $('btnLoopA').disabled = false;
+  $('btnHandsPill').disabled = false;
   $('btnLoopB').disabled = false;
   updateLoopUI();
   $('durationLabel').textContent = fmt(song.duration);
@@ -1816,7 +1839,7 @@ function ensureScore() {
 function syncLayout() {
   const chromeH = $('chrome').getBoundingClientRect().height;
   const root = document.documentElement.style;
-  root.setProperty('--kb-h', `${renderer.kbH}px`);
+  root.setProperty('--kb-h', `${renderer.bottomH}px`);
   const canScore = !!player.song && $('library').hidden && !reading.trainer;
   const isSheet = !!player.song?.sheet;
   const showSheet = isSheet && view !== 'notes' && canScore;
@@ -1833,7 +1856,7 @@ function syncLayout() {
   }
   let inset = chromeH;
   if (showScore || (showSheet && view !== 'pages')) {
-    const avail = renderer.h - chromeH - renderer.kbH;
+    const avail = renderer.h - chromeH - renderer.bottomH;
     const h = view === 'score'
       ? Math.max(130, Math.min(avail - 24, 440))
       : Math.max(130, Math.min(avail * 0.46, 300));
@@ -4812,7 +4835,7 @@ function pedalFeedback(text) {
   pedalFeedback.t = setTimeout(() => (el.hidden = true), 1400);
 }
 
-const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {
@@ -5010,7 +5033,15 @@ function frame(now) {
   // En mode écoute, toutes les notes sont affichées pleinement
   const isPracticed = (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A');
   const expected = reading.trainer ? reading.hintKeys : drill.trainer ? drill.hintKeys : player.expected();
+  const showHands = handsVisible();
+  if (renderer.palm !== showHands) {
+    renderer.palm = showHands;
+    renderer.layout();
+    syncLayout();
+  }
   renderer.draw({
+    hands: showHands ? handPlan() : null,
+    handStrong: (h) => player.mode === 'listen' || player.hands[h],
     time: player.time,
     notes: reading.trainer || drill.trainer || freePlay.on || view === 'score' || view === 'pages' ? null : player.song?.notes,
     ghosts: review ? player.song?.ghosts : null,

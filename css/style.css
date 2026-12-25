@@ -1418,7 +1418,8 @@ body.improv .free-chord, body.in-library .improv-bar { display: none !important;
 .fb-digits button.active { background: #fff; color: #000; }
 .fb-digits .fb-clear { font-size: 14px; }
 body.finger-edit .combo, body.finger-edit #waitBanner { display: none; }
-#btnFingerPill.active { background: var(--yellow); color: #000; }
+#btnFingerPill.active, #btnHandsPill.active { background: var(--yellow); color: #000; }
+@media (max-width: 480px) { .pill.loop-toggle span { display: none; } }
 @media (max-height: 520px) {
   .fb-hint { display: none; }
   .fb-digits button { width: 34px; height: 34px; font-size: 15px; }

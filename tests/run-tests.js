@@ -37,6 +37,8 @@ import { compareTake, timingAdvice, reviewNotes } from '../js/compare.js';
 import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.js';
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
+import { planHand, planSong, handAt } from '../js/fingering.js';
+
 let failed = 0;
 const queue = [];
 function test(name, fn) {
@@ -1734,6 +1736,61 @@ test('Accompagnement : le piano choisi est retenu et repris dès qu’il est con
   // Retour au son intégré : le piano n'est plus repris
   assert.strictEqual(m.chooseOutput(''), '');
   assert.strictEqual(m.bestOutput, null);
+});
+
+// --- Position des mains ---
+const line = (midis, hand) => midis.map((midi, i) => ({ midi, hand, start: i * 0.3, end: i * 0.3 + 0.28 }));
+const fingersOf = (notes, hand) => (planHand(notes, hand), notes.map((n) => n.autoFinger).join(''));
+test('Mains : gammes et accords usuels', () => {
+  const up = [60, 62, 64, 65, 67, 69, 71, 72];
+  assert.strictEqual(fingersOf(line(up, 'R'), 'R'), '12312345');
+  assert.strictEqual(fingersOf(line([...up].reverse(), 'R'), 'R'), '54321321');
+  assert.strictEqual(fingersOf(line(up.map((m) => m - 12), 'L'), 'L'), '54321321');
+  assert.strictEqual(fingersOf(line([60, 62, 64, 65, 67], 'R'), 'R'), '12345');
+  const chord = (midis, hand) => midis.map((midi) => ({ midi, hand, start: 0, end: 1 }));
+  assert.strictEqual(fingersOf(chord([60, 64, 67], 'R'), 'R'), '135');
+  assert.strictEqual(fingersOf(chord([48, 52, 55], 'L'), 'L'), '531');
+  assert.strictEqual(fingersOf(chord([60, 72], 'R'), 'R'), '15');
+});
+test('Mains : doigtés écrits respectés, note tenue gardée par le même doigt', () => {
+  const notes = line([60, 62, 64, 65, 67], 'R');
+  notes[2].finger = 2;
+  planHand(notes, 'R');
+  assert.strictEqual(notes[2].autoFinger, 2);
+  assert.strictEqual(notes[2].finger, 2);
+  assert.strictEqual(notes[0].finger, undefined);
+  const held = [{ midi: 60, hand: 'R', start: 0, end: 2 }, ...[64, 65, 67].map((midi, i) => ({ midi, hand: 'R', start: 0.5 + i * 0.5, end: 0.9 + i * 0.5 }))];
+  const slices = planHand(held, 'R');
+  for (const s of slices) assert.strictEqual(s.fingers[s.keys.indexOf(60)], held[0].autoFinger);
+});
+test('Mains : proches des doigtés écrits du catalogue', () => {
+  let ok = 0;
+  let total = 0;
+  for (const c of CATALOG.filter((x) => !x.file)) {
+    const parts = catalogParts(c.id);
+    const song = buildSong(c.title, parts, guessAssignment(parts));
+    const written = song.notes.map((n) => n.finger);
+    for (const n of song.notes) delete n.finger;
+    planSong(song.notes);
+    song.notes.forEach((n, i) => {
+      if (!written[i]) return;
+      total++;
+      if (n.autoFinger === written[i]) ok++;
+    });
+  }
+  assert.ok(total > 900 && ok / total > 0.75, `${ok}/${total}`);
+});
+test('Mains : pose complète, en place quand la note arrive', () => {
+  const plan = planSong(line([60, 62, 64, 65, 67, 69, 71, 72], 'R'));
+  assert.strictEqual(handAt(plan.L, 0), null);
+  for (const p of plan.R) {
+    const s = handAt(plan.R, p.time);
+    for (let f = 1; f <= 5; f++) assert.ok(Number.isFinite(s.tips[f]) && Math.abs(s.tips[f] - p.tips[f]) < 1e-9);
+    assert.deepStrictEqual([...s.playing.keys()], [...p.playing.keys()]);
+  }
+  // Accords de plus de cinq notes et notes simultanées en double : pas d'erreur
+  const big = [48, 50, 52, 55, 57, 60, 60].map((midi) => ({ midi, hand: 'L', start: 0, end: 1 }));
+  assert.strictEqual(planSong(big).L.length, 1);
 });
 
 for (const [name, fn] of queue) {

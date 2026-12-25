@@ -612,6 +612,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a1 1 0 0 1-.7-1.7l5-5a1 1 0 0 1 1.4 0l3.3 3.3 6.3-6.3H16a1 1 0 1 1 0-2h4.5a1 1 0 0 1 1 1V12a1 1 0 1 1-2 0V9.7l-7 7a1 1 0 0 1-1.4 0L8 13.4l-4.3 4.3A1 1 0 0 1 3 19z"/></svg>
           <span id="rampLabel">Progressif</span>
         </button>
+        <button class="pill" id="btnHandsPill" disabled aria-pressed="false" title="Afficher la position des mains sur le clavier">Mains</button>
         <button class="pill" id="btnFingerPill" disabled title="Ajouter ou corriger les doigtés du morceau">Doigtés</button>
         <button class="pill review-pill" id="btnReviewPill" hidden title="Revoir votre dernier passage : vos notes comparées au modèle">Revoir</button>
         <button class="pill icon-pill" id="btnLoopClear" hidden title="Effacer la boucle" aria-label="Effacer la boucle">
@@ -782,6 +783,10 @@
         <label class="switch-row">Afficher les doigtés
           <input type="checkbox" class="switch" id="showFingers" checked>
         </label>
+        <label class="switch-row">Afficher la position des mains
+          <input type="checkbox" class="switch" id="showHands">
+        </label>
+        <p class="muted small">Doigtés proposés par l'appli quand la partition n'en donne pas. Corrigez-les avec « Doigtés » : la main s'adapte.</p>
         <label class="field-row">Taille de la partition en pages
           <select id="pageZoom">
             <option value="0.8">Petite</option>

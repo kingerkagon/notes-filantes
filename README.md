@@ -57,6 +57,9 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Doigtés** : chiffres sur les notes qui tombent et sur la partition (lus dans les partitions MusicXML,
   écrits pour les airs du catalogue), et mode « Doigtés » pour les ajouter ou les corriger : toucher une note,
   puis 1 à 5 (glisser sur les notes pour avancer dans le morceau)
+- **Position des mains** : le bouton « Mains » pose les deux mains sur le clavier et les déplace avec le morceau ; les doigtés
+  manquants sont calculés pour tout le morceau (écarts confortables, passages du pouce, touches noires, déplacements),
+  en respectant ceux de la partition et vos corrections. Pastille blanche = doigté écrit, sombre = proposé
 - **Pistes** : pour chaque piste, instrument de l'accompagnement (piano, piano électrique, clavecin, orgue,
   cordes, guitare, basse, flûte), volume, et accompagnement caché (entendu mais pas affiché)
 - **Nom des notes** en solfège (Do, Ré, Mi) ou en lettres (C, D, E)
@@ -132,6 +135,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |
 | `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
 | `js/effects.js` | Effets visuels |
+| `js/fingering.js`, `js/hands.js` | Calcul des doigtés et dessin des mains sur le clavier |
 | `js/score.js` | Transformation des notes en partition (orthographe, rythme, mesures) |
 | `js/score-view.js`, `js/notation.js` | Dessin de la partition |
 | `js/reading.js`, `js/reading-view.js` | Entraînement à la lecture de notes |

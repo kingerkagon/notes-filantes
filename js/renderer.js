@@ -1,6 +1,7 @@
 // Dessin des notes qui tombent et du clavier (canvas).
 
 import { noteName, pcName } from './names.js';
+import { drawHands } from './hands.js';
 
 export { noteName };
 export const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
@@ -61,6 +62,7 @@ export class Renderer {
     this.topInset = 0; // hauteur des barres translucides au-dessus du canvas
     this.clipTop = 0; // rien n'est dessiné au-dessus (partition affichée)
     this.kbFrac = 0.3; // part maximale de la hauteur occupée par le clavier
+    this.palm = false; // place réservée sous le clavier pour les mains
     this.resize();
   }
 
@@ -95,7 +97,8 @@ export class Renderer {
     const ww = this.w / whites.length;
     this.whiteWidth = ww;
     this.kbH = Math.max(70, Math.min(ww * 5.2, this.h * this.kbFrac, 230));
-    this.kbTop = this.h - this.kbH;
+    this.palmH = this.palm ? Math.round(Math.max(26, Math.min(64, this.kbH * 0.42))) : 0;
+    this.kbTop = this.h - this.kbH - this.palmH;
     this.keys = new Map();
     whites.forEach((m, i) => this.keys.set(m, { x: i * ww, w: ww, black: false }));
     const bw = ww * 0.58;
@@ -119,6 +122,11 @@ export class Renderer {
     this.vignette.addColorStop(1, bd.glow.replace(/[\d.]+\)$/, '0)'));
   }
 
+  // Hauteur occupée en bas de l'écran (clavier et mains)
+  get bottomH() {
+    return this.kbH + this.palmH;
+  }
+
   keyCenter(m) {
     const k = this.keys.get(m);
     return k ? k.x + k.w / 2 : null;
@@ -137,7 +145,7 @@ export class Renderer {
   }
 
   keyAt(x, y) {
-    if (y < this.kbTop) return null;
+    if (y < this.kbTop || y > this.kbTop + this.kbH) return null;
     if (y < this.kbTop + this.kbH * 0.63) {
       for (const [m, k] of this.keys) if (k.black && x >= k.x && x < k.x + k.w) return m;
     }
@@ -175,6 +183,11 @@ export class Renderer {
     this.drawHitLine(s);
     effects?.draw(ctx, w, kbTop);
     this.drawKeyboard(s);
+    if (this.palm) {
+      ctx.fillStyle = '#101014';
+      ctx.fillRect(0, kbTop + this.kbH, w, this.palmH);
+      if (s.hands) drawHands(this, s.hands, { time: s.time, strong: s.handStrong });
+    }
   }
 
   // Lumière douce au-dessus des touches enfoncées
@@ -319,7 +332,9 @@ export class Renderer {
         ctx.stroke();
       }
 
-      const fingered = !!n.finger && (this.showFingers || s.fingerEdit) && (practiced || s.fingerEdit);
+      // Doigté écrit, ou proposé par le calcul en mode « Mains »
+      const finger = n.finger || (s.hands && n.autoFinger);
+      const fingered = !!finger && (this.showFingers || s.fingerEdit) && (practiced || s.fingerEdit);
       // Note courte : le doigté remplace le nom de la note
       const named = this.showNames && practiced && nw >= 16 && hgt >= 22 && !(fingered && hgt < 40);
       if (named) {
@@ -340,15 +355,15 @@ export class Renderer {
         const room = hgt - (named ? 22 : 4);
         const cy = room >= rad * 2 + 4 ? yBottom - (named ? 22 : 4) - rad : y - rad - 3;
         const cx = x + nw / 2;
-        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        ctx.fillStyle = n.finger ? 'rgba(255,255,255,0.95)' : 'rgba(18,18,24,0.72)';
         ctx.beginPath();
         ctx.arc(cx, cy, rad, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = c.bottom;
+        ctx.fillStyle = n.finger ? c.bottom : '#ffffff';
         ctx.font = `700 ${Math.round(rad * 1.3)}px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(String(n.finger), cx, cy + 0.5);
+        ctx.fillText(String(finger), cx, cy + 0.5);
       }
       if (s.selectedNote === n) {
         ctx.globalAlpha = 1;
