@@ -47,6 +47,7 @@ import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
+import { MicInput } from './mic.js';
 import { native, nativeDebug, keepAwake, saveNative, shareNative, onSharedFiles, onBack } from './native.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,7 +61,9 @@ const autoCount = new Map();
 const userInst = new Map(); // instrument de chaque note jouée sans le piano (pour l'arrêter avec le même)
 
 // --- Sortie du son (synthé intégré ou piano via MIDI) ---
+const ownSounds = new Map(); // notes que l'appli vient de faire entendre (le micro les entend aussi)
 function soundOn(midi, velocity) {
+  ownSounds.set(midi, performance.now());
   if (midi_.output) midi_.send([0x90, midi, velocity]);
   else synth.noteOn(midi, velocity);
 }
@@ -113,6 +116,7 @@ function trackSoundOff(n) {
 const player = new Player({
   onNoteOn(n) {
     trackSoundOn(n);
+    ownSounds.set(n.midi, performance.now());
     auto.set(n.midi, n.hand);
     autoCount.set(n.midi, (autoCount.get(n.midi) || 0) + 1);
   },
@@ -139,14 +143,15 @@ const player = new Player({
 
 // --- Notes jouées par l'utilisateur ---
 let lastInputAt = -Infinity; // dernière note jouée (pour compter le temps de pratique)
-function userNoteOn(midi, velocity, fromPiano) {
+// mic : note reconnue par le micro, late = retard de cette reconnaissance (s)
+function userNoteOn(midi, velocity, fromPiano, { mic: heard = false, late = 0 } = {}) {
   lastInputAt = performance.now();
   if (!fromPiano) {
     const inst = $('userInstrument').value || 'piano';
     userInst.set(midi, inst);
     synth.noteOn(midi, velocity, inst);
   }
-  recorder.noteOn(midi, velocity);
+  recorder.noteOn(midi, velocity, late);
   if (freePlay.on) freeNoteOn(midi, velocity);
   if (reading.trainer) {
     pressed.set(midi, reading.trainer.done ? 'free' : readingAnswer({ midi }) ? 'good' : 'wrong');
@@ -160,13 +165,13 @@ function userNoteOn(midi, velocity, fromPiano) {
     fixKey(midi);
     return;
   }
-  takeNoteOn(midi, velocity);
-  const result = player.userNoteOn(midi);
+  takeNoteOn(midi, velocity, late);
+  const result = player.userNoteOn(midi, late);
   pressed.set(midi, result);
   if (result === 'good') {
     progress.addNotes(1);
     onGoodNote(midi, player.lastHit);
-    if (fromPiano && player.lastHit) judgeSongDynamic(player.lastHit.note, velocity);
+    if (fromPiano && !heard && player.lastHit) judgeSongDynamic(player.lastHit.note, velocity);
   }
   else if (result === 'wrong') onWrongNote(midi);
   updateStats();
@@ -257,6 +262,62 @@ const midi_ = new MidiConnection({
   onProgram: (v) => pianoProgramChanged(v),
   onPedalCommand: (which, down) => pedalCommand(which, down),
 });
+// --- Micro : piano non connecté, écouté par le téléphone ---
+function micExpected() {
+  if (reading.trainer) return reading.trainer.current ? [reading.trainer.current.midi] : [];
+  if (drill.trainer) return drill.busy || drill.trainer.done || drill.trainer.q?.input !== 'piano' ? [] : drill.trainer.hintKeys?.() || [];
+  return player.expected().keys();
+}
+const mic = new MicInput({
+  context() {
+    const now = performance.now();
+    for (const [m, t] of ownSounds) if (now - t > 550) ownSounds.delete(m);
+    return { expected: new Set(micExpected()), app: new Set(ownSounds.keys()) };
+  },
+  onNoteOn(midi, velocity, late) {
+    showHeard(midi);
+    // L'appli joue elle-même : ce que le micro entend n'est pas votre jeu
+    const playing = player.playing && player.mode === 'listen' && !reading.trainer && !drill.trainer;
+    if (playing || improv.on || review || fix.on) return;
+    userNoteOn(midi, velocity, true, { mic: true, late });
+  },
+  onNoteOff: (midi) => userNoteOff(midi, true),
+  onChange: () => updateMic(),
+});
+let micWanted = false; // à rouvrir au retour dans l'appli
+let heardTimer = 0;
+function showHeard(midi) {
+  $('micHeard').textContent = noteName(midi);
+  clearTimeout(heardTimer);
+  heardTimer = setTimeout(() => ($('micHeard').textContent = '–'), 1500);
+}
+async function setMic(on) {
+  micWanted = on;
+  if (!on) return mic.stop();
+  try {
+    await mic.start();
+    if (!micWanted) mic.stop();
+  } catch (e) {
+    micWanted = false;
+    toast(e.message);
+  }
+}
+let micMeter = 0;
+function updateMic() {
+  player.inputLag = mic.on ? 0.25 : 0;
+  $('micToggle').checked = mic.on;
+  $('micBox').hidden = !mic.on;
+  updateMidiStatus();
+  clearInterval(micMeter);
+  if (mic.on) micMeter = setInterval(() => ($('micLevel').style.width = `${Math.round(mic.level * 100)}%`), 80);
+}
+$('micToggle').disabled = !mic.supported;
+$('micToggle').addEventListener('change', (e) => setMic(e.target.checked));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) mic.stop(); // jamais à l'écoute en arrière-plan
+  else if (micWanted) setMic(true);
+});
+
 // Piano choisi pour l'accompagnement : propre à cet appareil, donc hors des sauvegardes
 const OUTPUT_KEY = 'notes-filantes-output';
 try {
@@ -1762,11 +1823,11 @@ function showEnd(s) {
 function updateMidiStatus() {
   const chip = $('midiStatus');
   const inputs = midi_.inputs;
-  chip.classList.toggle('ok', inputs.length > 0);
-  chip.classList.toggle('err', !!midi_.error && !inputs.length);
+  chip.classList.toggle('ok', inputs.length > 0 || mic.on);
+  chip.classList.toggle('err', !!midi_.error && !inputs.length && !mic.on);
   chip.querySelector('.label').textContent = inputs.length
     ? inputs.map((i) => i.name).join(', ')
-    : midi_.reconnecting
+    : mic.on ? 'Micro' : midi_.reconnecting
       ? 'Reconnexion…'
       : midi_.error
         ? 'MIDI indisponible'
@@ -3558,9 +3619,9 @@ let review = null; // révision en cours (état du morceau à restaurer)
 function newTake() {
   take = { from: player.time, notes: [], open: new Map(), lastT: player.time };
 }
-function takeNoteOn(midi, velocity) {
+function takeNoteOn(midi, velocity, late = 0) {
   if (!take || review || !player.song || !player.playing || player.mode === 'listen') return;
-  const n = { midi, velocity, t: player.time, end: null };
+  const n = { midi, velocity, t: Math.max(take.from, player.time - late * player.speed), end: null };
   take.notes.push(n);
   take.open.set(midi, n);
 }

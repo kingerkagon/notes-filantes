@@ -27,6 +27,7 @@ export class Player {
     this.active = [];
     this.waitedFor = 0;
     this.lastHit = null;
+    this.inputLag = 0; // retard des notes reçues (s) : le micro met un instant à les reconnaître
     this.leadIn = LEAD_IN; // décompte avant la première note (allongé à une mesure avec le métronome)
   }
 
@@ -217,7 +218,7 @@ export class Player {
 
     // Mode en rythme : les notes non jouées à temps sont comptées comme ratées
     if (this.mode === 'rhythm') {
-      while (this.groupIdx < this.groups.length && this.time > this.groups[this.groupIdx].time + RHYTHM_TOL) {
+      while (this.groupIdx < this.groups.length && this.time > this.groups[this.groupIdx].time + RHYTHM_TOL + this.inputLag * this.speed) {
         for (const n of this.groups[this.groupIdx].notes) {
           if (!n.hit) {
             n.missed = true;
@@ -237,8 +238,10 @@ export class Player {
 
   // Une touche est enfoncée par l'utilisateur. Renvoie 'good', 'wrong' ou 'free'.
   // Pour une bonne note, this.lastHit = { note, quality: 'perfect' | 'great' | 'good', chordDone }.
-  userNoteOn(midi) {
+  // late : temps écoulé (s) depuis que la touche a vraiment été enfoncée
+  userNoteOn(midi, late = 0) {
     this.lastHit = null;
+    const time = this.time - late * this.speed;
     if (!this.playing || this.mode === 'listen' || !this.song) return 'free';
 
     if (this.mode === 'wait') {
@@ -248,8 +251,8 @@ export class Player {
         if (n) {
           n.hit = true;
           this.stats.correct++;
-          const late = this.waiting ? this.waitedFor : 0;
-          const quality = late < 0.15 ? 'perfect' : late < 0.6 ? 'great' : 'good';
+          const wait = this.waiting ? Math.max(0, this.waitedFor - late) : 0;
+          const quality = wait < 0.15 ? 'perfect' : wait < 0.6 ? 'great' : 'good';
           this.lastHit = { note: n, quality, chordDone: g.notes.every((x) => x.hit) };
           if (g.notes.every((x) => x.hit)) {
             this.groupIdx++;
@@ -267,12 +270,12 @@ export class Player {
     // Mode en rythme
     for (let i = this.groupIdx; i < this.groups.length; i++) {
       const g = this.groups[i];
-      if (g.time > this.time + RHYTHM_TOL) break;
+      if (g.time > time + RHYTHM_TOL) break;
       const n = g.notes.find((x) => matches(x, midi) && !x.hit && !x.missed);
       if (n) {
         n.hit = true;
         this.stats.correct++;
-        const off = Math.abs(g.time - this.time);
+        const off = Math.abs(g.time - time);
         const quality = off < 0.07 ? 'perfect' : off < 0.15 ? 'great' : 'good';
         this.lastHit = { note: n, quality, chordDone: g.notes.every((x) => x.hit) };
         return 'good';

@@ -38,6 +38,7 @@ import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.j
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
 import { simplifySong } from '../js/simplify.js';
+import { PianoEar } from '../js/listen.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
 import { makeRig, solveHand, KEY } from '../js/hand-pose.js';
 
@@ -1853,6 +1854,68 @@ test('Simplifier : seulement des notes du morceau, à leur place, une mesure jou
     }
     assert.strictEqual(JSON.stringify(song.notes), before, 'l’original ne change pas');
   }
+});
+
+// --- Écoute par le micro (piano de synthèse : partiels qui s'éteignent) ---
+const RATE = 48000;
+function pianoSound(notes, seconds) {
+  const x = new Float32Array(Math.round(seconds * RATE));
+  let seed = 3;
+  for (let i = 0; i < x.length; i++) x[i] = (((seed = (seed * 48271) % 2147483647) / 2147483647) - 0.5) * 0.002;
+  for (const [midi, t, d] of notes) {
+    const f0 = 440 * 2 ** ((midi - 69) / 12);
+    for (let h = 1; h <= 10 && f0 * h < 9000; h++) {
+      const w = (2 * Math.PI * f0 * h * Math.sqrt(1 + 0.0004 * h * h)) / RATE;
+      for (let i = 0; i < d * RATE; i++) {
+        const s = i / RATE;
+        x[Math.round(t * RATE) + i] += 0.12 * h ** -1.1 * Math.min(1, s / 0.003) * Math.exp(-s * (1.5 + h * 0.6)) * Math.min(1, (d - s) / 0.05) * Math.sin(w * i + h);
+      }
+    }
+  }
+  return x;
+}
+function hear(notes, seconds, expected = () => []) {
+  const heard = [];
+  const off = [];
+  let t = 0;
+  const ear = new PianoEar({
+    sampleRate: RATE,
+    context: () => ({ expected: new Set(expected(heard)), app: new Set() }),
+    onNoteOn: (midi, v, late) => heard.push({ midi, at: t - late }),
+    onNoteOff: (midi) => off.push(midi),
+  });
+  const x = pianoSound(notes, seconds);
+  for (let i = 0; i < x.length; i += 1024) {
+    t = (i + 1024) / RATE;
+    ear.push(x.subarray(i, i + 1024));
+  }
+  return { heard, off };
+}
+test('Micro : mélodie attendue reconnue, au bon moment, puis relâchée', () => {
+  const tune = [60, 62, 64, 64, 67, 72];
+  const { heard, off } = hear(tune.map((m, i) => [m, 0.5 + i * 0.5, 0.45]), 4.5, (h) => tune.slice(h.length, h.length + 1));
+  assert.deepStrictEqual(heard.map((n) => n.midi), tune);
+  heard.forEach((n, i) => assert.ok(Math.abs(n.at - (0.5 + i * 0.5)) < 0.06, `${n.at}`));
+  assert.strictEqual(off.length, tune.length);
+});
+test('Micro : accord attendu, fausse note, silence', () => {
+  const chord = [48, 60, 64, 67];
+  const left = (h) => chord.filter((m) => !h.some((n) => n.midi === m));
+  assert.deepStrictEqual(hear(chord.map((m) => [m, 0.5, 1]), 2, left).heard.map((n) => n.midi).sort(), chord);
+  // Do attendu, do dièse ou do grave joué : jamais accepté
+  for (const wrong of [61, 48, 59]) assert.ok(!hear([[wrong, 0.5, 1]], 2, () => [60]).heard.some((n) => n.midi === 60), `${wrong}`);
+  assert.strictEqual(hear([], 3, () => [60]).heard.length, 0);
+});
+test('Joueur : retard du micro compensé en rythme', () => {
+  const p = new Player({ onNoteOn() {}, onNoteOff() {} });
+  p.load(buildSong('t', [{ notes: [{ midi: 60, velocity: 80, start: 1, end: 1.5 }], program: 0 }], ['R']));
+  p.setMode('rhythm');
+  p.inputLag = 0.25;
+  p.seek(0.9);
+  p.play();
+  for (let i = 0; i < 38; i++) p.update(0.01); // 1,28 s : la fenêtre normale est passée
+  assert.strictEqual(p.userNoteOn(60, 0.25), 'good');
+  assert.strictEqual(p.lastHit.quality, 'perfect');
 });
 
 for (const [name, fn] of queue) {

@@ -726,6 +726,16 @@
           <button type="button" class="btn small" id="btnBluetooth" hidden>Connecter en Bluetooth</button>
           <button type="button" class="btn small" id="btnReconnect">Rechercher le piano (câble)</button>
         </div>
+        <label class="switch-row">Piano non connecté : écouter par le micro
+          <input type="checkbox" class="switch" id="micToggle">
+        </label>
+        <div id="micBox" class="mic-box" hidden>
+          <div class="mic-meter" aria-hidden="true"><span id="micLevel"></span></div>
+          <p>Note entendue : <b id="micHeard">–</b></p>
+          <p class="muted small">Posez l'appareil près du piano, au calme, et jouez quelques notes pour vérifier.
+            Si l'appli joue l'autre main ou le métronome, mettez un casque : le micro les entendrait.</p>
+        </div>
+        <p class="muted small">Le son est analysé sur l'appareil ; il n'est ni enregistré ni envoyé. Un câble ou le Bluetooth restent plus précis, surtout pour les accords et les passages rapides.</p>
         <details class="help">
           <summary>Comment connecter le Clavinova ?</summary>
           <ul>

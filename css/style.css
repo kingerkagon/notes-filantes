@@ -1595,3 +1595,8 @@ body.in-library .sheet-wrap, body.in-reading .sheet-wrap, body.free-play .sheet-
   .field-row:has(#songPianoVoice) { flex-wrap: wrap; }
   #songPianoVoice { flex: 1 1 100%; }
 }
+
+/* --- Micro --- */
+.mic-box p { margin: 6px 0; font-size: 14px; }
+.mic-meter { height: 6px; border-radius: 3px; background: var(--fill-2); overflow: hidden; }
+.mic-meter span { display: block; width: 0; height: 100%; border-radius: 3px; background: var(--green); transition: width 0.08s linear; }

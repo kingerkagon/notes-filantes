@@ -87,7 +87,8 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   grilles en mesures ; lettres ou solfège), choisir le tempo, la façon de jouer (plaqués, arpèges, pop, basse)
   et la transposition ; les paroles défilent avec l'accord en cours surligné, et l'appli vérifie l'accord joué
 - **Barre du haut réductible** (téléphone en paysage) : seules la lecture et la progression restent visibles
-- Entrées : piano MIDI (USB ou Bluetooth), clavier d'ordinateur, écran tactile
+- Entrées : piano MIDI (USB ou Bluetooth), **piano non connecté écouté par le micro**, clavier d'ordinateur, écran tactile.
+  Le micro vérifie surtout la présence des notes attendues ; analyse sur l'appareil, rien n'est enregistré
 - Son de l'accompagnement : synthé intégré ou directement sur le piano
 - Fonctionne hors ligne une fois installée
 
@@ -137,6 +138,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |
 | `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
 | `js/effects.js` | Effets visuels |
+| `js/listen.js`, `js/mic.js` | Reconnaissance des notes d'un piano acoustique par le micro |
 | `js/simplify.js` | Version simplifiée d'un morceau |
 | `js/fingering.js`, `js/hands.js`, `js/hand-pose.js`, `js/hand-gl.js`, `models/` | Calcul des doigtés, posture des mains (cinématique inverse) et rendu 3D (WebGL, dessin simplifié sinon) |
 | `js/score.js` | Transformation des notes en partition (orthographe, rythme, mesures) |
