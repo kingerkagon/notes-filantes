@@ -37,6 +37,7 @@ import { compareTake, timingAdvice, reviewNotes } from '../js/compare.js';
 import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.js';
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
+import { simplifySong } from '../js/simplify.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
 import { makeRig, solveHand, KEY } from '../js/hand-pose.js';
 
@@ -1824,6 +1825,33 @@ test('Mains : les doigts voisins ne se chevauchent pas', () => {
     for (let f = 1; f <= 5; f++) want.push([s.tips[f] * KEY, 0.12 * (1 - (f > 1 ? 0.75 : 0.93) * (1 - s.depth[f]) - 0.45 * s.depth[f]), 0.0105 + 0.011 * s.depth[f]]);
     const { tips } = solveHand(rig, want, s.free, 31 * KEY, { black: s.depth });
     for (let f = 2; f < 5; f++) assert.ok(Math.hypot(tips[f][0] - tips[f + 1][0], tips[f][1] - tips[f + 1][1]) > 0.0115, `${midis} : doigts ${f} et ${f + 1}`);
+  }
+});
+
+// --- Version simplifiée ---
+test('Simplifier : seulement des notes du morceau, à leur place, une mesure jouée jamais vidée', () => {
+  for (const c of CATALOG) {
+    let src;
+    if (c.file) {
+      const b = readFileSync(new URL(`../${c.file}`, import.meta.url));
+      src = parseMidi(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    } else src = { parts: catalogParts(c.id), meta: catalogMeta(c.id) };
+    const song = buildSong(c.title, src.parts, guessAssignment(src.parts));
+    const before = JSON.stringify(song.notes);
+    const keys = new Set(song.notes.map(fingerKey));
+    for (const level of [1, 2, 3]) {
+      const s = simplifySong(song, src.meta, level);
+      assert.ok(s.notes.length && s.kept <= s.full, c.title);
+      for (const n of s.notes) assert.ok(keys.has(fingerKey(n)) && n.end > n.start && n.end <= song.duration + 0.06, `${c.title} ${level}`);
+      for (const hand of ['R', 'L']) {
+        const groups = new Map();
+        for (const n of s.notes.filter((x) => x.hand === hand)) groups.set(n.start, (groups.get(n.start) || 0) + 1);
+        assert.ok(Math.max(0, ...groups.values()) <= (level === 1 ? 2 : 1), `${c.title} ${level} ${hand}`);
+        if (song.notes.some((n) => n.hand === hand)) assert.ok(groups.size, `${c.title} : main ${hand} vide`);
+      }
+      buildScore(s, src.meta);
+    }
+    assert.strictEqual(JSON.stringify(song.notes), before, 'l’original ne change pas');
   }
 });
 

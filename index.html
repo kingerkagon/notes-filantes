@@ -612,6 +612,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a1 1 0 0 1-.7-1.7l5-5a1 1 0 0 1 1.4 0l3.3 3.3 6.3-6.3H16a1 1 0 1 1 0-2h4.5a1 1 0 0 1 1 1V12a1 1 0 1 1-2 0V9.7l-7 7a1 1 0 0 1-1.4 0L8 13.4l-4.3 4.3A1 1 0 0 1 3 19z"/></svg>
           <span id="rampLabel">Progressif</span>
         </button>
+        <button class="pill" id="btnSimple" disabled title="Jouer une version plus facile de ce morceau">Simplifier</button>
         <button class="pill" id="btnHandsPill" disabled aria-pressed="false" title="Afficher la position des mains sur le clavier">Mains</button>
         <button class="pill" id="btnFingerPill" disabled title="Ajouter ou corriger les doigtés du morceau">Doigtés</button>
         <button class="pill review-pill" id="btnReviewPill" hidden title="Revoir votre dernier passage : vos notes comparées au modèle">Revoir</button>
@@ -636,6 +637,17 @@
         <button class="btn primary" value="ok" id="tracksOk">Commencer</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="simpleDialog">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h2>Version du morceau</h2>
+        <button type="button" class="btn small" id="btnSimpleClose">Fermer</button>
+      </div>
+      <p class="muted">Les versions simplifiées ne gardent que des notes du morceau, à leur place. Chacune a ses propres doigtés et son record.</p>
+      <div id="simpleList" class="simple-list" role="radiogroup" aria-label="Version du morceau"></div>
+    </div>
   </dialog>
 
   <dialog id="sectionsDialog">

@@ -10,6 +10,7 @@ import { modelToSong } from './score-model.js';
 import { HAND_PALETTE, DEFAULT_HANDS, BACKDROPS, applyHandColor, applyBackdrop } from './theme.js';
 import { Effects } from './effects.js';
 import { planSong } from './fingering.js';
+import { simplifySong, SIMPLE_LEVELS } from './simplify.js';
 import { handLook } from './hands.js';
 import { SKINS } from './hand-gl.js';
 import { CATALOG, LEVELS, catalogParts, catalogMeta, loadCatalogFile } from './catalog.js';
@@ -351,7 +352,7 @@ function setFinger(f) {
   if (f) n.finger = f;
   else delete n.finger;
   hands.song = null; // les autres doigtés s'adaptent à celui-ci
-  current.fingers = { ...(current.fingers || {}), [fingerKey(n)]: f };
+  current.fingers = { ...(current.fingers || {}), [fingerId(n)]: f };
   clearTimeout(fingerSaveTimer);
   fingerSaveTimer = setTimeout(() => library.put(current).catch(() => {}), 500);
   // Note suivante de la même main, pour enchaîner rapidement
@@ -431,6 +432,7 @@ $('btnHandsPill').onclick = () => $('showHands').click();
 // Outils du morceau (réglages) : disponibles pour un morceau de la bibliothèque
 function updateSongTools() {
   const ok = !!(player.song && current);
+  updateSimplePill();
   renderVoiceSelects();
   $('songPianoVoice').disabled = !ok || !pianoVoices.length;
   $('btnSongTracks').disabled = !ok;
@@ -563,28 +565,97 @@ function sourceOf(entry) {
 }
 const partsOf = (entry) => sourceOf(entry).parts;
 
+// --- Version simplifiée : 0 = original, 1 à 3 = de plus en plus simple (retenue pour chaque morceau) ---
+const canSimplify = (entry) => !!entry && entry.kind !== 'sheet';
+const simpleOf = (entry) => (canSimplify(entry) ? Math.min(SIMPLE_LEVELS.length - 1, entry.settings?.simple || 0) : 0);
+// Les doigtés de chaque version sont gardés à part : ils ne valent pas pour les autres
+const fingerId = (n) => (simpleOf(current) ? `v${simpleOf(current)}|` : '') + fingerKey(n);
+
+function buildEntrySong(entry, src) {
+  const level = simpleOf(entry);
+  let song = buildSong(entry.title, src.parts, entry.assign);
+  song.meta = src.meta;
+  const count = song.notes.length;
+  if (level) {
+    song = simplifySong(song, src.meta, level);
+    const own = Object.entries(entry.fingers || {}).filter(([k]) => k.startsWith(`v${level}|`));
+    applyFingers(song, Object.fromEntries(own.map(([k, f]) => [k.slice(3), f])));
+  } else applyFingers(song, entry.fingers);
+  song.tracks = trackSettings(src.parts, entry.tracks);
+  return { song, count };
+}
+
+function setSimple(level) {
+  if (!canSimplify(current) || !player.song || level === simpleOf(current)) return;
+  clearTimeout(saveTimer);
+  const t = player.time;
+  const hands_ = (player.hands.R ? 'R' : '') + (player.hands.L ? 'L' : '');
+  const { a, b, on } = player.loop;
+  saveSessionErrors();
+  current.settings = { mode: player.mode, hands: hands_, tempo: Math.round(player.speed * 100), loop: { a, b, on }, simple: level };
+  const { song } = buildEntrySong(current, sourceOf(current));
+  loadSong(song);
+  applySettings(current.settings);
+  player.seek(Math.max(player.startTime, Math.min(t, player.endTime)));
+  syncLayout();
+  library.put(current).catch(() => {});
+}
+
+function updateSimplePill() {
+  const level = simpleOf(current);
+  $('btnSimple').disabled = !player.song || !canSimplify(current);
+  $('btnSimple').classList.toggle('active', level > 0);
+  $('btnSimple').textContent = level ? SIMPLE_LEVELS[level].name : 'Simplifier';
+}
+
+$('btnSimple').onclick = () => {
+  if (!canSimplify(current)) return;
+  if (player.playing) togglePlay();
+  const src = sourceOf(current);
+  const full = buildSong(current.title, src.parts, current.assign);
+  let before = -1;
+  $('simpleList').innerHTML = SIMPLE_LEVELS.map((l, i) => {
+    const { full: all, kept } = simplifySong(full, src.meta, i);
+    const same = kept === before;
+    before = kept;
+    const info = i === 0 ? `${all} notes` : same ? 'aucune note de moins' : `${Math.round((kept / Math.max(1, all)) * 100)} % des notes`;
+    const on = i === simpleOf(current);
+    return `<button type="button" class="simple-item${on ? ' active' : ''}" role="radio" aria-checked="${on}" data-level="${i}">
+      <span><b>${l.name}</b><small>${l.hint}</small></span><span class="simple-count">${info}</span></button>`;
+  }).join('');
+  $('simpleDialog').showModal();
+};
+$('simpleList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-level]');
+  if (!b) return;
+  $('simpleDialog').close();
+  try {
+    setSimple(+b.dataset.level);
+  } catch (err) {
+    toast(err.message || 'Impossible de simplifier ce morceau.');
+  }
+});
+$('btnSimpleClose').onclick = () => $('simpleDialog').close();
+
 async function openEntry(entry) {
   try {
     if (!launchingLesson) setLesson(null);
     leaveSight();
     const src = sourceOf(entry);
-    const { parts, meta } = src;
+    const { parts } = src;
     if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
-    const song = buildSong(entry.title, parts, entry.assign);
-    song.meta = meta;
+    const { song, count } = buildEntrySong(entry, src);
     if (src.sheet) {
       song.chords = src.chords;
       song.sheet = src.sheet;
       if (view === 'notes') setView('both', false); // les paroles s'affichent au-dessus des notes
     }
-    song.tracks = trackSettings(parts, entry.tracks);
-    applyFingers(song, entry.fingers);
     current = entry;
     loadSong(song);
     applySettings(entry.settings);
     entry.lastPlayed = Date.now();
     entry.duration = song.duration;
-    entry.noteCount = song.notes.length;
+    entry.noteCount = count;
     await library.put(entry);
     showLibrary(false);
   } catch (e) {
@@ -1260,6 +1331,7 @@ function saveSettings() {
       hands: hands === 'LR' ? 'RL' : hands,
       tempo: Math.round(player.speed * 100),
       loop: { a, b, on },
+      simple: simpleOf(current),
     };
     library.put(current).catch(() => {});
   }, 400);
@@ -1630,9 +1702,10 @@ function showEnd(s) {
   $('btnEndHeat').hidden = !current || !Object.keys(current.errors || {}).length;
   const total = s.correct + s.wrong + s.missed;
   const pct = total ? Math.round((s.correct / total) * 100) : 0;
+  const simple = simpleOf(current);
   if (total > 0) {
     if (sight) progress.record({ kind: 'sight', level: sight.level, mode: player.mode, pct, title: player.song.name });
-    else progress.record({ kind: 'song', id: current?.id || null, title: player.song.name, mode: player.mode, pct, tempo: Math.round(player.speed * 100) });
+    else progress.record({ kind: 'song', id: current ? current.id + (simple ? `|v${simple}` : '') : null, title: player.song.name + (simple ? ` (${SIMPLE_LEVELS[simple].name.toLowerCase()})` : ''), mode: player.mode, pct, tempo: Math.round(player.speed * 100) });
   }
   $('btnNextSight').hidden = !sight;
   $('btnNextLesson').hidden = true;
@@ -1645,9 +1718,11 @@ function showEnd(s) {
   const bothHands = player.hands.R && player.hands.L;
   if (current && s.correct > 0 && bothHands) {
     current.best = current.best || {};
-    const prev = current.best[player.mode];
+    // Un record par version : la simplifiée ne remplace pas celui de l'original
+    const key = player.mode + (simple ? `@${simple}` : '');
+    const prev = current.best[key];
     if (prev == null || pct > prev) {
-      current.best[player.mode] = pct;
+      current.best[key] = pct;
       library.put(current).catch(() => {});
       record = prev == null
         ? '<br><span class="record">Premier record enregistré</span>'
@@ -1919,6 +1994,10 @@ function setFix(on) {
   if (on && (!player.song || !current || !fixable(current))) {
     toast('Ouvrez un morceau importé (MIDI ou PDF) pour corriger sa partition.');
     return;
+  }
+  if (on && simpleOf(current)) {
+    setSimple(0); // la correction porte sur la vraie partition
+    toast('Retour à la version originale pour corriger la partition.');
   }
   if (on && heat.on) setHeat(false);
   if (on && fingerEdit.on) setFingerEdit(false);
@@ -3435,6 +3514,10 @@ function songLessonResult(pct) {
     return;
   }
   if (l.type !== 'song' || current?.catalog !== l.piece) return;
+  if (simpleOf(current)) {
+    toast('Pour valider la leçon, jouez la version originale (bouton « Simplifier »).');
+    return;
+  }
   const handsOk = l.hands === 'RL' ? player.hands.R && player.hands.L : player.hands[l.hands];
   if (player.mode !== l.mode || !handsOk || Math.round(player.speed * 100) < l.tempo) {
     toast(`Pour valider la leçon : mode ${MODE_FR[l.mode]}, ${HANDS_FR[l.hands]}, tempo ${l.tempo} % au moins.`);

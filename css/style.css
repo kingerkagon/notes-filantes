@@ -1418,7 +1418,7 @@ body.improv .free-chord, body.in-library .improv-bar { display: none !important;
 .fb-digits button.active { background: #fff; color: #000; }
 .fb-digits .fb-clear { font-size: 14px; }
 body.finger-edit .combo, body.finger-edit #waitBanner { display: none; }
-#btnFingerPill.active, #btnHandsPill.active { background: var(--yellow); color: #000; }
+#btnFingerPill.active, #btnHandsPill.active, #btnSimple.active { background: var(--yellow); color: #000; }
 @media (max-width: 480px) { .pill.loop-toggle span { display: none; } }
 @media (max-height: 520px) {
   .fb-hint { display: none; }
@@ -1565,3 +1565,25 @@ body.in-library .sheet-wrap, body.in-reading .sheet-wrap, body.free-play .sheet-
 .key-input { width: 52%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--fill); color: inherit; font: inherit; font-size: 14px; user-select: text; -webkit-user-select: text; }
 #omrBar.indeterminate { width: 35% !important; animation: omrSlide 1.4s ease-in-out infinite; }
 @keyframes omrSlide { 0% { margin-left: -35%; } 100% { margin-left: 100%; } }
+
+/* --- Version simplifiée --- */
+.simple-list { display: flex; flex-direction: column; gap: 8px; }
+.simple-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--fill-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.simple-item b { display: block; font-weight: 600; }
+.simple-item small { color: var(--label-2); font-size: 13px; }
+.simple-item.active { border-color: var(--yellow); }
+.simple-count { flex: none; color: var(--label-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .loop-controls { flex-wrap: wrap; } }

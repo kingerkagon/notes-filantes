@@ -60,6 +60,8 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Position des mains** : le bouton « Mains » pose les deux mains sur le clavier et les déplace avec le morceau ; les doigtés
   manquants sont calculés pour tout le morceau (écarts confortables, passages du pouce, touches noires, déplacements),
   en respectant ceux de la partition et vos corrections. Pastille blanche = doigté écrit, sombre = proposé
+- **Version simplifiée** : bouton « Simplifier », trois niveaux (accords allégés, mélodie et une basse par temps, mélodie
+  sans les notes rapides). Uniquement des notes du morceau, à leur place ; doigtés et record propres à chaque version
 - **Pistes** : pour chaque piste, instrument de l'accompagnement (piano, piano électrique, clavecin, orgue,
   cordes, guitare, basse, flûte), volume, et accompagnement caché (entendu mais pas affiché)
 - **Nom des notes** en solfège (Do, Ré, Mi) ou en lettres (C, D, E)
@@ -135,6 +137,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |
 | `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
 | `js/effects.js` | Effets visuels |
+| `js/simplify.js` | Version simplifiée d'un morceau |
 | `js/fingering.js`, `js/hands.js`, `js/hand-pose.js`, `js/hand-gl.js`, `models/` | Calcul des doigtés, posture des mains (cinématique inverse) et rendu 3D (WebGL, dessin simplifié sinon) |
 | `js/score.js` | Transformation des notes en partition (orthographe, rythme, mesures) |
 | `js/score-view.js`, `js/notation.js` | Dessin de la partition |
