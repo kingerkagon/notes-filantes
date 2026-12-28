@@ -5,14 +5,17 @@
 // (recherche en faisceau). Le coût tient compte de l'écart de chaque main, des notes encore tenues,
 // des déplacements, des croisements, et de la hauteur du passage. Une main qui revient à une position
 // récente (basse puis accord, basse d'Alberti…) se déplace à moindre coût : c'est le geste habituel
-// des accompagnements.
+// des accompagnements. Un accord qui tient dans une main n'est pas coupé en deux, pour que chaque main
+// garde son rythme (valse : basse, puis accord entier à la main gauche).
 
 const CHORD_GAP = 0.04; // comme le lecteur : moins de 40 ms d'écart = même accord
 const HELD = 0.09; // une note qui dépasse de plus de 90 ms sur la suivante est encore tenue
 const BEAM = 32; // répartitions suivies en parallèle
 const TWO_HANDS = 7; // demi-tons entre grave et aigu à partir desquels deux mains jouent sûrement
 const LOOK = 2; // attaques suivantes prises en compte pour juger si une note est douteuse
-const DOUBT = 1; // surcoût de l'autre main en dessous duquel le choix est douteux
+const DOUBT = 1.5; // surcoût de l'autre main en dessous duquel le choix est douteux
+const SAME_END = 0.06; // s : notes relâchées ensemble
+const CHORD_STEP = 9; // demi-tons entre deux notes voisines d'un même accord
 const WINDOW = 4; // s : passage examiné de chaque côté pour situer les deux mains
 
 // Poids réglés sur les morceaux du catalogue, dont les mains sont connues
@@ -29,6 +32,8 @@ export const SPLIT_WEIGHTS = {
   sep: 6.2, // écart minimal entre les deux mains
   cross: 0.215, // mains trop proches ou croisées
   gap: 0.18, // couper un accord là où l'écart entre deux notes est le plus grand
+  whole: 2, // couper un accord qu'une seule main peut jouer (notes de même durée, dans une octave)
+  leap: 0.3, // part du coût gardée quand la main gauche saute de la basse à l'accord, ou l'inverse
   solo: 0.047, // une main joue plusieurs notes pendant que l'autre ne fait rien
 };
 
@@ -63,8 +68,20 @@ function centers(slices, local) {
   });
 }
 
+// Rangs où couper séparerait un accord fait pour une main : notes voisines de même durée, dans une octave
+function chordCuts(notes) {
+  const cuts = new Set();
+  for (let i = 0; i < notes.length; ) {
+    let j = i + 1;
+    while (j < notes.length && Math.abs(notes[j].end - notes[i].end) < SAME_END && notes[j].midi - notes[j - 1].midi <= CHORD_STEP) j++;
+    if (j - i <= 5 && notes[j - 1].midi - notes[i].midi <= 12) for (let k = i + 1; k < j; k++) cuts.add(k);
+    i = j;
+  }
+  return cuts;
+}
+
 // Coût pour une main de jouer `notes` (du grave à l'aigu) à l'instant t, et sa nouvelle position
-function play(h, notes, t, home, W) {
+function play(h, notes, t, home, W, leap = 1) {
   const held = h.held.filter((n) => n.end > t + HELD);
   if (!notes.length) return { cost: 0, hand: held.length === h.held.length ? h : { ...h, held } };
   const lo = notes[0].midi;
@@ -78,11 +95,11 @@ function play(h, notes, t, home, W) {
   if (h.pos !== null) {
     const far = (p) => Math.max(0, Math.abs(pos - p) - W.free);
     const d = h.before === null ? far(h.pos) : Math.min(far(h.pos), far(h.pos) * W.back + far(h.before));
-    cost += (d * W.move) / (1 + Math.max(0.08, t - h.time) * W.time);
+    cost += (d * W.move * leap) / (1 + Math.max(0.08, t - h.time) * W.time);
   }
   cost += Math.abs(pos - home) * W.home;
   const moved = h.pos !== null && Math.abs(pos - h.pos) > W.free;
-  return { cost, hand: { pos, time: t, before: moved ? h.pos : h.before, held: [...held, ...notes] } };
+  return { cost, hand: { pos, time: t, before: moved ? h.pos : h.before, held: [...held, ...notes], size: notes.length } };
 }
 
 /**
@@ -101,7 +118,7 @@ export function splitHands(allNotes, W = SPLIT_WEIGHTS, doubts = null) {
   if (!slices.length) return out;
   for (const s of slices) s.notes.sort((a, b) => a.midi - b.midi);
   const mid = centers(slices, W.local);
-  const rest = { pos: null, before: null, time: 0, held: [] };
+  const rest = { pos: null, before: null, time: 0, held: [], size: 0 };
   let beam = [{ cost: 0, L: rest, R: rest, prev: null, left: null }];
 
   // Notes jouées `back` attaques plus tôt : meilleur coût connu avec chaque main
@@ -127,23 +144,25 @@ export function splitHands(allNotes, W = SPLIT_WEIGHTS, doubts = null) {
     const open = all.filter((n) => n.hand !== 'L' && n.hand !== 'R');
     const byPitch = (a, b) => a.midi - b.midi;
     const cuts = [];
+    const chord = chordCuts(open);
     for (let k = 0; k <= open.length; k++) {
       cuts.push({
         L: fixedL.length ? [...open.slice(0, k), ...fixedL].sort(byPitch) : open.slice(0, k),
         R: fixedR.length ? [...open.slice(k), ...fixedR].sort(byPitch) : open.slice(k),
         gap: k > 0 && k < open.length ? Math.min(12, open[k].midi - open[k - 1].midi) : 0,
+        whole: chord.has(k) ? 1 : 0,
       });
     }
     const center = mid[i];
     const best = new Map(); // même situation des deux mains : seule la moins coûteuse compte
     for (const b of beam) {
       for (const c of cuts) {
-        const l = play(b.L, c.L, s.time, center - W.wide, W);
+        const l = play(b.L, c.L, s.time, center - W.wide, W, c.L.length !== b.L.size && (c.L.length === 1 || b.L.size === 1) ? W.leap : 1);
         const r = play(b.R, c.R, s.time, center + W.wide, W);
-        let cost = b.cost + l.cost + r.cost - c.gap * W.gap;
+        let cost = b.cost + l.cost + r.cost + (c.whole ? W.whole : -c.gap * W.gap);
         if (l.hand.pos !== null && r.hand.pos !== null) cost += Math.max(0, l.hand.pos - r.hand.pos + W.sep) * W.cross;
         if (all.length > 1 && (!c.L.length || !c.R.length)) cost += W.solo;
-        const sum = (h) => `${h.pos},${h.before},${h.time},${h.held.length}`;
+        const sum = (h) => `${h.pos},${h.before},${h.time},${h.held.length},${h.size}`;
         const key = `${sum(l.hand)}|${sum(r.hand)}`;
         if (!(best.get(key)?.cost <= cost)) best.set(key, { cost, L: l.hand, R: r.hand, prev: b, left: c.L, right: c.R });
       }

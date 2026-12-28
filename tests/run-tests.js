@@ -172,6 +172,20 @@ test('mains : les passages douteux repèrent plus de la moitié des erreurs du c
   assert.ok(covered / notes < 0.45, `notes à relire : ${((covered / notes) * 100).toFixed(0)} %`);
 });
 
+test('mains : valse, l’accord des temps 2 et 3 reste entier à la main gauche', () => {
+  const N = (midi, start, len) => ({ midi, start, end: start + len, velocity: 80 });
+  const notes = [];
+  // basse au temps 1, accord aux temps 2 et 3, qui monte jusque sous la mélodie
+  [[45, [57, 60, 64], [72, 76]], [38, [57, 62, 65], [69, 74]], [43, [59, 62, 65], [71, 74]], [48, [55, 60, 64], [72]]].forEach(([bass, chord, melody], bar) => {
+    const t = bar * 1.8;
+    notes.push(N(bass, t, 0.55), ...melody.map((m) => N(m, t, 0.55)));
+    for (const b of [0.6, 1.2]) notes.push(...chord.map((m) => N(m, t + b, 0.55)));
+    notes.push(N(melody[0] + 3, t + 1.2, 0.3));
+  });
+  const song = buildSong('valse', [{ notes, program: 0 }], ['D']);
+  assert.deepStrictEqual(song.notes.filter((n) => n.hand !== (n.midi <= 65 ? 'L' : 'R')).map((n) => [n.start, n.midi, n.hand]), []);
+});
+
 test('mains : un choix imposé n’est jamais douteux, passages regroupés', () => {
   const doubts = new Set();
   const notes = [60, 61, 62].map((midi, i) => ({ midi, start: i, end: i + 0.9, hand: 'L' }));

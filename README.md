@@ -63,7 +63,7 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Version simplifiée** : bouton « Simplifier », trois niveaux (accords allégés, mélodie et une basse par temps, mélodie
   sans les notes rapides). Uniquement des notes du morceau, à leur place ; doigtés et record propres à chaque version
 - **Mains réparties automatiquement** quand une seule piste contient les deux mains : l'appli cherche le jeu le plus facile
-  (écarts, déplacements, notes tenues, basse et accords). Au choix : ce calcul ou une limite à Do3, par morceau ou par défaut.
+  (écarts, déplacements, notes tenues, accords laissés entiers, basse puis accord). Au choix : ce calcul ou une limite à Do3, par morceau ou par défaut.
   Les passages où le choix est incertain sont signalés, à confirmer ou à inverser un par un dans « Modifier les notes »
 - **Pistes** : pour chaque piste, instrument de l'accompagnement (piano, piano électrique, clavecin, orgue,
   cordes, guitare, basse, flûte), volume, et accompagnement caché (entendu mais pas affiché)
