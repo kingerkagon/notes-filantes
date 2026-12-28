@@ -49,6 +49,7 @@ import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
 import { MicInput } from './mic.js';
 import { doubtPassages } from './hand-split.js';
+import { SkipTaps, SKIP_SECONDS, skipTarget } from './skip-taps.js';
 import { native, nativeDebug, keepAwake, saveNative, shareNative, onSharedFiles, onBack } from './native.js';
 
 const $ = (id) => document.getElementById(id);
@@ -2095,6 +2096,37 @@ $('scoreCanvas').addEventListener('pointerdown', (e) => {
   player.seek(Math.max(player.startTime, bar.sec - 0.05));
   updateStats();
 });
+
+// --- Double toucher à gauche ou à droite : reculer ou avancer de 10 secondes ---
+const skipTaps = new SkipTaps();
+let skipHintTimer = 0;
+function canSkip(e) {
+  if (!e.isPrimary || e.button > 0 || !player.song || !$('library').hidden) return false;
+  if (editing || fix.on || fingerEdit.on || freePlay.on || improv.on || reading.trainer || drill.trainer) return false;
+  if (e.target === canvas) return pointerKey(e) === null; // les touches du clavier restent jouables
+  return e.target === $('scoreCanvas') || e.target === $('pageCanvas') || $('sheetLines').contains(e.target);
+}
+function skipBy(dir, from) {
+  player.seek(skipTarget(from, dir, player.startTime, player.endTime, player.loopActive ? player.loop : null));
+  updateStats();
+  const hint = $('skipHint');
+  hint.textContent = dir < 0 ? `◀◀ ${SKIP_SECONDS} s` : `${SKIP_SECONDS} s ▶▶`;
+  hint.classList.toggle('right', dir > 0);
+  hint.hidden = false;
+  clearTimeout(skipHintTimer);
+  skipHintTimer = setTimeout(() => (hint.hidden = true), 700);
+}
+// En capture : le deuxième toucher ne doit pas aussi déplacer la lecture à la mesure touchée
+$('stage').addEventListener('pointerdown', (e) => {
+  if (!canSkip(e)) return skipTaps.reset();
+  const skip = skipTaps.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, window.innerWidth, player.time);
+  if (!skip) return;
+  e.stopPropagation();
+  skipBy(skip.dir, skip.from);
+}, true);
+window.addEventListener('pointermove', (e) => skipTaps.move(e.pointerId, e.clientX, e.clientY));
+window.addEventListener('pointerup', (e) => skipTaps.up(e.pointerId, e.timeStamp));
+window.addEventListener('pointercancel', () => skipTaps.reset());
 
 // --- Correction de la partition (partition en pages) ---
 function fixable(e) {

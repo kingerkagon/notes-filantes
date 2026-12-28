@@ -1,5 +1,8 @@
 # Application mobile
 
+L'appli Android s'appelle **Rainote** (`io.github.kingerkagon.rainote`) ; le site garde le nom Notes Filantes.
+`tools/build-mobile.mjs` remplace le nom dans les textes au moment de la construction.
+
 L'appli Android est le même code que le site, embarqué avec [Capacitor](https://capacitorjs.com).
 
 | Élément | Où |

@@ -40,6 +40,7 @@ import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSym
 import { crowdLight } from '../js/renderer.js';
 import { NoteEditor } from '../js/editor.js';
 import { splitHands, doubtPassages, SPLIT_WEIGHTS } from '../js/hand-split.js';
+import { SkipTaps, skipTarget } from '../js/skip-taps.js';
 import { simplifySong } from '../js/simplify.js';
 import { PianoEar } from '../js/listen.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
@@ -2084,6 +2085,32 @@ test('Joueur : retard du micro compensé en rythme', () => {
   for (let i = 0; i < 38; i++) p.update(0.01); // 1,28 s : la fenêtre normale est passée
   assert.strictEqual(p.userNoteOn(60, 0.25), 'good');
   assert.strictEqual(p.lastHit.quality, 'perfect');
+});
+test('Double toucher : saut de 10 s, série, glissement et boucle', () => {
+  const s = new SkipTaps();
+  const tap = (x, t, time, y = 100) => {
+    const r = s.down(1, x, y, t, 1000, time);
+    s.up(1, t + 60);
+    return r;
+  };
+  assert.strictEqual(tap(100, 0, 30), null);
+  assert.deepStrictEqual(tap(110, 200, 42), { dir: -1, from: 30 }); // le 1er toucher avait changé de mesure
+  assert.deepStrictEqual(tap(105, 650, 20), { dir: -1, from: 20 }); // 3e toucher : encore 10 s
+  assert.strictEqual(tap(900, 850, 10), null); // l'autre côté : nouvelle série
+  assert.deepStrictEqual(tap(900, 1050, 10), { dir: 1, from: 10 });
+  assert.strictEqual(tap(900, 5000, 10), null);
+  assert.strictEqual(tap(900, 5600, 10), null); // trop lent
+  assert.strictEqual(tap(700, 5800, 10), null); // trop loin
+  s.reset();
+  s.down(1, 100, 100, 0, 1000, 5);
+  s.move(1, 100, 160);
+  s.up(1, 80);
+  assert.strictEqual(tap(100, 200, 5), null); // le premier était un glissement
+  assert.strictEqual(skipTarget(30, -1, 0, 60), 20);
+  assert.strictEqual(skipTarget(4, -1, -2, 60), -2);
+  assert.strictEqual(skipTarget(55, 1, 0, 60), 60);
+  assert.strictEqual(skipTarget(12, -1, 0, 60, { a: 8, b: 16 }), 8);
+  assert.strictEqual(skipTarget(12, 1, 0, 60, { a: 8, b: 16 }), 15.9);
 });
 
 for (const [name, fn] of queue) {

@@ -1,4 +1,6 @@
-# Fiche Play Store de Notes Filantes
+# Fiche Play Store de Rainote
+
+Rainote est le nom de l’appli Android ; le site garde le nom Notes Filantes.
 
 Tout est à copier dans la Play Console, rubrique par rubrique. Les images sont dans ce dossier.
 
@@ -7,7 +9,7 @@ Tout est à copier dans la Play Console, rubrique par rubrique. Les images sont 
 ### Nom de l’appli (30 caractères maximum)
 
 ```
-Notes Filantes : piano
+Rainote : apprendre le piano
 ```
 
 ### Description courte (80 caractères maximum)
@@ -19,7 +21,7 @@ Apprenez le piano avec des notes qui tombent, sur votre piano ou à l’écran.
 ### Description complète (4 000 caractères maximum)
 
 ```
-Notes Filantes vous apprend à jouer des morceaux au piano : les notes tombent vers le clavier, vous les jouez quand elles arrivent. Reliez votre piano numérique en Bluetooth ou par câble USB, et l’appli entend chaque note. Pas de piano sous la main ? Jouez sur les touches de l’écran.
+Rainote vous apprend à jouer des morceaux au piano : les notes tombent vers le clavier, vous les jouez quand elles arrivent. Reliez votre piano numérique en Bluetooth ou par câble USB, et l’appli entend chaque note. Votre piano ne se connecte pas ? L’appli peut l’écouter avec le micro. Pas de piano sous la main ? Jouez sur les touches de l’écran.
 
 APPRENDRE À VOTRE RYTHME
 • Mode « Apprendre » : le morceau s’arrête et attend que vous ayez trouvé les bonnes notes
@@ -29,6 +31,8 @@ APPRENDRE À VOTRE RYTHME
 • Tempo réglable de 20 % à 150 %
 • Passages difficiles en boucle, avec un tempo qui accélère quand vous réussissez
 • Métronome et doigtés
+• Position des mains : deux mains animées montrent où placer vos doigts
+• Version simplifiée des morceaux, sur trois niveaux
 
 LIRE LA PARTITION
 • La partition défile au-dessus des notes qui tombent
@@ -42,6 +46,7 @@ DES MORCEAUX DÈS LE PREMIER JOUR
 
 VOS PROPRES MORCEAUX
 • Importez des fichiers MIDI et des partitions MusicXML
+• Main gauche et main droite réparties automatiquement quand le fichier ne l’indique pas ; l’appli signale les passages à vérifier
 • Importez les partitions PDF créées par un logiciel de musique (les scans et les photos ne sont pas lus)
 • Transformez un enregistrement de piano (MP3, WAV…) en notes à jouer ; le résultat est approximatif et peut se corriger dans l’éditeur
 • Enregistrez ce que vous jouez, réécoutez-le et exportez-le en MIDI
@@ -59,7 +64,8 @@ RESPECT DE VOTRE VIE PRIVÉE
 • Fonctionne sans connexion Internet
 
 PIANOS COMPATIBLES
-Notes Filantes fonctionne avec les pianos et claviers numériques MIDI : en Bluetooth si l’instrument propose le Bluetooth MIDI, ou par câble USB (un adaptateur USB OTG est parfois nécessaire). Le Bluetooth audio seul ne suffit pas : il transmet le son, pas les notes. Un piano acoustique n’est pas reconnu.
+Rainote fonctionne avec les pianos et claviers numériques MIDI : en Bluetooth si l’instrument propose le Bluetooth MIDI, ou par câble USB (un adaptateur USB OTG est parfois nécessaire). Le Bluetooth audio seul ne suffit pas : il transmet le son, pas les notes.
+Piano acoustique ou non connecté : l’appli peut reconnaître les notes avec le micro. C’est moins précis qu’une connexion, surtout pour les accords et les passages rapides. Le son est analysé sur l’appareil ; il n’est ni enregistré ni envoyé.
 
 L’appli est entièrement en français.
 ```
@@ -103,7 +109,7 @@ L’appli est entièrement en français.
 
 - « Votre appli collecte-t-elle ou partage-t-elle des données utilisateur ? » → **Non**
 
-Pourquoi : pour Google, « collecter » veut dire envoyer des données hors de l’appareil. La version Android n’en envoie aucune : le compte partagé du site n’y figure pas, et les partitions et les enregistrements sont analysés sur le téléphone. **Cette réponse devra changer** si le compte partagé, des statistiques ou de la publicité sont ajoutés un jour.
+Pourquoi : pour Google, « collecter » veut dire envoyer des données hors de l’appareil. La version Android n’en envoie aucune : le compte partagé du site n’y figure pas, et les partitions, les enregistrements et le son du micro sont analysés sur le téléphone. **Cette réponse devra changer** si le compte partagé, des statistiques ou de la publicité sont ajoutés un jour.
 
 ### Classification du contenu
 
@@ -118,7 +124,7 @@ L’appli n’existe qu’en français. Commencer par la France, la Belgique, la
 ## 5. Notes de version (première version)
 
 ```
-Première version de Notes Filantes. Merci de l’essayer ! Vos remarques sont les bienvenues, surtout sur la connexion avec votre piano.
+Première version de Rainote. Merci de l’essayer ! Vos remarques sont les bienvenues, surtout sur la connexion avec votre piano.
 ```
 
 ## 6. Message pour les testeurs
@@ -126,7 +132,7 @@ Première version de Notes Filantes. Merci de l’essayer ! Vos remarques sont l
 Remplacer LIEN par le lien d’inscription que donne la Play Console.
 
 ```
-Bonjour ! Je prépare la sortie de Notes Filantes, une appli Android pour apprendre le piano avec des notes qui tombent. Google demande au moins 12 testeurs inscrits pendant 14 jours d’affilée avant la publication.
+Bonjour ! Je prépare la sortie de Rainote, une appli Android pour apprendre le piano avec des notes qui tombent. Google demande au moins 12 testeurs inscrits pendant 14 jours d’affilée avant la publication.
 
 Pour participer :
 1. Ouvrez ce lien avec le compte Google de votre téléphone : LIEN

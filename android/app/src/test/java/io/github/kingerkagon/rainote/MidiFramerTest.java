@@ -1,4 +1,4 @@
-package io.github.kingerkagon.notesfilantes;
+package io.github.kingerkagon.rainote;
 
 import static org.junit.Assert.assertArrayEquals;
 

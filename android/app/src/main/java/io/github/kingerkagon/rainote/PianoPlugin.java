@@ -1,4 +1,4 @@
-package io.github.kingerkagon.notesfilantes;
+package io.github.kingerkagon.rainote;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -253,7 +253,7 @@ public class PianoPlugin extends Plugin {
         if (getPermissionState(recent ? "bluetooth" : "location") == PermissionState.GRANTED) checkBluetooth(call);
         else call.reject(
             recent
-                ? "Autorisez « Appareils à proximité » pour Notes Filantes dans les réglages du téléphone."
+                ? "Autorisez « Appareils à proximité » pour Rainote dans les réglages du téléphone."
                 : "Avant Android 12, le système exige l’autorisation « Position » pour chercher un piano Bluetooth."
         );
     }

@@ -1,4 +1,4 @@
-package io.github.kingerkagon.notesfilantes;
+package io.github.kingerkagon.rainote;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

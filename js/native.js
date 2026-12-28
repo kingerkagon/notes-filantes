@@ -1,5 +1,5 @@
 // Pont vers l'application mobile (Capacitor). Dans un navigateur, rien n'est actif : `native` vaut false.
-// Partie Android : android/app/src/main/java/io/github/kingerkagon/notesfilantes/PianoPlugin.java
+// Partie Android : android/app/src/main/java/io/github/kingerkagon/rainote/PianoPlugin.java
 
 const cap = globalThis.Capacitor;
 export const native = !!cap?.isNativePlatform?.();

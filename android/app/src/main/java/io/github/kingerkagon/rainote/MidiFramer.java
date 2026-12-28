@@ -1,4 +1,4 @@
-package io.github.kingerkagon.notesfilantes;
+package io.github.kingerkagon.rainote;
 
 /**
  * Découpe le flux d'octets d'un piano en messages complets, statut toujours présent.

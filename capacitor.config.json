@@ -1,6 +1,6 @@
 {
-  "appId": "io.github.kingerkagon.notesfilantes",
-  "appName": "Notes Filantes",
+  "appId": "io.github.kingerkagon.rainote",
+  "appName": "Rainote",
   "webDir": "www",
   "backgroundColor": "#05060a",
   "plugins": {

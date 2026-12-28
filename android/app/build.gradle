@@ -13,10 +13,10 @@ def keystore = new Properties()
 if (keystoreFile.exists()) keystoreFile.withInputStream { keystore.load(it) }
 
 android {
-    namespace = "io.github.kingerkagon.notesfilantes"
+    namespace = "io.github.kingerkagon.rainote"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "io.github.kingerkagon.notesfilantes"
+        applicationId "io.github.kingerkagon.rainote"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode 1
         versionName "1.0"
