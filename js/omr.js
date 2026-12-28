@@ -4,6 +4,7 @@
 // Résultat : un modèle de partition (voir score-model.js).
 
 import { readPdf } from './pdf-read.js';
+import { tr } from './i18n.js';
 
 // --- Reconnaissance des symboles ---
 // Polices compatibles « Sonata » (Opus de Sibelius, Maestro / Petrucci / Jazz de Finale, Helsinki…)
@@ -182,7 +183,7 @@ export function recognize(pages) {
     for (const s of sys) systems.push(readSystem(s, glyphs, verticals, page));
   }
   if (!systems.length || musicGlyphs < 2) {
-    throw Object.assign(new Error('Ce PDF ne contient pas de partition lisible directement (scan ou photo ?).'), { scanned: true });
+    throw Object.assign(new Error(tr('Ce PDF ne contient pas de partition lisible directement (scan ou photo ?).')), { scanned: true });
   }
   return assemble(systems, { title, bpm, beatUnit });
 }
@@ -681,13 +682,13 @@ function assemble(systems, { title, bpm, beatUnit }) {
         m.staves[e.staff].push({ t, d, rest: e.rest, up: e.up, notes: mapNotes(e.notes) });
       }
       for (const e of placed) if (e.d === 'bar') m.staves[e.staff].push({ t: 0, d: full, rest: true, notes: [] });
-      if (len > full + 1e-6) warnings.push(`mesure ${measures.length + 1} : durées incohérentes`);
+      if (len > full + 1e-6) warnings.push(tr`mesure ${measures.length + 1} : durées incohérentes`);
       m.sys = sy;
       m.flags = sy.flags?.[mi] || {};
       measures.push(m);
     }
   }
-  if (!measures.length) throw Object.assign(new Error('Aucune mesure trouvée dans ce PDF.'), { scanned: true });
+  if (!measures.length) throw Object.assign(new Error(tr('Aucune mesure trouvée dans ce PDF.')), { scanned: true });
 
   // Altérations : armure, accidents valables jusqu'à la barre, liaisons
   for (const m of measures) {

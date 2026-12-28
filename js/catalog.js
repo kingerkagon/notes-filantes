@@ -10,12 +10,13 @@
 // Octaves en notation internationale : C4 = do central (Do3 en notation française).
 
 import { AIRS } from './catalog-airs.js';
+import { tr } from './i18n.js';
 
 const SEMITONES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 export function noteToMidi(token) {
   const m = /^([A-G])(#|b)?(-?\d)$/.exec(token);
-  if (!m) throw new Error(`Note invalide : ${token}`);
+  if (!m) throw new Error(tr`Note invalide : ${token}`);
   const acc = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0;
   return 12 * (Number(m[3]) + 1) + SEMITONES[m[1]] + acc;
 }
@@ -29,7 +30,7 @@ export function voice(text, beat, velocity = 80) {
     if (!token || token === '|') continue;
     const [name, d] = token.split(':');
     if (d !== undefined) dur = parseFloat(d);
-    if (!(dur > 0)) throw new Error(`Durée invalide : ${token}`);
+    if (!(dur > 0)) throw new Error(tr`Durée invalide : ${token}`);
     if (name !== 'R') {
       for (const n of name.split('+')) {
         const [pitch, f] = n.split('_');
@@ -37,7 +38,7 @@ export function voice(text, beat, velocity = 80) {
         const length = dur * beat;
         const note = { midi: noteToMidi(pitch), velocity, start, end: start + length - Math.min(0.04, length * 0.15) };
         if (f !== undefined) {
-          if (!/^[1-5]$/.test(f)) throw new Error(`Doigté invalide : ${token}`);
+          if (!/^[1-5]$/.test(f)) throw new Error(tr`Doigté invalide : ${token}`);
           note.finger = Number(f);
         }
         notes.push(note);
@@ -55,8 +56,8 @@ const rep = (s, n) => Array(n).fill(s).join(' | ');
 const PIECES = [
   {
     id: 'gamme-do', time: [4, 4], sf: 0,
-    title: 'Gamme de do majeur',
-    composer: 'Exercice',
+    title: tr('Gamme de do majeur'),
+    composer: tr('Exercice'),
     level: 1,
     beat: 0.6,
     meter: 8,
@@ -66,7 +67,7 @@ const PIECES = [
   {
     id: 'clair-de-lune', time: [4, 4], sf: 0,
     title: 'Au clair de la lune',
-    composer: 'Traditionnel',
+    composer: tr('Traditionnel'),
     level: 1,
     beat: 0.55,
     meter: 4,
@@ -86,7 +87,7 @@ const PIECES = [
   {
     id: 'frere-jacques', time: [4, 4], sf: 0,
     title: 'Frère Jacques',
-    composer: 'Traditionnel',
+    composer: tr('Traditionnel'),
     level: 1,
     beat: 0.5,
     meter: 4,
@@ -98,8 +99,8 @@ const PIECES = [
   },
   {
     id: 'ah-vous-dirai-je', time: [4, 4], sf: 0,
-    title: 'Ah ! vous dirai-je, maman',
-    composer: 'Traditionnel',
+    title: tr('Ah ! vous dirai-je, maman'),
+    composer: tr('Traditionnel'),
     level: 1,
     beat: 0.5,
     meter: 4,
@@ -116,9 +117,9 @@ const PIECES = [
   },
   {
     id: 'menuet-sol', time: [3, 4], sf: 1,
-    title: 'Menuet en sol majeur',
-    composer: 'C. Petzold (attribué à J.-S. Bach)',
-    note: 'Première partie, main gauche simplifiée',
+    title: tr('Menuet en sol majeur'),
+    composer: tr('C. Petzold (attribué à J.-S. Bach)'),
+    note: tr('Première partie, main gauche simplifiée'),
     level: 2,
     beat: 0.45,
     meter: 3,
@@ -135,9 +136,9 @@ const PIECES = [
   },
   {
     id: 'lettre-a-elise', time: [3, 8], sf: 0,
-    title: 'Lettre à Élise',
+    title: tr('Lettre à Élise'),
     composer: 'L. van Beethoven',
-    note: 'Thème principal',
+    note: tr('Thème principal'),
     level: 2,
     beat: 0.6,
     meter: 1.5,
@@ -169,9 +170,9 @@ const PIECES = [
   },
   {
     id: 'prelude-do', time: [4, 4], sf: 0,
-    title: 'Prélude en do majeur (BWV 846)',
-    composer: 'J.-S. Bach',
-    note: 'Mesures 1 à 19 et accord final',
+    title: tr('Prélude en do majeur (BWV 846)'),
+    composer: tr('J.-S. Bach'),
+    note: tr('Mesures 1 à 19 et accord final'),
     level: 2,
     beat: 0.7,
     generate: preludeVoices,
@@ -214,42 +215,42 @@ function preludeVoices(beat) {
 // Morceaux avancés : fichiers MIDI du Mutopia Project (https://www.mutopiaproject.org),
 // partitions du domaine public saisies par des bénévoles. Licence propre à chaque fichier.
 const MUTOPIA = [
-  { id: 'invention-1', title: 'Invention n° 1 en do majeur (BWV 772)', composer: 'J.-S. Bach', file: 'bach-invention-01.mid', mutopia: 40, license: 'CC BY-SA 3.0', by: 'Jeff Covey', duration: 66 },
-  { id: 'gymnopedie-1', title: 'Gymnopédie n° 1', composer: 'E. Satie', file: 'gymnopedie_1.mid', mutopia: 37, license: 'Domaine public', by: 'Evin Robertson', duration: 141 },
-  { id: 'prelude-op28-4', title: 'Prélude en mi mineur (op. 28 n° 4)', composer: 'F. Chopin', file: 'Chop-28-4.mid', mutopia: 468, license: 'Domaine public', by: 'Magnus Lewis-Smith', duration: 108 },
-  { id: 'sonate-facile', title: 'Sonate facile (K. 545), 1er mouvement', composer: 'W. A. Mozart', file: 'K545-1.mid', mutopia: 998, license: 'CC BY-SA 3.0', by: 'Alejandro Sierra', duration: 132 },
-  { id: 'clair-de-lune-beethoven', title: 'Sonate « Clair de lune », 1er mouvement', composer: 'L. van Beethoven', file: 'moonlight1.mid', mutopia: 276, license: 'CC BY-SA 2.5', by: 'Stewart Holmes', duration: 276 },
-  { id: 'nocturne-op9-2', title: 'Nocturne en mi bémol (op. 9 n° 2)', composer: 'F. Chopin', file: 'chopin_nocturne_op9_n2.mid', mutopia: 1590, license: 'CC BY-SA 3.0', by: 'Renato Biolcati Rinaldi', duration: 202 },
-  { id: 'marche-turque', title: 'Marche turque (K. 331)', composer: 'W. A. Mozart', file: 'KV331_3_RondoAllaTurca.mid', mutopia: 108, license: 'Domaine public', by: 'Rune Zedeler et Chris Sawer', duration: 255 },
-  { id: 'menuet-la-mineur', title: 'Menuet en la mineur (BWV Anh. 120)', composer: 'J.-S. Bach', file: 'BWV-120.mid', mutopia: 1612, license: 'Domaine public', by: 'Allen Garvin', duration: 64, level: 2 },
-  { id: 'petit-prelude-bwv924', title: 'Petit prélude en do majeur (BWV 924)', composer: 'J.-S. Bach', file: 'bwv924_prelude_c_major_mutopia.mid', mutopia: 978, license: 'CC BY-SA 3.0', by: 'JD Erickson', duration: 72, level: 2 },
-  { id: 'schumann-melodie', title: 'Mélodie (Album pour la jeunesse, op. 68 n° 1)', composer: 'R. Schumann', file: 'schumann-op68-01-melodie.mid', mutopia: 647, license: 'CC BY-SA 2.5', by: 'Philippe Hézaine', duration: 96, level: 2 },
-  { id: 'schumann-cavalier-sauvage', title: 'Le Cavalier sauvage (op. 68 n° 8)', composer: 'R. Schumann', file: 'schumann-op68-08-cavalier-sauvage.mid', mutopia: 655, license: 'CC BY-SA 2.5', by: 'Philippe Hézaine', duration: 38, level: 2 },
-  { id: 'schumann-gai-laboureur', title: 'Le Gai Laboureur (op. 68 n° 10)', composer: 'R. Schumann', file: 'schumann-op68-10-gai-laboureur.mid', mutopia: 659, license: 'CC BY-SA 2.5', by: 'Philippe Hézaine', duration: 48, level: 2 },
-  { id: 'burgmuller-candeur', title: 'La Candeur (op. 100 n° 1)', composer: 'F. Burgmüller', file: '25EF-01.mid', mutopia: 202, license: 'Domaine public', by: 'Bas Wassink', duration: 36, level: 2 },
-  { id: 'burgmuller-arabesque', title: 'L’Arabesque (op. 100 n° 2)', composer: 'F. Burgmüller', file: '25EF-02.mid', mutopia: 203, license: 'Domaine public', by: 'Bas Wassink', duration: 26, level: 2 },
-  { id: 'burgmuller-ballade', title: 'Ballade (op. 100 n° 15)', composer: 'F. Burgmüller', file: '25EF-15.mid', mutopia: 227, license: 'Domaine public', by: 'Bas Wassink', duration: 83, level: 2 },
-  { id: 'tchaikovski-priere', title: 'Prière du matin (Album pour enfants, op. 39 n° 1)', composer: 'P. I. Tchaïkovski', file: '01MorningPrayer.mid', mutopia: 2032, license: 'Domaine public', by: 'Rem Zolotykh', duration: 70, level: 2 },
-  { id: 'tchaikovski-soldats-de-bois', title: 'Marche des soldats de bois (op. 39 n° 5)', composer: 'P. I. Tchaïkovski', file: '05MarchOfTheWoodenSoldiers.mid', mutopia: 1806, license: 'Domaine public', by: 'Anonyme', duration: 40, level: 2 },
-  { id: 'tchaikovski-chanson-francaise', title: 'Vieille chanson française (op. 39 n° 16)', composer: 'P. I. Tchaïkovski', file: '16OldFrenchSong.mid', mutopia: 2080, license: 'Domaine public', by: 'David McNamara', duration: 55, level: 2 },
-  { id: 'czerny-op840-1', title: 'Étude mélodique (op. 840 n° 1)', composer: 'C. Czerny', file: 'op840-1.mid', mutopia: 2146, license: 'Domaine public', by: 'Manuela', duration: 55, level: 2 },
-  { id: 'traumerei', title: 'Rêverie (Scènes d’enfants, op. 15 n° 7)', composer: 'R. Schumann', file: 'SchumannOp15No07.mid', mutopia: 504, license: 'Domaine public', by: 'Ying-Chun Liu', duration: 111 },
-  { id: 'valse-minute', title: 'Valse « Minute » (op. 64 n° 1)', composer: 'F. Chopin', file: 'chopin_valse_op64_no1.mid', mutopia: 483, license: 'Domaine public', by: 'Magnus Lewis-Smith', duration: 90 },
-  { id: 'valse-op69-2', title: 'Valse en si mineur (op. 69 n° 2)', composer: 'F. Chopin', file: 'w10-h-moll-cfi.mid', mutopia: 511, license: 'Domaine public', by: 'Roland Goretzki', duration: 172 },
-  { id: 'prelude-op28-20', title: 'Prélude en do mineur (op. 28 n° 20)', composer: 'F. Chopin', file: 'Chop-28-20.mid', mutopia: 472, license: 'Domaine public', by: 'Magnus Lewis-Smith', duration: 74 },
-  { id: 'clair-de-lune-debussy', title: 'Clair de lune (Suite bergamasque)', composer: 'C. Debussy', file: 'debussy_Ste_Bergamesq_Clair.mid', mutopia: 1778, license: 'Domaine public', by: 'Keith OHara', duration: 323 },
-  { id: 'arabesque-1', title: 'Première Arabesque', composer: 'C. Debussy', file: 'debussy_Arabesque_1.mid', mutopia: 1777, license: 'Domaine public', by: 'Keith OHara', duration: 176 },
-  { id: 'gnossienne-1', title: 'Gnossienne n° 1', composer: 'E. Satie', file: 'no_1.mid', mutopia: 2035, license: 'CC BY-SA 4.0', by: 'Knute Snortum', duration: 197 },
-  { id: 'gondellied-op30-6', title: 'Chant du gondolier vénitien (Romance sans paroles, op. 30 n° 6)', composer: 'F. Mendelssohn', file: 'LiederOhneWorte_-_Op30_No6.mid', mutopia: 1741, license: 'Domaine public', by: 'Ryan Prince', duration: 166 },
-  { id: 'antre-roi-montagne', title: 'Dans l’antre du roi de la montagne (Peer Gynt)', composer: 'E. Grieg', file: 'Dans_l_antre_du_roi_de_la_montagne.mid', mutopia: 1888, license: 'Domaine public', by: 'Coyau', duration: 145 },
-  { id: 'the-entertainer', title: 'The Entertainer', composer: 'S. Joplin', file: 'entertainer.mid', mutopia: 263, license: 'Domaine public', by: 'Chris Sawer', duration: 253 },
-  { id: 'maple-leaf-rag', title: 'Maple Leaf Rag', composer: 'S. Joplin', file: 'maple.mid', mutopia: 23, license: 'Domaine public', by: 'Chris Sawer', duration: 144 },
+  { id: 'invention-1', title: tr('Invention n° 1 en do majeur (BWV 772)'), composer: tr('J.-S. Bach'), file: 'bach-invention-01.mid', mutopia: 40, license: 'CC BY-SA 3.0', by: 'Jeff Covey', duration: 66 },
+  { id: 'gymnopedie-1', title: tr('Gymnopédie n° 1'), composer: 'E. Satie', file: 'gymnopedie_1.mid', mutopia: 37, license: tr('Domaine public'), by: 'Evin Robertson', duration: 141 },
+  { id: 'prelude-op28-4', title: tr('Prélude en mi mineur (op. 28 n° 4)'), composer: 'F. Chopin', file: 'Chop-28-4.mid', mutopia: 468, license: tr('Domaine public'), by: 'Magnus Lewis-Smith', duration: 108 },
+  { id: 'sonate-facile', title: tr('Sonate facile (K. 545), 1er mouvement'), composer: 'W. A. Mozart', file: 'K545-1.mid', mutopia: 998, license: 'CC BY-SA 3.0', by: 'Alejandro Sierra', duration: 132 },
+  { id: 'clair-de-lune-beethoven', title: tr('Sonate « Clair de lune », 1er mouvement'), composer: 'L. van Beethoven', file: 'moonlight1.mid', mutopia: 276, license: 'CC BY-SA 2.5', by: 'Stewart Holmes', duration: 276 },
+  { id: 'nocturne-op9-2', title: tr('Nocturne en mi bémol (op. 9 n° 2)'), composer: 'F. Chopin', file: 'chopin_nocturne_op9_n2.mid', mutopia: 1590, license: 'CC BY-SA 3.0', by: 'Renato Biolcati Rinaldi', duration: 202 },
+  { id: 'marche-turque', title: tr('Marche turque (K. 331)'), composer: 'W. A. Mozart', file: 'KV331_3_RondoAllaTurca.mid', mutopia: 108, license: tr('Domaine public'), by: tr('Rune Zedeler et Chris Sawer'), duration: 255 },
+  { id: 'menuet-la-mineur', title: tr('Menuet en la mineur (BWV Anh. 120)'), composer: tr('J.-S. Bach'), file: 'BWV-120.mid', mutopia: 1612, license: tr('Domaine public'), by: 'Allen Garvin', duration: 64, level: 2 },
+  { id: 'petit-prelude-bwv924', title: tr('Petit prélude en do majeur (BWV 924)'), composer: tr('J.-S. Bach'), file: 'bwv924_prelude_c_major_mutopia.mid', mutopia: 978, license: 'CC BY-SA 3.0', by: 'JD Erickson', duration: 72, level: 2 },
+  { id: 'schumann-melodie', title: tr('Mélodie (Album pour la jeunesse, op. 68 n° 1)'), composer: 'R. Schumann', file: 'schumann-op68-01-melodie.mid', mutopia: 647, license: 'CC BY-SA 2.5', by: 'Philippe Hézaine', duration: 96, level: 2 },
+  { id: 'schumann-cavalier-sauvage', title: tr('Le Cavalier sauvage (op. 68 n° 8)'), composer: 'R. Schumann', file: 'schumann-op68-08-cavalier-sauvage.mid', mutopia: 655, license: 'CC BY-SA 2.5', by: 'Philippe Hézaine', duration: 38, level: 2 },
+  { id: 'schumann-gai-laboureur', title: tr('Le Gai Laboureur (op. 68 n° 10)'), composer: 'R. Schumann', file: 'schumann-op68-10-gai-laboureur.mid', mutopia: 659, license: 'CC BY-SA 2.5', by: 'Philippe Hézaine', duration: 48, level: 2 },
+  { id: 'burgmuller-candeur', title: tr('La Candeur (op. 100 n° 1)'), composer: 'F. Burgmüller', file: '25EF-01.mid', mutopia: 202, license: tr('Domaine public'), by: 'Bas Wassink', duration: 36, level: 2 },
+  { id: 'burgmuller-arabesque', title: tr('L’Arabesque (op. 100 n° 2)'), composer: 'F. Burgmüller', file: '25EF-02.mid', mutopia: 203, license: tr('Domaine public'), by: 'Bas Wassink', duration: 26, level: 2 },
+  { id: 'burgmuller-ballade', title: tr('Ballade (op. 100 n° 15)'), composer: 'F. Burgmüller', file: '25EF-15.mid', mutopia: 227, license: tr('Domaine public'), by: 'Bas Wassink', duration: 83, level: 2 },
+  { id: 'tchaikovski-priere', title: tr('Prière du matin (Album pour enfants, op. 39 n° 1)'), composer: tr('P. I. Tchaïkovski'), file: '01MorningPrayer.mid', mutopia: 2032, license: tr('Domaine public'), by: 'Rem Zolotykh', duration: 70, level: 2 },
+  { id: 'tchaikovski-soldats-de-bois', title: tr('Marche des soldats de bois (op. 39 n° 5)'), composer: tr('P. I. Tchaïkovski'), file: '05MarchOfTheWoodenSoldiers.mid', mutopia: 1806, license: tr('Domaine public'), by: tr('Anonyme'), duration: 40, level: 2 },
+  { id: 'tchaikovski-chanson-francaise', title: tr('Vieille chanson française (op. 39 n° 16)'), composer: tr('P. I. Tchaïkovski'), file: '16OldFrenchSong.mid', mutopia: 2080, license: tr('Domaine public'), by: 'David McNamara', duration: 55, level: 2 },
+  { id: 'czerny-op840-1', title: tr('Étude mélodique (op. 840 n° 1)'), composer: 'C. Czerny', file: 'op840-1.mid', mutopia: 2146, license: tr('Domaine public'), by: 'Manuela', duration: 55, level: 2 },
+  { id: 'traumerei', title: tr('Rêverie (Scènes d’enfants, op. 15 n° 7)'), composer: 'R. Schumann', file: 'SchumannOp15No07.mid', mutopia: 504, license: tr('Domaine public'), by: 'Ying-Chun Liu', duration: 111 },
+  { id: 'valse-minute', title: tr('Valse « Minute » (op. 64 n° 1)'), composer: 'F. Chopin', file: 'chopin_valse_op64_no1.mid', mutopia: 483, license: tr('Domaine public'), by: 'Magnus Lewis-Smith', duration: 90 },
+  { id: 'valse-op69-2', title: tr('Valse en si mineur (op. 69 n° 2)'), composer: 'F. Chopin', file: 'w10-h-moll-cfi.mid', mutopia: 511, license: tr('Domaine public'), by: 'Roland Goretzki', duration: 172 },
+  { id: 'prelude-op28-20', title: tr('Prélude en do mineur (op. 28 n° 20)'), composer: 'F. Chopin', file: 'Chop-28-20.mid', mutopia: 472, license: tr('Domaine public'), by: 'Magnus Lewis-Smith', duration: 74 },
+  { id: 'clair-de-lune-debussy', title: 'Clair de lune (Suite bergamasque)', composer: 'C. Debussy', file: 'debussy_Ste_Bergamesq_Clair.mid', mutopia: 1778, license: tr('Domaine public'), by: 'Keith OHara', duration: 323 },
+  { id: 'arabesque-1', title: tr('Première Arabesque'), composer: 'C. Debussy', file: 'debussy_Arabesque_1.mid', mutopia: 1777, license: tr('Domaine public'), by: 'Keith OHara', duration: 176 },
+  { id: 'gnossienne-1', title: tr('Gnossienne n° 1'), composer: 'E. Satie', file: 'no_1.mid', mutopia: 2035, license: 'CC BY-SA 4.0', by: 'Knute Snortum', duration: 197 },
+  { id: 'gondellied-op30-6', title: tr('Chant du gondolier vénitien (Romance sans paroles, op. 30 n° 6)'), composer: 'F. Mendelssohn', file: 'LiederOhneWorte_-_Op30_No6.mid', mutopia: 1741, license: tr('Domaine public'), by: 'Ryan Prince', duration: 166 },
+  { id: 'antre-roi-montagne', title: tr('Dans l’antre du roi de la montagne (Peer Gynt)'), composer: 'E. Grieg', file: 'Dans_l_antre_du_roi_de_la_montagne.mid', mutopia: 1888, license: tr('Domaine public'), by: 'Coyau', duration: 145 },
+  { id: 'the-entertainer', title: 'The Entertainer', composer: 'S. Joplin', file: 'entertainer.mid', mutopia: 263, license: tr('Domaine public'), by: 'Chris Sawer', duration: 253 },
+  { id: 'maple-leaf-rag', title: 'Maple Leaf Rag', composer: 'S. Joplin', file: 'maple.mid', mutopia: 23, license: tr('Domaine public'), by: 'Chris Sawer', duration: 144 },
 ].map((p) => ({ ...p, level: p.level || 3, file: `songs/${p.file}`, url: `https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=${p.mutopia}` }));
 PIECES.push(...AIRS, ...MUTOPIA);
 
 export const _PIECES = PIECES; // pour les tests
 
-export const LEVELS = { 1: 'Débutant', 2: 'Intermédiaire', 3: 'Avancé' };
+export const LEVELS = { 1: tr('Débutant'), 2: tr('Intermédiaire'), 3: tr('Avancé') };
 
 export const CATALOG = PIECES.map(({ id, title, composer, note, level, file, license, by, url, duration }) => ({ id, title, composer, note, level, file, license, by, url, duration }));
 
@@ -260,8 +261,8 @@ export function catalogPiece(id) {
 // Parties (main droite / main gauche) prêtes pour buildSong()
 export function catalogParts(id) {
   const p = catalogPiece(id);
-  if (!p) throw new Error('Morceau introuvable dans le catalogue.');
-  if (p.file) throw new Error('Ce morceau est un fichier MIDI : chargez-le avec loadCatalogFile().');
+  if (!p) throw new Error(tr('Morceau introuvable dans le catalogue.'));
+  if (p.file) throw new Error(tr('Ce morceau est un fichier MIDI : chargez-le avec loadCatalogFile().'));
   let right;
   let left;
   if (p.generate) ({ right, left } = p.generate(p.beat));
@@ -270,8 +271,8 @@ export function catalogParts(id) {
     left = voice(p.left, p.beat, 68).notes;
   }
   return [
-    { name: 'Main droite', program: 0, instrument: 'Piano', notes: right },
-    { name: 'Main gauche', program: 0, instrument: 'Piano', notes: left },
+    { name: tr('Main droite'), program: 0, instrument: 'Piano', notes: right },
+    { name: tr('Main gauche'), program: 0, instrument: 'Piano', notes: left },
   ];
 }
 
@@ -290,7 +291,7 @@ export function catalogBeats(id) {
 export async function loadCatalogFile(id) {
   const p = catalogPiece(id);
   const res = await fetch(p.file);
-  if (!res.ok) throw new Error('Téléchargement du morceau impossible. Vérifiez la connexion.');
+  if (!res.ok) throw new Error(tr('Téléchargement du morceau impossible. Vérifiez la connexion.'));
   return res.arrayBuffer();
 }
 

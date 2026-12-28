@@ -1,6 +1,7 @@
 // Piano en Bluetooth MIDI, connecté directement par le navigateur (Web Bluetooth).
 // Web MIDI ne voit que les pianos déclarés au système : une liaison ouverte par une autre appli
 // (Smart Pianist, par exemple) n'y apparaît pas. Ici, l'appli ouvre elle-même la liaison.
+import { tr } from './i18n.js';
 
 export const BLE_MIDI_SERVICE = '03b80e5a-ede8-4b33-a751-6ce34ec4c700';
 export const BLE_MIDI_CHARACTERISTIC = '7772e5db-3868-4112-a1a9-f2669d106bf3';
@@ -107,7 +108,7 @@ export class BleMidiPort {
   async open() {
     const attempt = ++this.attempt;
     const check = () => {
-      if (this.closed || attempt !== this.attempt) throw new Error('essai abandonné');
+      if (this.closed || attempt !== this.attempt) throw new Error(tr('essai abandonné'));
     };
     const server = await this.device.gatt.connect();
     check();

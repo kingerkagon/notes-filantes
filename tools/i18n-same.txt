@@ -1,0 +1,126 @@
++ Note
+0 min
+A. Dvořák
+ASCII85Decode
+ASCIIHexDecode
+AbortError
+Alejandro Sierra
+Allen Garvin
+Amazing Grace
+Au clair de la lune
+Backspace
+Bas Wassink
+Blues
+C           G&#10;Au clair de la lune&#10;Am          F&#10;Mon ami Pierrot
+C. Czerny
+C. Debussy
+CC BY 3.0
+Catalog
+Chris Sawer
+Chrome
+Clair de lune (Suite bergamasque)
+Content-Type
+Coyau
+CropBox
+David McNamara
+Delete
+E. Grieg
+E. Satie
+English
+Ensemble
+Enter
+Evin Robertson
+Expression
+F. Burgmüller
+F. Chopin
+F. Mendelssohn
+F. X. Gruber
+FlateDecode
+Form
+Français
+Frère Jacques
+Funk
+Greensleeves
+Image
+Improvisation
+Improvisation · {0}
+Indigo
+J. Brahms
+J. Pachelbel
+J. Pierpont
+JD Erickson
+Jazz
+Jeff Covey
+Keith OHara
+Knute Snortum
+L. van Beethoven
+Langue / Language
+MThd
+Magnus Lewis-Smith
+Manuela
+Maple Leaf Rag
+MediaBox
+Mode
+Mutopia Project
+Mutopia · {0} ·
+NotFoundError
+Notes Filantes
+OK
+ObjStm
+Octave
+Oh When the Saints
+Orange
+Original
+Pages
+Pause
+Philippe Hézaine
+Piano
+Piano (transcription)
+Pop
+R. Schumann
+Rem Zolotykh
+Renato Biolcati Rinaldi
+Resources
+Roland Goretzki
+Rotate
+Ryan Prince
+Ré
+S. Joplin
+Section {0}
+Sections
+Semicolon
+Simple
+Smoke on the Water
+Sol
+Space
+Stewart Holmes
+Style
+Tempo
+Tempo × 2
+Tempo ÷ 2
+The Entertainer
+Turquoise
+Type0
+Type3
+Volume
+W. A. Mozart
+Ying-Chun Liu
+attribute vec3 pos; attribute vec3 nor; attribute vec4 ids; attribute vec4 wei; uniform vec4 B[78]; uniform float mirror; vec4 row(int r) { return B[int(ids.x) * 3 + r] * wei.x + B[int(ids.y) * 3 + r] * wei.y + B[int(ids.z) * 3 + r] * wei.z + B[int(ids.w) * 3 + r] * wei.w; } vec3 world(out vec3 n) { vec4 a = row(0), b = row(1), c = row(2); vec4 p = vec4(pos, 1.0); n = vec3(dot(a.xyz, nor), dot(b.xyz, nor), dot(c.xyz, nor)); n.x *= mirror; return vec3(dot(a, p) * mirror, dot(b, p), dot(c, p)); }
+bpm
+btn small
+combo
+ff
+lib-meta cat-credit
+mezzo forte
+mezzo piano
+mf
+modèle introuvable ({0})
+mp
+pp
+sl sl-{0}
+{0} (Bluetooth)
+{0} - Notes Filantes.txt
+…
+€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ
+Ode à la joie — Beethoven (démo)
+Ode to Joy — Beethoven (demo)

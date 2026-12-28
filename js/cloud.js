@@ -2,26 +2,27 @@
 // et un fichier de synchronisation par compte, rangé dans le dossier de l'utilisateur.
 
 import { CLOUD_URL, CLOUD_KEY, CLOUD_BUCKET } from './cloud-config.js';
+import { tr } from './i18n.js';
 
 const SESSION_KEY = 'notes-filantes-cloud';
 
 const MESSAGES = [
-  [/invalid login credentials/i, 'E-mail ou mot de passe incorrect.'],
-  [/email not confirmed/i, 'Adresse pas encore confirmée : ouvrez le lien reçu par e-mail, puis reconnectez-vous.'],
-  [/already registered|already been registered|user already exists/i, 'Un compte existe déjà avec cette adresse : utilisez « Se connecter ».'],
-  [/password should be at least|weak password/i, 'Mot de passe trop court (6 caractères au moins).'],
-  [/signups not allowed|signup is disabled/i, 'La création de comptes est fermée sur ce projet.'],
-  [/should be different from the old/i, 'Choisissez un mot de passe différent de l’ancien.'],
-  [/token is expired|invalid jwt|session.*(not found|missing|not exist)/i, 'Lien expiré : redemandez un e-mail avec « Mot de passe oublié ? ».'],
-  [/rate limit|for security purposes/i, 'Trop de tentatives : réessayez dans quelques minutes.'],
-  [/unable to validate email|invalid email/i, 'Adresse e-mail invalide.'],
+  [/invalid login credentials/i, tr('E-mail ou mot de passe incorrect.')],
+  [/email not confirmed/i, tr('Adresse pas encore confirmée : ouvrez le lien reçu par e-mail, puis reconnectez-vous.')],
+  [/already registered|already been registered|user already exists/i, tr('Un compte existe déjà avec cette adresse : utilisez « Se connecter ».')],
+  [/password should be at least|weak password/i, tr('Mot de passe trop court (6 caractères au moins).')],
+  [/signups not allowed|signup is disabled/i, tr('La création de comptes est fermée sur ce projet.')],
+  [/should be different from the old/i, tr('Choisissez un mot de passe différent de l’ancien.')],
+  [/token is expired|invalid jwt|session.*(not found|missing|not exist)/i, tr('Lien expiré : redemandez un e-mail avec « Mot de passe oublié ? ».')],
+  [/rate limit|for security purposes/i, tr('Trop de tentatives : réessayez dans quelques minutes.')],
+  [/unable to validate email|invalid email/i, tr('Adresse e-mail invalide.')],
 ];
 
 function niceError(status, body) {
   const raw = body?.error_description || body?.msg || body?.message || body?.error || '';
   for (const [re, text] of MESSAGES) if (re.test(raw)) return new Error(text);
-  if (status === 0) return new Error('Pas de connexion à Internet.');
-  return new Error(`Erreur du serveur (${status}) ${raw}`.trim());
+  if (status === 0) return new Error(tr('Pas de connexion à Internet.'));
+  return new Error(tr`Erreur du serveur (${status}) ${raw}`.trim());
 }
 
 // Retour du lien « mot de passe oublié » : Supabase met le résultat après le # de l'adresse.
@@ -29,7 +30,7 @@ function niceError(status, body) {
 export function parseRecovery(hash) {
   const p = new URLSearchParams(String(hash || '').replace(/^#/, ''));
   if (p.get('error_code') || p.get('error_description')) {
-    return { error: 'Ce lien n’est plus valable (expiré ou déjà utilisé) : redemandez un e-mail si besoin.' };
+    return { error: tr('Ce lien n’est plus valable (expiré ou déjà utilisé) : redemandez un e-mail si besoin.') };
   }
   const token = p.get('access_token');
   if (p.get('type') !== 'recovery' || !token) return null;
@@ -145,7 +146,7 @@ export class Cloud {
   // Jeton d'accès valide (renouvelé une minute avant son expiration)
   async token() {
     const s = this.session;
-    if (!s) throw new Error('Connectez-vous d’abord à votre compte.');
+    if (!s) throw new Error(tr('Connectez-vous d’abord à votre compte.'));
     if (s.expires_at - Date.now() > 60000) return s.access_token;
     try {
       const data = await this.request('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: s.refresh_token } });
@@ -154,7 +155,7 @@ export class Cloud {
     } catch (err) {
       if (/\(4\d\d\)/.test(err.message)) {
         this.saveSession(null);
-        throw new Error('Session expirée : reconnectez-vous à votre compte.');
+        throw new Error(tr('Session expirée : reconnectez-vous à votre compte.'));
       }
       throw err;
     }

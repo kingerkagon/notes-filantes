@@ -1,4 +1,5 @@
 import { splitHands, SPLIT_WEIGHTS } from './hand-split.js';
+import { tr } from './i18n.js';
 
 // Modèle de morceau : notes avec attribution de main.
 // Valeurs d'attribution d'une partie :
@@ -7,13 +8,13 @@ import { splitHands, SPLIT_WEIGHTS } from './hand-split.js';
 //   A = accompagnement (joué automatiquement), H = accompagnement joué mais caché, M = muet (ignoré)
 
 export const ASSIGN_LABELS = {
-  R: 'Main droite',
-  L: 'Main gauche',
-  D: 'Les deux mains (calcul automatique)',
-  S: 'Les deux mains (séparer à Do3)',
-  A: 'Accompagnement (joué par l’appli)',
-  H: 'Accompagnement caché (entendu, pas affiché)',
-  M: 'Ignorer',
+  R: tr('Main droite'),
+  L: tr('Main gauche'),
+  D: tr('Les deux mains (calcul automatique)'),
+  S: tr('Les deux mains (séparer à Do3)'),
+  A: tr('Accompagnement (joué par l’appli)'),
+  H: tr('Accompagnement caché (entendu, pas affiché)'),
+  M: tr('Ignorer'),
 };
 
 const avgPitch = (part) => part.notes.reduce((s, n) => s + n.midi, 0) / part.notes.length;
@@ -69,7 +70,7 @@ export function buildSong(name, parts, assign) {
     }
   });
   notes.sort((x, y) => x.start - y.start || x.midi - y.midi);
-  if (!notes.length) throw new Error('Aucune note à jouer avec cette attribution des pistes.');
+  if (!notes.length) throw new Error(tr('Aucune note à jouer avec cette attribution des pistes.'));
 
   let minMidi = 127;
   let maxMidi = 0;
@@ -100,13 +101,13 @@ export function applyFingers(song, fingers) {
 // --- Réglages des pistes (instrument, volume) ---
 export const INSTRUMENTS = {
   piano: { label: 'Piano', program: 0 },
-  epiano: { label: 'Piano électrique', program: 4 },
-  harpsi: { label: 'Clavecin', program: 6 },
-  organ: { label: 'Orgue', program: 19 },
-  strings: { label: 'Cordes', program: 48 },
-  guitar: { label: 'Guitare', program: 24 },
-  bass: { label: 'Basse', program: 32 },
-  flute: { label: 'Flûte', program: 73 },
+  epiano: { label: tr('Piano électrique'), program: 4 },
+  harpsi: { label: tr('Clavecin'), program: 6 },
+  organ: { label: tr('Orgue'), program: 19 },
+  strings: { label: tr('Cordes'), program: 48 },
+  guitar: { label: tr('Guitare'), program: 24 },
+  bass: { label: tr('Basse'), program: 32 },
+  flute: { label: tr('Flûte'), program: 73 },
 };
 
 // Instrument par défaut d'une piste MIDI d'après son programme General MIDI
@@ -147,7 +148,7 @@ export function demoParts() {
     midi, velocity: 70, start: bar * 4 * beat, end: (bar * 4 + 4) * beat - 0.04,
   }));
   return [
-    { name: 'Mélodie', program: 0, instrument: 'Piano', notes: right },
-    { name: 'Basse', program: 0, instrument: 'Piano', notes: left },
+    { name: tr('Mélodie'), program: 0, instrument: 'Piano', notes: right },
+    { name: tr('Basse'), program: 0, instrument: 'Piano', notes: left },
   ];
 }

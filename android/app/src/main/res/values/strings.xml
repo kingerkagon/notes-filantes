@@ -4,4 +4,19 @@
     <string name="title_activity_main">Rainote</string>
     <string name="package_name">io.github.kingerkagon.rainote</string>
     <string name="custom_url_scheme">io.github.kingerkagon.rainote</string>
+    <string name="no_midi">This device does not support MIDI.</string>
+    <string name="need_nearby">Allow “Nearby devices” for Rainote in the phone settings.</string>
+    <string name="need_location">Before Android 12, the system requires the “Location” permission to look for a Bluetooth piano.</string>
+    <string name="no_bluetooth">Bluetooth is not available on this device.</string>
+    <string name="location_off">Turn on location on the phone: before Android 12, it is needed to look for a Bluetooth piano.</string>
+    <string name="bluetooth_off">Bluetooth is turned off.</string>
+    <string name="choose_piano">Choose your piano</string>
+    <string name="no_piano_found">No piano found</string>
+    <string name="searching">Looking for the piano…</string>
+    <string name="cancel">Cancel</string>
+    <string name="no_answer">the piano is not responding</string>
+    <string name="unreadable_file">Unreadable file.</string>
+    <string name="save_interrupted">Saving was interrupted.</string>
+    <string name="save_failed">The file could not be saved.</string>
+    <string name="search_failed">Search failed (error %1$d)</string>
 </resources>

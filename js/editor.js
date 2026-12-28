@@ -3,7 +3,7 @@
 // la faire glisser la déplace (ou l'allonge par son bord droit). En mode « Ajouter », toucher un espace vide crée une note.
 
 import { HAND_COLORS } from './renderer.js';
-import { pcName } from './names.js';
+import { noteName, pcName } from './names.js';
 import { splitHands, SPLIT_WEIGHTS, doubtPassages } from './hand-split.js';
 
 const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
@@ -539,7 +539,7 @@ export class NoteEditor {
         ctx.font = `600 ${Math.min(10, this.rowH - 2)}px system-ui, sans-serif`;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`Do${Math.floor(m / 12) - 2}`, KEYS_W - 5, y + this.rowH / 2);
+        ctx.fillText(noteName(m), KEYS_W - 5, y + this.rowH / 2);
       }
     }
     ctx.fillStyle = '#0b0d18';

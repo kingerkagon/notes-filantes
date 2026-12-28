@@ -4,6 +4,7 @@
 // L'audio n'est jamais envoyé : tout le calcul se fait dans le navigateur.
 
 import { native } from './native.js';
+import { tr } from './i18n.js';
 
 // L'appli mobile embarque le moteur (tools/build-mobile.mjs) : aucun code n'y est téléchargé.
 const local = (path) => new URL(`../vendor/${path}`, import.meta.url).href;
@@ -23,11 +24,11 @@ export async function decodeAudio(arrayBuffer) {
   try {
     decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
   } catch {
-    throw new Error('Format audio non reconnu par le navigateur (essayez un fichier MP3 ou WAV).');
+    throw new Error(tr('Format audio non reconnu par le navigateur (essayez un fichier MP3 ou WAV).'));
   } finally {
     ctx.close?.();
   }
-  if (decoded.duration > MAX_SECONDS) throw new Error(`Enregistrement trop long (${Math.round(decoded.duration / 60)} min) : 12 minutes au maximum.`);
+  if (decoded.duration > MAX_SECONDS) throw new Error(tr`Enregistrement trop long (${Math.round(decoded.duration / 60)} min) : 12 minutes au maximum.`);
   const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * SAMPLE_RATE)), SAMPLE_RATE);
   const src = off.createBufferSource();
   src.buffer = decoded;
@@ -64,7 +65,7 @@ function loadEngine() {
     enginePromise = import(BASIC_PITCH).catch((err) => {
       enginePromise = null;
       console.error(err);
-      throw new Error('Impossible de charger le moteur de transcription : vérifiez la connexion Internet (nécessaire la première fois).');
+      throw new Error(tr('Impossible de charger le moteur de transcription : vérifiez la connexion Internet (nécessaire la première fois).'));
     });
   }
   return enginePromise;
@@ -76,7 +77,7 @@ export async function transcribe(arrayBuffer, { onProgress = () => {}, isCancell
   const audio = await decodeAudio(arrayBuffer);
   onProgress('engine', 0);
   const { BasicPitch, outputToNotesPoly, noteFramesToTime } = await loadEngine();
-  if (isCancelled()) throw new DOMException('Annulé', 'AbortError');
+  if (isCancelled()) throw new DOMException(tr('Annulé'), 'AbortError');
   const model = new BasicPitch(MODEL);
   const frames = [];
   const onsets = [];
@@ -87,7 +88,7 @@ export async function transcribe(arrayBuffer, { onProgress = () => {}, isCancell
       for (const row of o) onsets.push(row);
     },
     (p) => {
-      if (isCancelled()) throw new DOMException('Annulé', 'AbortError');
+      if (isCancelled()) throw new DOMException(tr('Annulé'), 'AbortError');
       onProgress('analyse', p);
     },
   );

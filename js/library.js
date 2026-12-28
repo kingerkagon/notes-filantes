@@ -1,9 +1,11 @@
 // Bibliothèque de morceaux enregistrée sur l'appareil (IndexedDB).
 // Chaque morceau garde le fichier MIDI d'origine, l'attribution des pistes,
 // les derniers réglages (mode, mains, tempo, boucle) et les meilleurs scores.
+import { tr } from './i18n.js';
 
 const DB_NAME = 'notes-filantes';
 const STORE = 'songs';
+const DEMO_TITLES = ['Ode à la joie — Beethoven (démo)', 'Ode to Joy — Beethoven (demo)'];
 export const DEMO_ID = 'demo';
 
 function request(req) {
@@ -24,7 +26,7 @@ export function cleanTitle(fileName) {
     .replace(/\.(mid|midi|kar|musicxml|mxl|xml|mp3|wav|wave|m4a|aac|ogg|oga|opus|flac|webm|weba|3gp|amr)$/i, '')
     .replace(/[_]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim() || 'Sans titre';
+    .trim() || tr('Sans titre');
 }
 
 export class Library {
@@ -34,11 +36,14 @@ export class Library {
     req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
     this.db = await request(req);
     // Le morceau de démonstration fait partie de la bibliothèque
-    if (!(await this.get(DEMO_ID))) {
+    const demo = await this.get(DEMO_ID);
+    const demoTitle = tr('Ode à la joie — Beethoven (démo)');
+    if (demo && demo.title !== demoTitle && DEMO_TITLES.includes(demo.title)) await this.put({ ...demo, title: demoTitle }); // langue changée
+    if (!demo) {
       await this.put({
         id: DEMO_ID,
         builtin: true,
-        title: 'Ode à la joie — Beethoven (démo)',
+        title: demoTitle,
         data: null,
         addedAt: 0,
         lastPlayed: null,

@@ -1,18 +1,19 @@
 // Lecture à vue : génération de courts morceaux à déchiffrer, adaptés au niveau.
 // Harmonie simple (I, IV, V, vi…), mélodie sur les notes de l'accord aux temps forts et par degrés conjoints
 // ailleurs, cadence finale sur la tonique. Résultat au même format que les autres morceaux (parties + meta).
+import { tr } from './i18n.js';
 
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const HARMONIC_MINOR = [0, 2, 3, 5, 7, 8, 11];
-const PC_NAMES = ['Do', 'Do♯', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
-const SHARP_NAMES = { 1: 'Do♯', 6: 'Fa♯', 8: 'Sol♯', 3: 'Ré♯', 10: 'La♯' };
+const PC_NAMES = [tr('Do'), tr('Do♯'), tr('Ré'), tr('Mi♭'), tr('Mi'), tr('Fa'), tr('Fa♯'), tr('Sol'), tr('La♭'), tr('La'), tr('Si♭'), tr('Si')];
+const SHARP_NAMES = { 1: tr('Do♯'), 6: tr('Fa♯'), 8: tr('Sol♯'), 3: tr('Ré♯'), 10: tr('La♯') };
 
 export const SIGHT_LEVELS = {
-  1: 'Main droite, 5 notes, do majeur',
-  2: 'Main droite, croches, sol et fa majeur',
-  3: 'Deux mains, basse simple',
-  4: 'Deux mains, accompagnement, tonalités mineures',
-  5: 'Altérations, doubles croches, 6/8',
+  1: tr('Main droite, 5 notes, do majeur'),
+  2: tr('Main droite, croches, sol et fa majeur'),
+  3: tr('Deux mains, basse simple'),
+  4: tr('Deux mains, accompagnement, tonalités mineures'),
+  5: tr('Altérations, doubles croches, 6/8'),
 };
 
 const LEVELS = {
@@ -80,7 +81,7 @@ export function keyInfo(sf, minor) {
   const majorTonic = (((sf * 7) % 12) + 12) % 12;
   const tonic = minor ? (majorTonic + 9) % 12 : majorTonic;
   const name = sf > 0 && SHARP_NAMES[tonic] ? SHARP_NAMES[tonic] : PC_NAMES[tonic];
-  return { tonic, scale: minor ? HARMONIC_MINOR : MAJOR, name: `${name} ${minor ? 'mineur' : 'majeur'}` };
+  return { tonic, scale: minor ? HARMONIC_MINOR : MAJOR, name: `${name} ${minor ? tr('mineur') : tr('majeur')}` };
 }
 
 /**
@@ -240,8 +241,8 @@ export function generateSight(level, seed = Date.now()) {
     }
     return out;
   };
-  const parts = [{ name: 'Main droite', program: 0, instrument: 'Piano', notes: toNotes(rhEvents, 84) }];
-  if (cfg.hands === 2) parts.push({ name: 'Main gauche', program: 0, instrument: 'Piano', notes: toNotes(lhEvents, 66) });
+  const parts = [{ name: tr('Main droite'), program: 0, instrument: 'Piano', notes: toNotes(rhEvents, 84) }];
+  if (cfg.hands === 2) parts.push({ name: tr('Main gauche'), program: 0, instrument: 'Piano', notes: toNotes(lhEvents, 66) });
 
   const meta = {
     tempo: [{ beat: 0, sec: 0, spb }],
@@ -251,7 +252,7 @@ export function generateSight(level, seed = Date.now()) {
   };
   const meter = `${num}/${den}`;
   return {
-    title: `Lecture à vue · niveau ${level} · ${key.name}`,
+    title: tr`Lecture à vue · niveau ${level} · ${key.name}`,
     parts,
     meta,
     info: { level, key: key.name, meter, bars: cfg.bars, seed, barLen, tonic: key.tonic, rhRange: cfg.rh, lhRange: cfg.lh, inScale },

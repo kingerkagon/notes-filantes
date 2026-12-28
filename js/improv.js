@@ -1,18 +1,19 @@
 // Improvisation guidée : un accompagnement (batterie, basse, accords) tourne en boucle sur une grille,
 // et les touches de la gamme conseillée sont marquées sur le clavier.
 // Partie musicale (styles, grilles, gammes, motifs) puis lecteur Web Audio programmé à l'avance.
+import { tr } from './i18n.js';
 
 const pc = (m) => ((m % 12) + 12) % 12;
-export const KEY_NAMES = ['Do', 'Ré♭', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
+export const KEY_NAMES = [tr('Do'), tr('Ré♭'), tr('Ré'), tr('Mi♭'), tr('Mi'), tr('Fa'), tr('Fa♯'), tr('Sol'), tr('La♭'), tr('La'), tr('Si♭'), tr('Si')];
 
 // Gammes : intervalles depuis la tonique ; blue = notes « bleues » (couleur particulière)
 export const SCALES = {
-  pentaMinor: { name: 'Pentatonique mineure', iv: [0, 3, 5, 7, 10] },
-  blues: { name: 'Gamme blues', iv: [0, 3, 5, 6, 7, 10], blue: [6] },
-  pentaMajor: { name: 'Pentatonique majeure', iv: [0, 2, 4, 7, 9] },
-  major: { name: 'Gamme majeure', iv: [0, 2, 4, 5, 7, 9, 11] },
-  minor: { name: 'Gamme mineure naturelle', iv: [0, 2, 3, 5, 7, 8, 10] },
-  dorian: { name: 'Mode dorien', iv: [0, 2, 3, 5, 7, 9, 10] },
+  pentaMinor: { name: tr('Pentatonique mineure'), iv: [0, 3, 5, 7, 10] },
+  blues: { name: tr('Gamme blues'), iv: [0, 3, 5, 6, 7, 10], blue: [6] },
+  pentaMajor: { name: tr('Pentatonique majeure'), iv: [0, 2, 4, 7, 9] },
+  major: { name: tr('Gamme majeure'), iv: [0, 2, 4, 5, 7, 9, 11] },
+  minor: { name: tr('Gamme mineure naturelle'), iv: [0, 2, 3, 5, 7, 8, 10] },
+  dorian: { name: tr('Mode dorien'), iv: [0, 2, 3, 5, 7, 9, 10] },
 };
 
 // Accords : degré (demi-tons depuis la tonique) et type
@@ -32,7 +33,7 @@ const SYM = { maj: '', min: 'm', dom7: '7', min7: 'm7', maj7: 'maj7' };
 export const STYLES = {
   blues: {
     name: 'Blues',
-    desc: 'Le blues en 12 mesures, avec un rythme « shuffle » ternaire.',
+    desc: tr('Le blues en 12 mesures, avec un rythme « shuffle » ternaire.'),
     bpm: 92,
     key: 9,
     swing: 1,
@@ -44,7 +45,7 @@ export const STYLES = {
   },
   pop: {
     name: 'Pop',
-    desc: 'La grille la plus courante de la pop : I – V – vi – IV.',
+    desc: tr('La grille la plus courante de la pop : I – V – vi – IV.'),
     bpm: 100,
     key: 0,
     swing: 0,
@@ -55,8 +56,8 @@ export const STYLES = {
     comp: 'pad',
   },
   ballad: {
-    name: 'Ballade mineure',
-    desc: 'Une grille lente et mélancolique : i – VI – III – VII.',
+    name: tr('Ballade mineure'),
+    desc: tr('Une grille lente et mélancolique : i – VI – III – VII.'),
     bpm: 72,
     key: 9,
     swing: 0,
@@ -69,7 +70,7 @@ export const STYLES = {
   },
   funk: {
     name: 'Funk',
-    desc: 'Deux accords qui alternent, un groove serré en doubles croches.',
+    desc: tr('Deux accords qui alternent, un groove serré en doubles croches.'),
     bpm: 96,
     key: 2,
     swing: 0,
@@ -82,7 +83,7 @@ export const STYLES = {
   },
   jazz: {
     name: 'Jazz',
-    desc: 'L’enchaînement II – V – I, en swing avec une basse qui marche.',
+    desc: tr('L’enchaînement II – V – I, en swing avec une basse qui marche.'),
     bpm: 120,
     key: 0,
     swing: 1,
@@ -95,20 +96,20 @@ export const STYLES = {
 };
 
 export const IMPROV_TIPS = [
-  'Commencez avec trois ou quatre notes seulement : ce qui compte, c’est le rythme.',
-  'Jouez une courte phrase, puis laissez un silence : la musique respire.',
-  'Répétez la même petite phrase en changeant juste sa fin.',
-  'Terminez vos phrases sur une touche dorée : la tonique sonne toujours « posée ».',
-  'Les touches de l’accord en cours (contour lumineux) sonnent bien sur les temps forts.',
-  'Essayez une phrase qui monte, puis une qui descend : question, réponse.',
-  'Variez la force : une phrase douce, puis une plus forte.',
-  'Imitez une voix : chantez une phrase dans votre tête, puis jouez-la.',
+  tr('Commencez avec trois ou quatre notes seulement : ce qui compte, c’est le rythme.'),
+  tr('Jouez une courte phrase, puis laissez un silence : la musique respire.'),
+  tr('Répétez la même petite phrase en changeant juste sa fin.'),
+  tr('Terminez vos phrases sur une touche dorée : la tonique sonne toujours « posée ».'),
+  tr('Les touches de l’accord en cours (contour lumineux) sonnent bien sur les temps forts.'),
+  tr('Essayez une phrase qui monte, puis une qui descend : question, réponse.'),
+  tr('Variez la force : une phrase douce, puis une plus forte.'),
+  tr('Imitez une voix : chantez une phrase dans votre tête, puis jouez-la.'),
 ];
 
 export function chordName(key, deg, type, minorKey = false) {
   const root = pc(key + deg);
   const flats = minorKey || [3, 5, 8, 10].includes(key);
-  const names = flats ? KEY_NAMES : ['Do', 'Do♯', 'Ré', 'Ré♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+  const names = flats ? KEY_NAMES : [tr('Do'), tr('Do♯'), tr('Ré'), tr('Ré♯'), tr('Mi'), tr('Fa'), tr('Fa♯'), tr('Sol'), tr('Sol♯'), tr('La'), tr('La♯'), tr('Si')];
   return `${names[root]}${SYM[type]}`;
 }
 

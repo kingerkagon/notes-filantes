@@ -1,5 +1,6 @@
 // Accords et gammes : noms, orthographe des notes, et exercices au piano.
 import { LETTERS, spell, spelledName } from './score.js';
+import { tr } from './i18n.js';
 
 const NATURAL = [0, 2, 4, 5, 7, 9, 11];
 const accidental = (a) => (a > 0 ? '♯'.repeat(a) : a < 0 ? '♭'.repeat(-a) : '');
@@ -10,13 +11,13 @@ export const noteLabel = (letter, alter) => `${LETTERS[letter]}${accidental(alte
 export const midiLabel = (midi, sf = 0) => spelledName(spell(midi, sf));
 
 export const QUALITIES = {
-  maj: { name: 'majeur', semis: [0, 4, 7], letters: [0, 2, 4], sym: '' },
-  min: { name: 'mineur', semis: [0, 3, 7], letters: [0, 2, 4], sym: 'm' },
-  dim: { name: 'diminué', semis: [0, 3, 6], letters: [0, 2, 4], sym: 'dim' },
-  aug: { name: 'augmenté', semis: [0, 4, 8], letters: [0, 2, 4], sym: 'aug' },
-  dom7: { name: '7 (septième de dominante)', short: '7', semis: [0, 4, 7, 10], letters: [0, 2, 4, 6], sym: '7' },
-  maj7: { name: 'majeur 7', semis: [0, 4, 7, 11], letters: [0, 2, 4, 6], sym: 'maj7' },
-  min7: { name: 'mineur 7', semis: [0, 3, 7, 10], letters: [0, 2, 4, 6], sym: 'm7' },
+  maj: { name: tr('majeur'), semis: [0, 4, 7], letters: [0, 2, 4], sym: '' },
+  min: { name: tr('mineur'), semis: [0, 3, 7], letters: [0, 2, 4], sym: 'm' },
+  dim: { name: tr('diminué'), semis: [0, 3, 6], letters: [0, 2, 4], sym: 'dim' },
+  aug: { name: tr('augmenté'), semis: [0, 4, 8], letters: [0, 2, 4], sym: 'aug' },
+  dom7: { name: tr('7 (septième de dominante)'), short: '7', semis: [0, 4, 7, 10], letters: [0, 2, 4, 6], sym: '7' },
+  maj7: { name: tr('majeur 7'), semis: [0, 4, 7, 11], letters: [0, 2, 4, 6], sym: 'maj7' },
+  min7: { name: tr('mineur 7'), semis: [0, 3, 7, 10], letters: [0, 2, 4, 6], sym: 'm7' },
 };
 
 // Fondamentales usuelles (lettre, altération) selon le type d'accord
@@ -59,19 +60,19 @@ const MINOR_KEYS = { 0: [5, 0], 1: [2, 0], 2: [6, 0], 3: [3, 1], '-1': [1, 0], '
 export function scaleInfo(rootLetter, rootAlter, minor = false) {
   const steps = minor ? HARMONIC_MINOR : MAJOR_STEPS;
   const tones = spellFrom(rootLetter, rootAlter, steps, [0, 1, 2, 3, 4, 5, 6, 7]);
-  return { name: `${noteLabel(rootLetter, rootAlter)} ${minor ? 'mineur (harmonique)' : 'majeur'}`, tones, steps, rootPc: tones[0].pc };
+  return { name: `${noteLabel(rootLetter, rootAlter)} ${minor ? tr('mineur (harmonique)') : tr('majeur')}`, tones, steps, rootPc: tones[0].pc };
 }
 
 export const THEORY_LEVELS = {
   chords: {
-    1: 'Accords majeurs et mineurs sur Do, Ré, Mi, Fa, Sol et La',
-    2: 'Majeurs, mineurs, diminués et augmentés, sur toutes les notes',
-    3: 'Accords de septième : 7, majeur 7 et mineur 7',
+    1: tr('Accords majeurs et mineurs sur Do, Ré, Mi, Fa, Sol et La'),
+    2: tr('Majeurs, mineurs, diminués et augmentés, sur toutes les notes'),
+    3: tr('Accords de septième : 7, majeur 7 et mineur 7'),
   },
   scales: {
-    1: 'Do, Sol, Fa et Ré majeur, une octave en montant',
-    2: 'Toutes les gammes majeures jusqu’à 4 altérations, en montant',
-    3: 'Majeures et mineures harmoniques, en montant puis en redescendant',
+    1: tr('Do, Sol, Fa et Ré majeur, une octave en montant'),
+    2: tr('Toutes les gammes majeures jusqu’à 4 altérations, en montant'),
+    3: tr('Majeures et mineures harmoniques, en montant puis en redescendant'),
   },
 };
 
@@ -126,7 +127,7 @@ export class TheoryTrainer {
       name: c.name,
       prompt: c.name,
       symbol: c.symbol,
-      sub: 'Jouez cet accord : toutes ses notes ensemble, dans l’ordre et à l’octave de votre choix.',
+      sub: tr('Jouez cet accord : toutes ses notes ensemble, dans l’ordre et à l’octave de votre choix.'),
       input: 'piano',
       pcs: c.pcs,
       tones: c.tones,
@@ -155,8 +156,8 @@ export class TheoryTrainer {
     return {
       kind: 'scale',
       name: s.name,
-      prompt: `Gamme de ${s.name}`,
-      sub: both ? 'Main droite, une octave en montant puis en redescendant.' : 'Main droite, une octave en montant, en commençant par la tonique.',
+      prompt: tr`Gamme de ${s.name}`,
+      sub: both ? tr('Main droite, une octave en montant puis en redescendant.') : tr('Main droite, une octave en montant, en commençant par la tonique.'),
       input: 'piano',
       rootPc: s.rootPc,
       offsets,
@@ -196,11 +197,11 @@ export class TheoryTrainer {
       const extra = [...pcs].find((pc) => !q.pcs.has(pc));
       if (extra !== undefined) {
         this.mistakes++;
-        return { state: 'wrong', message: `${midiLabel(midi)} ne fait pas partie de l’accord de ${q.name}.` };
+        return { state: 'wrong', message: tr`${midiLabel(midi)} ne fait pas partie de l’accord de ${q.name}.` };
       }
       if (pcs.size === q.pcs.size) {
         const correct = this.finish();
-        return { state: 'good', final: true, correct, message: `Oui ! ${q.tones.map((t) => t.label).join(' – ')}` };
+        return { state: 'good', final: true, correct, message: tr`Oui ! ${q.tones.map((t) => t.label).join(' – ')}` };
       }
       return { state: 'progress' };
     }
@@ -208,7 +209,7 @@ export class TheoryTrainer {
     if (this.base === null) {
       if (pcOf(midi) !== q.rootPc) {
         this.mistakes++;
-        return { state: 'wrong', message: `La gamme commence par ${q.steps[0]}.` };
+        return { state: 'wrong', message: tr`La gamme commence par ${q.steps[0]}.` };
       }
       this.base = midi;
       this.pos = 1;
@@ -217,12 +218,12 @@ export class TheoryTrainer {
     const expected = this.base + q.offsets[this.pos];
     if (midi !== expected) {
       this.mistakes++;
-      return { state: 'wrong', message: `Après ${q.steps[this.pos - 1]}, c’est ${q.steps[this.pos]}.` };
+      return { state: 'wrong', message: tr`Après ${q.steps[this.pos - 1]}, c’est ${q.steps[this.pos]}.` };
     }
     this.pos++;
     if (this.pos >= q.offsets.length) {
       const correct = this.finish();
-      return { state: 'good', final: true, correct, step: this.pos - 1, message: correct ? 'Gamme parfaite !' : 'Gamme terminée.' };
+      return { state: 'good', final: true, correct, step: this.pos - 1, message: correct ? tr('Gamme parfaite !') : tr('Gamme terminée.') };
     }
     return { state: 'progress', step: this.pos - 1 };
   }

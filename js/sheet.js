@@ -5,6 +5,7 @@
 // Les accords s'écrivent en lettres (C, Am, G7, F#m, Bb, D/F#…) ou en solfège (Do, Lam, Sol7, Fa♯m…).
 // Le texte ne donne pas les durées : chaque accord dure une mesure (réglable), sauf dans les grilles
 // où chaque case est une mesure partagée entre ses accords.
+import { tr } from './i18n.js';
 
 const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const FR_ROOTS = [['Sol', 7], ['Do', 0], ['Ré', 2], ['Re', 2], ['Mi', 4], ['Fa', 5], ['La', 9], ['Si', 11]];
@@ -65,7 +66,7 @@ export function parseChord(token) {
 }
 
 const SHARP_LETTERS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
-const FR_NAMES = ['Do', 'Do♯', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
+const FR_NAMES = [tr('Do'), tr('Do♯'), tr('Ré'), tr('Mi♭'), tr('Mi'), tr('Fa'), tr('Fa♯'), tr('Sol'), tr('La♭'), tr('La'), tr('Si♭'), tr('Si')];
 
 // Nom affiché d'un accord, transposé de `shift` demi-tons
 export function chordLabel(c, letters = false, shift = 0) {
@@ -126,7 +127,7 @@ export function parseSheet(text) {
       const key = dir[1].toLowerCase();
       if ((key === 'title' || key === 't') && dir[2]) title = dir[2];
       else if (['c', 'comment', 'ci', 'section'].includes(key) && dir[2]) lines.push({ kind: 'label', text: dir[2] });
-      else if (key === 'soc' || key === 'start_of_chorus') lines.push({ kind: 'label', text: 'Refrain' });
+      else if (key === 'soc' || key === 'start_of_chorus') lines.push({ kind: 'label', text: tr('Refrain') });
       continue;
     }
     if (SECTION.test(line) && !chordLine(line)) {
@@ -214,10 +215,10 @@ export function parseSheet(text) {
 }
 
 export const SHEET_STYLES = {
-  block: 'Accords plaqués',
-  arp: 'Arpèges',
-  pop: 'Rythme pop',
-  bass: 'Basse seule (main gauche)',
+  block: tr('Accords plaqués'),
+  arp: tr('Arpèges'),
+  pop: tr('Rythme pop'),
+  bass: tr('Basse seule (main gauche)'),
 };
 
 // Voix de la main droite : renversement le plus proche de l'accord précédent, autour du do central
@@ -254,7 +255,7 @@ const bassNote = (c, shift) => 40 + pc((c.bass ?? c.root) + shift - 4);
  */
 export function buildSheetSong(sheet, opts = {}) {
   const { bpm = 90, num = 4, chordBars = 1, style = 'block', transpose = 0, letters = false } = opts;
-  if (!sheet.events.length) throw new Error('Aucun accord reconnu dans ce texte.');
+  if (!sheet.events.length) throw new Error(tr('Aucun accord reconnu dans ce texte.'));
   const spb = 60 / bpm;
   const right = [];
   const left = [];
@@ -298,8 +299,8 @@ export function buildSheetSong(sheet, opts = {}) {
   });
   return {
     parts: [
-      { name: 'Main droite (accords)', program: 0, instrument: 'Piano', notes: right },
-      { name: 'Main gauche (basse)', program: 0, instrument: 'Piano', notes: left },
+      { name: tr('Main droite (accords)'), program: 0, instrument: 'Piano', notes: right },
+      { name: tr('Main gauche (basse)'), program: 0, instrument: 'Piano', notes: left },
     ],
     meta: { tempo: [{ beat: 0, sec: 0, spb }], time: [{ beat: 0, num, den: 4 }], key: [{ beat: 0, sf: 0, minor: false }], pickup: 0 },
     chords: grid,

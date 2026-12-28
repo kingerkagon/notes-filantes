@@ -1,34 +1,35 @@
 // Accords : reconnaissance des accords joués (jeu libre) et mélodies à accompagner (grilles d'accords).
 import { spellFrom } from './theory.js';
+import { tr } from './i18n.js';
 
 const pc = (m) => ((m % 12) + 12) % 12;
-const ROOT_MAJ = ['Do', 'Ré♭', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'La♭', 'La', 'Si♭', 'Si'];
-const ROOT_MIN = ['Do', 'Do♯', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'Si♭', 'Si'];
-const NOTE = ['Do', 'Do♯', 'Ré', 'Mi♭', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'Si♭', 'Si'];
+const ROOT_MAJ = [tr('Do'), tr('Ré♭'), tr('Ré'), tr('Mi♭'), tr('Mi'), tr('Fa'), tr('Fa♯'), tr('Sol'), tr('La♭'), tr('La'), tr('Si♭'), tr('Si')];
+const ROOT_MIN = [tr('Do'), tr('Do♯'), tr('Ré'), tr('Mi♭'), tr('Mi'), tr('Fa'), tr('Fa♯'), tr('Sol'), tr('Sol♯'), tr('La'), tr('Si♭'), tr('Si')];
+const NOTE = [tr('Do'), tr('Do♯'), tr('Ré'), tr('Mi♭'), tr('Mi'), tr('Fa'), tr('Fa♯'), tr('Sol'), tr('Sol♯'), tr('La'), tr('Si♭'), tr('Si')];
 
 // Types d'accords, du plus courant au plus rare (ordre utilisé pour départager)
 export const CHORD_TYPES = [
-  { id: 'maj', iv: [0, 4, 7], name: 'majeur', sym: '', minorish: false },
-  { id: 'min', iv: [0, 3, 7], name: 'mineur', sym: 'm', minorish: true },
-  { id: '7', iv: [0, 4, 7, 10], name: '7 (septième de dominante)', sym: '7', minorish: false },
-  { id: 'm7', iv: [0, 3, 7, 10], name: 'mineur 7', sym: 'm7', minorish: true },
-  { id: 'maj7', iv: [0, 4, 7, 11], name: 'majeur 7', sym: 'maj7', minorish: false },
-  { id: 'dim', iv: [0, 3, 6], name: 'diminué', sym: '°', minorish: true },
-  { id: 'aug', iv: [0, 4, 8], name: 'augmenté', sym: '+', minorish: false },
-  { id: 'sus4', iv: [0, 5, 7], name: 'sus4 (quarte suspendue)', sym: 'sus4', minorish: false },
-  { id: 'sus2', iv: [0, 2, 7], name: 'sus2 (seconde suspendue)', sym: 'sus2', minorish: false },
-  { id: '6', iv: [0, 4, 7, 9], name: 'sixte', sym: '6', minorish: false },
-  { id: 'm6', iv: [0, 3, 7, 9], name: 'mineur sixte', sym: 'm6', minorish: true },
-  { id: 'm7b5', iv: [0, 3, 6, 10], name: 'demi-diminué (m7♭5)', sym: 'm7♭5', minorish: true },
-  { id: 'dim7', iv: [0, 3, 6, 9], name: 'septième diminuée', sym: '°7', minorish: true },
-  { id: '9', iv: [0, 2, 4, 7, 10], name: '9 (neuvième)', sym: '9', minorish: false },
-  { id: 'add9', iv: [0, 2, 4, 7], name: 'add9 (neuvième ajoutée)', sym: 'add9', minorish: false },
-  { id: 'madd9', iv: [0, 2, 3, 7], name: 'mineur add9', sym: 'm(add9)', minorish: true },
-  { id: '7no5', iv: [0, 4, 10], name: '7 (sans quinte)', sym: '7', minorish: false },
-  { id: '5', iv: [0, 7], name: '5 (quinte à vide)', sym: '5', minorish: false },
+  { id: 'maj', iv: [0, 4, 7], name: tr('majeur'), sym: '', minorish: false },
+  { id: 'min', iv: [0, 3, 7], name: tr('mineur'), sym: 'm', minorish: true },
+  { id: '7', iv: [0, 4, 7, 10], name: tr('7 (septième de dominante)'), sym: '7', minorish: false },
+  { id: 'm7', iv: [0, 3, 7, 10], name: tr('mineur 7'), sym: 'm7', minorish: true },
+  { id: 'maj7', iv: [0, 4, 7, 11], name: tr('majeur 7'), sym: 'maj7', minorish: false },
+  { id: 'dim', iv: [0, 3, 6], name: tr('diminué'), sym: '°', minorish: true },
+  { id: 'aug', iv: [0, 4, 8], name: tr('augmenté'), sym: '+', minorish: false },
+  { id: 'sus4', iv: [0, 5, 7], name: tr('sus4 (quarte suspendue)'), sym: 'sus4', minorish: false },
+  { id: 'sus2', iv: [0, 2, 7], name: tr('sus2 (seconde suspendue)'), sym: 'sus2', minorish: false },
+  { id: '6', iv: [0, 4, 7, 9], name: tr('sixte'), sym: '6', minorish: false },
+  { id: 'm6', iv: [0, 3, 7, 9], name: tr('mineur sixte'), sym: 'm6', minorish: true },
+  { id: 'm7b5', iv: [0, 3, 6, 10], name: tr('demi-diminué (m7♭5)'), sym: 'm7♭5', minorish: true },
+  { id: 'dim7', iv: [0, 3, 6, 9], name: tr('septième diminuée'), sym: '°7', minorish: true },
+  { id: '9', iv: [0, 2, 4, 7, 10], name: tr('9 (neuvième)'), sym: '9', minorish: false },
+  { id: 'add9', iv: [0, 2, 4, 7], name: tr('add9 (neuvième ajoutée)'), sym: 'add9', minorish: false },
+  { id: 'madd9', iv: [0, 2, 3, 7], name: tr('mineur add9'), sym: 'm(add9)', minorish: true },
+  { id: '7no5', iv: [0, 4, 10], name: tr('7 (sans quinte)'), sym: '7', minorish: false },
+  { id: '5', iv: [0, 7], name: tr('5 (quinte à vide)'), sym: '5', minorish: false },
 ];
-const INTERVAL_NAMES = ['unisson', 'seconde mineure', 'seconde majeure', 'tierce mineure', 'tierce majeure', 'quarte juste', 'triton', 'quinte juste', 'sixte mineure', 'sixte majeure', 'septième mineure', 'septième majeure'];
-const INVERSIONS = ['', '1er renversement', '2e renversement', '3e renversement'];
+const INTERVAL_NAMES = [tr('unisson'), tr('seconde mineure'), tr('seconde majeure'), tr('tierce mineure'), tr('tierce majeure'), tr('quarte juste'), tr('triton'), tr('quinte juste'), tr('sixte mineure'), tr('sixte majeure'), tr('septième mineure'), tr('septième majeure')];
+const INVERSIONS = ['', tr('1er renversement'), tr('2e renversement'), tr('3e renversement')];
 
 export const noteNameFr = (m) => NOTE[pc(m)];
 export const rootName = (rootPc, minorish) => (minorish ? ROOT_MIN : ROOT_MAJ)[pc(rootPc)];
@@ -45,7 +46,7 @@ export function recognizeChord(midis) {
   const bass = pc(sorted[0]);
   if (pcs.length === 1) {
     return sorted.length === 1
-      ? { kind: 'note', symbol: NOTE[bass], name: 'Note seule', notes }
+      ? { kind: 'note', symbol: NOTE[bass], name: tr('Note seule'), notes }
       : { kind: 'interval', symbol: NOTE[bass], name: 'Octave', notes };
   }
   const set = new Set(pcs);
@@ -64,7 +65,7 @@ export function recognizeChord(midis) {
     const r = rootName(root, type.minorish);
     const inv = type.iv.findIndex((i) => pc(root + i) === bass);
     // Notes bien orthographiées d'après la fondamentale (Mi majeur : Mi, Sol♯, Si)
-    const syll = ['Do', 'Ré', 'Mi', 'Fa', 'Sol', 'La', 'Si'];
+    const syll = [tr('Do'), tr('Ré'), tr('Mi'), tr('Fa'), tr('Sol'), tr('La'), tr('Si')];
     const letter = syll.indexOf(r.replace(/[♯♭]/g, ''));
     const alter = r.endsWith('♯') ? 1 : r.endsWith('♭') ? -1 : 0;
     const steps = type.iv.map((i) => (type.id === 'dim7' && i === 9 ? 6 : { 0: 0, 2: 1, 3: 2, 4: 2, 5: 3, 6: 4, 7: 4, 8: 4, 9: 5, 10: 6, 11: 6 }[i]));
@@ -84,14 +85,14 @@ export function recognizeChord(midis) {
     };
   }
   if (pcs.length === 2) return intervalOf(sorted, notes);
-  return { kind: 'cluster', symbol: notes.join(' '), name: 'Accord non reconnu', notes };
+  return { kind: 'cluster', symbol: notes.join(' '), name: tr('Accord non reconnu'), notes };
 }
 
 function intervalOf(sorted, notes) {
   const lo = sorted[0];
   const hi = sorted.find((m) => pc(m) !== pc(lo));
   const iv = pc(hi - lo);
-  return { kind: 'interval', symbol: `${NOTE[pc(lo)]}–${NOTE[pc(hi)]}`, name: `Intervalle : ${INTERVAL_NAMES[iv]}`, notes };
+  return { kind: 'interval', symbol: `${NOTE[pc(lo)]}–${NOTE[pc(hi)]}`, name: tr`Intervalle : ${INTERVAL_NAMES[iv]}`, notes };
 }
 
 // --- Mélodies à accompagner (airs du domaine public) ---
@@ -134,7 +135,7 @@ export const ACCOMP_PIECES = [
   },
   {
     id: 'vous-dirai-je',
-    title: 'Ah ! vous dirai-je, maman',
+    title: tr('Ah ! vous dirai-je, maman'),
     bpm: 96,
     num: 4,
     melody: [
@@ -153,7 +154,7 @@ export const ACCOMP_PIECES = [
   },
   {
     id: 'ode-joie',
-    title: 'Ode à la joie (Beethoven)',
+    title: tr('Ode à la joie (Beethoven)'),
     bpm: 100,
     num: 4,
     melody: [
@@ -166,7 +167,7 @@ export const ACCOMP_PIECES = [
   },
   {
     id: 'jingle-bells',
-    title: 'Jingle Bells (refrain)',
+    title: tr('Jingle Bells (refrain)'),
     bpm: 112,
     num: 4,
     melody: [
@@ -183,16 +184,16 @@ export const ACCOMP_PIECES = [
 ];
 
 export const ACCOMP_LEVELS = {
-  1: 'Basse seule : la fondamentale de chaque accord, main gauche',
-  2: 'Accords plaqués : les trois notes de l’accord, en position fondamentale',
-  3: 'Accords enchaînés : renversements au plus près, avec les septièmes',
+  1: tr('Basse seule : la fondamentale de chaque accord, main gauche'),
+  2: tr('Accords plaqués : les trois notes de l’accord, en position fondamentale'),
+  3: tr('Accords enchaînés : renversements au plus près, avec les septièmes'),
 };
 
 // Symbole anglais (C, Dm, G7…) → fondamentale et intervalles
 const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 export function parseSymbol(sym) {
   const m = /^([A-G])([#b]?)(.*)$/.exec(sym);
-  if (!m) throw new Error(`Accord inconnu : ${sym}`);
+  if (!m) throw new Error(tr`Accord inconnu : ${sym}`);
   const root = pc(LETTER_PC[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0));
   const q = m[3];
   const iv = q === 'm' ? [0, 3, 7] : q === '7' ? [0, 4, 7, 10] : q === 'm7' ? [0, 3, 7, 10] : q === 'maj7' ? [0, 4, 7, 11] : q === 'dim' ? [0, 3, 6] : [0, 4, 7];
@@ -261,8 +262,8 @@ export function buildAccompaniment(piece, level = 1) {
   return {
     title: piece.title,
     parts: [
-      { name: 'Mélodie', program: 0, instrument: 'Piano', notes: melody },
-      { name: 'Accords', program: 0, instrument: 'Piano', notes: chordNotes },
+      { name: tr('Mélodie'), program: 0, instrument: 'Piano', notes: melody },
+      { name: tr('Accords'), program: 0, instrument: 'Piano', notes: chordNotes },
     ],
     meta: {
       tempo: [{ beat: 0, sec: 0, spb }],

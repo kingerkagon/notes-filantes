@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="no_midi">Cet appareil ne gère pas le MIDI.</string>
+    <string name="need_nearby">Autorisez « Appareils à proximité » pour Rainote dans les réglages du téléphone.</string>
+    <string name="need_location">Avant Android 12, le système exige l’autorisation « Position » pour chercher un piano Bluetooth.</string>
+    <string name="no_bluetooth">Le Bluetooth n’est pas disponible sur cet appareil.</string>
+    <string name="location_off">Activez la localisation du téléphone : avant Android 12, elle est nécessaire pour chercher un piano Bluetooth.</string>
+    <string name="bluetooth_off">Le Bluetooth est éteint.</string>
+    <string name="choose_piano">Choisissez votre piano</string>
+    <string name="no_piano_found">Aucun piano trouvé</string>
+    <string name="searching">Recherche du piano…</string>
+    <string name="cancel">Annuler</string>
+    <string name="no_answer">le piano ne répond pas</string>
+    <string name="unreadable_file">Fichier illisible.</string>
+    <string name="save_interrupted">Enregistrement interrompu.</string>
+    <string name="save_failed">Enregistrement impossible.</string>
+    <string name="search_failed">Recherche impossible (erreur %1$d)</string>
+</resources>

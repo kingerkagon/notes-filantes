@@ -68,3 +68,9 @@ Il faut un Mac avec Xcode (ou un service de compilation dans le nuage) et un com
 - écrire en Swift l'équivalent de `PianoPlugin.java`, avec les mêmes méthodes et événements : CoreMIDI pour le piano,
   `CABTMIDICentralViewController` pour la liste Bluetooth, `isIdleTimerDisabled` pour l'écran ;
 - `tools/build-mobile.mjs` et `js/native.js` sont déjà communs.
+
+## Langues
+
+L’appli suit la langue de l’appareil : français, ou anglais pour toutes les autres. Le choix se change dans Réglages > Apparence.
+
+Les textes restent en français dans le code, entourés de `tr(…)` ; leur traduction est dans `js/lang-en.js`. Les tests échouent si un texte n’a pas sa traduction. Un mot vraiment identique dans les deux langues s’ajoute à `tools/i18n-same.txt`. Les messages Android sont dans `values/strings.xml` (anglais) et `values-fr/strings.xml` (français).

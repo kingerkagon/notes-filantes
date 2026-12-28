@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { pickLang, translate } from '../js/i18n.js';
 import { readFileSync } from 'fs';
 // Tests sans dépendance : node tests/run-tests.js
 import assert from 'assert';
@@ -2111,6 +2114,34 @@ test('Double toucher : saut de 10 s, série, glissement et boucle', () => {
   assert.strictEqual(skipTarget(55, 1, 0, 60), 60);
   assert.strictEqual(skipTarget(12, -1, 0, 60, { a: 8, b: 16 }), 8);
   assert.strictEqual(skipTarget(12, 1, 0, 60, { a: 8, b: 16 }), 15.9);
+});
+
+test('Traduction : aucun texte oublié, langue choisie, pluriels', () => {
+  const r = spawnSync(process.execPath, ['--expose-internals', fileURLToPath(new URL('../tools/check-i18n.cjs', import.meta.url))], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.strictEqual(pickLang('', 'fr-CA'), 'fr');
+  assert.strictEqual(pickLang('', 'de-DE'), 'en');
+  assert.strictEqual(pickLang('fr', 'en-US'), 'fr');
+  assert.strictEqual(pickLang('en', 'fr-FR'), 'en');
+  const d = { '{0} morceau{1}': '{0} song{0#s}', '{0} pied': '{0} {0#foot|feet}', suite: 'next' };
+  assert.strictEqual(translate(d, '{0} morceau{1}', [1, '']), '1 song');
+  assert.strictEqual(translate(d, '{0} morceau{1}', [0, '']), '0 songs');
+  assert.strictEqual(translate(d, '{0} pied', [2]), '2 feet');
+  assert.strictEqual(translate(d, ' suite '), ' next ');
+  assert.strictEqual(translate(d, 'Titre {0}', ['{1} $&']), 'Titre {1} $&');
+});
+test('Anglais : noms des notes, accords et leçons', () => {
+  const code = `globalThis.TEST_LANG = 'en';
+    const { recognizeChord } = await import('./js/chords.js');
+    const { chordInfo, scaleInfo } = await import('./js/theory.js');
+    const { readingName } = await import('./js/reading.js');
+    const { ALL_LESSONS } = await import('./js/course.js');
+    const { chordLabel, parseChord } = await import('./js/sheet.js');
+    console.log(JSON.stringify([recognizeChord([64, 68, 71]).name, recognizeChord([64, 68, 71]).notes, recognizeChord([64, 67, 72]).symbol, chordInfo(6, -1, 'min').name,
+      scaleInfo(4, 0).name, readingName({ step: 29, alter: 1 }), ALL_LESSONS[0].title, chordLabel(parseChord('Lam'))]));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', cwd: fileURLToPath(new URL('..', import.meta.url)) });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), ['E major', ['E', 'G♯', 'B'], 'C/E', 'B♭ minor', 'G major', 'D♯', 'The C scale, right hand', 'Am']);
 });
 
 for (const [name, fn] of queue) {

@@ -3,13 +3,14 @@
 //   NOTE_doigté:durée, accords avec « + », silences « R », barres de mesure « | ».
 // Les doigtés (1 = pouce … 5 = auriculaire) suivent des positions simples de cinq doigts,
 // avec les déplacements de main placés sur les notes longues ou entre les phrases.
+import { tr } from './i18n.js';
 
 export const AIRS = [
   {
     id: 'mary-petit-agneau', time: [4, 4], sf: 1,
-    title: 'Mary avait un petit agneau',
-    composer: 'Traditionnel',
-    note: 'Main droite en position de sol',
+    title: tr('Mary avait un petit agneau'),
+    composer: tr('Traditionnel'),
+    note: tr('Main droite en position de sol'),
     level: 1,
     beat: 0.5,
     meter: 4,
@@ -21,8 +22,8 @@ export const AIRS = [
   },
   {
     id: 'pont-de-londres', time: [4, 4], sf: 0,
-    title: 'Le pont de Londres',
-    composer: 'Traditionnel anglais',
+    title: tr('Le pont de Londres'),
+    composer: tr('Traditionnel anglais'),
     level: 1,
     beat: 0.5,
     meter: 4,
@@ -37,8 +38,8 @@ export const AIRS = [
   },
   {
     id: 'rame-doucement', time: [6, 8], sf: 0,
-    title: 'Rame, rame doucement (Row, Row, Row Your Boat)',
-    composer: 'Traditionnel',
+    title: tr('Rame, rame doucement (Row, Row, Row Your Boat)'),
+    composer: tr('Traditionnel'),
     level: 1,
     beat: 0.45,
     meter: 3,
@@ -54,9 +55,9 @@ export const AIRS = [
   },
   {
     id: 'ferme-mathurin', time: [4, 4], sf: -1,
-    title: 'Dans la ferme de Mathurin',
-    composer: 'Traditionnel',
-    note: 'Air de « Old MacDonald »',
+    title: tr('Dans la ferme de Mathurin'),
+    composer: tr('Traditionnel'),
+    note: tr('Air de « Old MacDonald »'),
     level: 1,
     beat: 0.45,
     meter: 4,
@@ -71,9 +72,9 @@ export const AIRS = [
   },
   {
     id: 'vive-le-vent', time: [4, 4], sf: 1,
-    title: 'Vive le vent (Jingle Bells)',
+    title: tr('Vive le vent (Jingle Bells)'),
     composer: 'J. Pierpont',
-    note: 'Refrain',
+    note: tr('Refrain'),
     level: 1,
     beat: 0.45,
     meter: 4,
@@ -92,9 +93,9 @@ export const AIRS = [
   },
   {
     id: 'largo-nouveau-monde', time: [4, 4], sf: 2,
-    title: 'Largo de la Symphonie du Nouveau Monde',
+    title: tr('Largo de la Symphonie du Nouveau Monde'),
     composer: 'A. Dvořák',
-    note: 'Thème du 2e mouvement, arrangement simplifié',
+    note: tr('Thème du 2e mouvement, arrangement simplifié'),
     level: 1,
     beat: 0.8,
     meter: 4,
@@ -110,8 +111,8 @@ export const AIRS = [
   {
     id: 'amazing-grace', time: [3, 4], sf: 1,
     title: 'Amazing Grace',
-    composer: 'Traditionnel américain',
-    note: 'Mélodie « New Britain »',
+    composer: tr('Traditionnel américain'),
+    note: tr('Mélodie « New Britain »'),
     level: 1,
     beat: 0.55,
     meter: 3,
@@ -133,9 +134,9 @@ export const AIRS = [
   },
   {
     id: 'berceuse-brahms', time: [3, 4], sf: -1,
-    title: 'Berceuse',
+    title: tr('Berceuse'),
     composer: 'J. Brahms',
-    note: 'Wiegenlied, op. 49 n° 4 ; arrangement simplifié',
+    note: tr('Wiegenlied, op. 49 n° 4 ; arrangement simplifié'),
     level: 1,
     beat: 0.55,
     meter: 3,
@@ -157,9 +158,9 @@ export const AIRS = [
   },
   {
     id: 'au-revoir', time: [4, 4], sf: -1,
-    title: 'Ce n’est qu’un au revoir',
-    composer: 'Traditionnel écossais',
-    note: 'Air de « Auld Lang Syne »',
+    title: tr('Ce n’est qu’un au revoir'),
+    composer: tr('Traditionnel écossais'),
+    note: tr('Air de « Auld Lang Syne »'),
     level: 1,
     beat: 0.55,
     meter: 4,
@@ -179,7 +180,7 @@ export const AIRS = [
   },
   {
     id: 'douce-nuit', time: [6, 8], sf: 0,
-    title: 'Douce nuit',
+    title: tr('Douce nuit'),
     composer: 'F. X. Gruber',
     level: 2,
     beat: 0.5,
@@ -201,7 +202,7 @@ export const AIRS = [
   {
     id: 'greensleeves', time: [3, 4], sf: 0,
     title: 'Greensleeves',
-    composer: 'Traditionnel anglais',
+    composer: tr('Traditionnel anglais'),
     level: 2,
     beat: 0.45,
     meter: 3,
@@ -234,9 +235,9 @@ export const AIRS = [
   },
   {
     id: 'roi-de-la-montagne', time: [4, 4], sf: 0,
-    title: 'Dans l’antre du roi de la montagne (thème)',
+    title: tr('Dans l’antre du roi de la montagne (thème)'),
     composer: 'E. Grieg',
-    note: 'Peer Gynt, thème',
+    note: tr('Peer Gynt, thème'),
     level: 2,
     beat: 0.45,
     meter: 4,
@@ -253,9 +254,9 @@ export const AIRS = [
   },
   {
     id: 'canon-pachelbel', time: [4, 4], sf: 2,
-    title: 'Canon en ré',
+    title: tr('Canon en ré'),
     composer: 'J. Pachelbel',
-    note: 'Thème simplifié',
+    note: tr('Thème simplifié'),
     level: 2,
     beat: 0.6,
     meter: 4,
@@ -272,8 +273,8 @@ export const AIRS = [
   },
   {
     id: 'korobeiniki', time: [4, 4], sf: 0,
-    title: 'Korobeïniki (Les colporteurs)',
-    composer: 'Traditionnel russe',
+    title: tr('Korobeïniki (Les colporteurs)'),
+    composer: tr('Traditionnel russe'),
     level: 2,
     beat: 0.45,
     meter: 4,

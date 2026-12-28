@@ -3,8 +3,9 @@
 // Modèle : { title, bpm, staves, pickup, measures: [{ num, den, fifths, len,
 //            staves: [[{ t, d, rest, notes: [{ midi, finger?, tieStart? }] }]] }] }
 // t et d en noires depuis le début de la mesure.
+import { tr } from './i18n.js';
 
-const STAFF_NAMES = ['Main droite', 'Main gauche'];
+const STAFF_NAMES = [tr('Main droite'), tr('Main gauche')];
 
 /**
  * Notes (en secondes) par portée, carte des tempos, mesures et armures.
@@ -15,7 +16,7 @@ export function modelToSong(model, { bpm: forced } = {}) {
   const spb = 60 / bpm;
   const nStaves = Math.max(1, model.staves || Math.max(...model.measures.map((m) => m.staves.length)));
   const parts = Array.from({ length: nStaves }, (_, k) => ({
-    name: nStaves === 2 ? STAFF_NAMES[k] : nStaves === 1 ? 'Piano' : `Portée ${k + 1}`,
+    name: nStaves === 2 ? STAFF_NAMES[k] : nStaves === 1 ? 'Piano' : tr`Portée ${k + 1}`,
     program: 0,
     instrument: 'Piano',
     notes: [],
@@ -60,7 +61,7 @@ export function modelToSong(model, { bpm: forced } = {}) {
     for (const n of p.notes) delete n.endBeat;
   }
   const used = parts.filter((p) => p.notes.length);
-  if (!used.length) throw new Error('Aucune note n’a été trouvée sur cette partition.');
+  if (!used.length) throw new Error(tr('Aucune note n’a été trouvée sur cette partition.'));
   return {
     parts: used,
     meta: { tempo: [{ beat: 0, sec: 0, spb }], time, key, pickup: model.pickup || 0 },

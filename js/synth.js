@@ -1,5 +1,6 @@
 // Petit synthétiseur intégré (Web Audio) pour entendre l'accompagnement
 // et les notes jouées sans le piano (clavier d'ordinateur, écran tactile).
+import { tr } from './i18n.js';
 
 const voiceKey = (midi, instrument) => `${instrument}|${midi}`;
 const pianoDecay = (midi) => 4.5 - ((midi - 21) / 87) * 3.5;
@@ -43,7 +44,7 @@ export class Synth {
     this.samplesLoading = Promise.all(
       SAMPLE_NAMES.map(async (name, i) => {
         const res = await fetch(SAMPLE_FILES[i]);
-        if (!res.ok) throw new Error(`Son introuvable : ${name}`);
+        if (!res.ok) throw new Error(tr`Son introuvable : ${name}`);
         const data = await res.arrayBuffer();
         const buffer = await new Promise((ok, ko) => ctx.decodeAudioData(data, ok, ko));
         return { midi: sampleMidi(name), buffer };

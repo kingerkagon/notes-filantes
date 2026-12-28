@@ -1,5 +1,6 @@
 // Comparaison de votre jeu avec le modèle : notes à temps, en avance, en retard, oubliées, fausses,
 // tendance générale et mesures à retravailler.
+import { tr } from './i18n.js';
 
 export const ON_TIME = 0.08; // écart toléré (s) pour une note « à temps »
 const MATCH_WINDOW = 0.35; // au-delà, une note jouée ne correspond plus à la note attendue
@@ -84,11 +85,11 @@ export function timingAdvice(summary) {
   const ms = Math.round(Math.abs(summary.medianDt) * 1000);
   const played = summary.ok + summary.early + summary.late;
   if (played < 4) return '';
-  if (summary.early + summary.late <= played * 0.15) return 'Rythme régulier : la grande majorité des notes tombent à temps.';
-  if (summary.medianDt > 0.05) return `Vous avez tendance à jouer en retard (${ms} ms en moyenne) : anticipez un peu, en écoutant le métronome.`;
-  if (summary.medianDt < -0.05) return `Vous avez tendance à jouer en avance (${ms} ms en moyenne) : ne précipitez pas, laissez venir les notes.`;
-  if (summary.spread > 0.09) return 'Pas de retard ni d’avance en moyenne, mais un rythme irrégulier : travaillez au métronome, plus lentement.';
-  return 'Quelques notes décalées, mais pas de tendance générale.';
+  if (summary.early + summary.late <= played * 0.15) return tr('Rythme régulier : la grande majorité des notes tombent à temps.');
+  if (summary.medianDt > 0.05) return tr`Vous avez tendance à jouer en retard (${ms} ms en moyenne) : anticipez un peu, en écoutant le métronome.`;
+  if (summary.medianDt < -0.05) return tr`Vous avez tendance à jouer en avance (${ms} ms en moyenne) : ne précipitez pas, laissez venir les notes.`;
+  if (summary.spread > 0.09) return tr('Pas de retard ni d’avance en moyenne, mais un rythme irrégulier : travaillez au métronome, plus lentement.');
+  return tr('Quelques notes décalées, mais pas de tendance générale.');
 }
 
 // Morceau « révision » : vos notes jouées, colorées selon le résultat, et le modèle en contour

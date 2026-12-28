@@ -1,6 +1,7 @@
 // Micro : amène le son du piano jusqu'au moteur d'écoute (js/listen.js). Rien n'est enregistré ni envoyé.
 
 import { PianoEar } from './listen.js';
+import { tr } from './i18n.js';
 
 const WORKLET = `registerProcessor('ecoute', class extends AudioWorkletProcessor {
   constructor() { super(); this.block = new Float32Array(1024); this.n = 0; }
@@ -15,9 +16,9 @@ const WORKLET = `registerProcessor('ecoute', class extends AudioWorkletProcessor
 });`;
 
 const MESSAGES = {
-  NotAllowedError: 'Le micro est refusé. Autorisez-le pour Notes Filantes dans les réglages du navigateur ou du téléphone.',
-  NotFoundError: 'Aucun micro trouvé sur cet appareil.',
-  NotReadableError: 'Le micro est déjà utilisé par une autre application.',
+  NotAllowedError: tr('Le micro est refusé. Autorisez-le pour Notes Filantes dans les réglages du navigateur ou du téléphone.'),
+  NotFoundError: tr('Aucun micro trouvé sur cet appareil.'),
+  NotReadableError: tr('Le micro est déjà utilisé par une autre application.'),
 };
 
 export class MicInput {
@@ -39,7 +40,7 @@ export class MicInput {
 
   async start() {
     if (this.on || this.starting) return;
-    if (!this.supported) throw new Error('Le micro n’est pas disponible dans ce navigateur.');
+    if (!this.supported) throw new Error(tr('Le micro n’est pas disponible dans ce navigateur.'));
     this.starting = true;
     try {
       // Sans les traitements prévus pour la voix : ils effacent les notes tenues
@@ -79,7 +80,7 @@ export class MicInput {
       this.on = true;
     } catch (e) {
       this.release();
-      throw new Error(MESSAGES[e.name] || 'Impossible d’ouvrir le micro.', { cause: e });
+      throw new Error(MESSAGES[e.name] || tr('Impossible d’ouvrir le micro.'), { cause: e });
     } finally {
       this.starting = false;
       this.onChange();

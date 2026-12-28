@@ -1,12 +1,13 @@
 // Entraînement à la lecture de notes : une note s'affiche sur la portée, on la joue (ou on donne son nom).
 import { LETTERS } from './score.js';
+import { tr } from './i18n.js';
 
 const NATURAL = [0, 2, 4, 5, 7, 9, 11];
 
 export const READING_LEVELS = {
-  1: 'Notes dans la portée',
-  2: 'Avec lignes supplémentaires',
-  3: 'Avec dièses et bémols',
+  1: tr('Notes dans la portée'),
+  2: tr('Avec lignes supplémentaires'),
+  3: tr('Avec dièses et bémols'),
 };
 
 // Étendue (positions diatoniques) par clé et niveau. Do central = 28.

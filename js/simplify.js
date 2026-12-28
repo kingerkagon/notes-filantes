@@ -7,12 +7,13 @@
 //   3 = très simple : mélodie sans les notes rapides, une ou deux basses par mesure
 
 import { buildBars, beatAt } from './score.js';
+import { tr } from './i18n.js';
 
 export const SIMPLE_LEVELS = [
-  { name: 'Original', hint: 'Toutes les notes' },
-  { name: 'Allégée', hint: 'Deux notes au plus par main, sans les ornements' },
-  { name: 'Simple', hint: 'La mélodie seule à droite, une note par temps à gauche' },
-  { name: 'Très simple', hint: 'Mélodie sans les notes rapides, quelques basses à gauche' },
+  { name: 'Original', hint: tr('Toutes les notes') },
+  { name: tr('Allégée'), hint: tr('Deux notes au plus par main, sans les ornements') },
+  { name: 'Simple', hint: tr('La mélodie seule à droite, une note par temps à gauche') },
+  { name: tr('Très simple'), hint: tr('Mélodie sans les notes rapides, quelques basses à gauche') },
 ];
 
 const CHORD_GAP = 0.04;

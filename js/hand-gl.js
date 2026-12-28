@@ -1,13 +1,14 @@
 // Rendu 3D des mains (WebGL, sans bibliothèque) : modèle articulé, ombres douces, peau mate.
 
 import { makeRig, solveHand, BONES, WRIST, FOREARM, KEY } from './hand-pose.js';
+import { tr } from './i18n.js';
 
 export const SKINS = {
-  light: { label: 'Claire', skin: [0.9, 0.72, 0.62], blood: [0.86, 0.5, 0.44] },
-  golden: { label: 'Dorée', skin: [0.8, 0.625, 0.52], blood: [0.74, 0.45, 0.39] },
-  olive: { label: 'Mate', skin: [0.68, 0.48, 0.36], blood: [0.6, 0.34, 0.26] },
-  brown: { label: 'Brune', skin: [0.48, 0.315, 0.23], blood: [0.42, 0.23, 0.17] },
-  dark: { label: 'Foncée', skin: [0.32, 0.205, 0.155], blood: [0.3, 0.16, 0.12] },
+  light: { label: tr('Claire'), skin: [0.9, 0.72, 0.62], blood: [0.86, 0.5, 0.44] },
+  golden: { label: tr('Dorée'), skin: [0.8, 0.625, 0.52], blood: [0.74, 0.45, 0.39] },
+  olive: { label: tr('Mate'), skin: [0.68, 0.48, 0.36], blood: [0.6, 0.34, 0.26] },
+  brown: { label: tr('Brune'), skin: [0.48, 0.315, 0.23], blood: [0.42, 0.23, 0.17] },
+  dark: { label: tr('Foncée'), skin: [0.32, 0.205, 0.155], blood: [0.3, 0.16, 0.12] },
 };
 
 const SLEEVE = [0.215, 0.225, 0.27]; // pull gris foncé

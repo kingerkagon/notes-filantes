@@ -3,6 +3,7 @@
 // par un logiciel (Sibelius, Finale, MuseScore, Dorico…), où les notes sont des caractères
 // d'une police musicale et les portées des traits.
 // Les coordonnées rendues ont l'origine en haut à gauche de la page (y vers le bas), en points.
+import { tr } from './i18n.js';
 
 const WS = new Set([0, 9, 10, 12, 13, 32]);
 const DELIM = new Set([...'()<>[]{}/%'].map((c) => c.charCodeAt(0)));
@@ -203,7 +204,7 @@ export class PdfDocument {
 
   static async open(buffer, inflate) {
     const doc = new PdfDocument(new Uint8Array(buffer), inflate);
-    if (latin1(doc.b, 0, 1024).indexOf('%PDF') < 0) throw new Error('Ce fichier n’est pas un PDF.');
+    if (latin1(doc.b, 0, 1024).indexOf('%PDF') < 0) throw new Error(tr('Ce fichier n’est pas un PDF.'));
     await doc.scan();
     return doc;
   }
@@ -284,7 +285,7 @@ export class PdfDocument {
       } else if (name === 'ASCIIHexDecode' || name === 'AHx') {
         data = new Lexer(Uint8Array.from([60, ...data, 62]), 0).hexString();
       } else if (name === 'ASCII85Decode' || name === 'A85') data = ascii85(data);
-      else throw Object.assign(new Error(`Filtre PDF non pris en charge : ${name}`), { unsupported: true });
+      else throw Object.assign(new Error(tr`Filtre PDF non pris en charge : ${name}`), { unsupported: true });
     }
     return data;
   }

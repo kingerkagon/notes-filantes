@@ -138,7 +138,7 @@ public class PianoPlugin extends Plugin {
     public void connect(PluginCall call) {
         main.post(() -> {
             if (!getContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_MIDI)) {
-                call.reject("Cet appareil ne gère pas le MIDI.");
+                call.reject(text(R.string.no_midi));
                 return;
             }
             if (!started) {
@@ -253,8 +253,8 @@ public class PianoPlugin extends Plugin {
         if (getPermissionState(recent ? "bluetooth" : "location") == PermissionState.GRANTED) checkBluetooth(call);
         else call.reject(
             recent
-                ? "Autorisez « Appareils à proximité » pour Rainote dans les réglages du téléphone."
-                : "Avant Android 12, le système exige l’autorisation « Position » pour chercher un piano Bluetooth."
+                ? text(R.string.need_nearby)
+                : text(R.string.need_location)
         );
     }
 
@@ -266,7 +266,7 @@ public class PianoPlugin extends Plugin {
     private void checkBluetooth(PluginCall call) {
         BluetoothAdapter adapter = adapter();
         if (adapter == null || !started) {
-            call.reject("Le Bluetooth n’est pas disponible sur cet appareil.");
+            call.reject(text(R.string.no_bluetooth));
         } else if (!adapter.isEnabled()) {
             startActivityForResult(call, new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), "onBluetoothEnabled");
         } else {
@@ -290,12 +290,12 @@ public class PianoPlugin extends Plugin {
         }
         LocationManager location = (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !LocationManagerCompat.isLocationEnabled(location)) {
-            call.reject("Activez la localisation du téléphone : avant Android 12, elle est nécessaire pour chercher un piano Bluetooth.");
+            call.reject(text(R.string.location_off));
             return;
         }
         BluetoothLeScanner scanner = adapter().getBluetoothLeScanner();
         if (scanner == null) {
-            call.reject("Le Bluetooth est éteint.");
+            call.reject(text(R.string.bluetooth_off));
             return;
         }
         List<BluetoothDevice> found = new ArrayList<>();
@@ -310,12 +310,12 @@ public class PianoPlugin extends Plugin {
                 if (!piano || found.contains(r.getDevice())) return;
                 found.add(r.getDevice());
                 names.add(name == null ? "Piano" : name);
-                if (bleDialog != null) bleDialog.setTitle("Choisissez votre piano");
+                if (bleDialog != null) bleDialog.setTitle(text(R.string.choose_piano));
             }
 
             @Override
             public void onScanFailed(int error) {
-                if (bleDialog != null) bleDialog.setTitle("Recherche impossible (erreur " + error + ")");
+                if (bleDialog != null) bleDialog.setTitle(getContext().getString(R.string.search_failed, error));
             }
         };
         Runnable stop = () -> {
@@ -327,13 +327,13 @@ public class PianoPlugin extends Plugin {
         };
         Runnable timeout = () -> {
             stop.run();
-            if (bleDialog != null && found.isEmpty()) bleDialog.setTitle("Aucun piano trouvé");
+            if (bleDialog != null && found.isEmpty()) bleDialog.setTitle(text(R.string.no_piano_found));
         };
         int[] chosen = { -1 };
         bleDialog = new AlertDialog.Builder(getActivity(), android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Recherche du piano…")
+            .setTitle(text(R.string.searching))
             .setAdapter(names, (d, which) -> chosen[0] = which)
-            .setNegativeButton("Annuler", null)
+            .setNegativeButton(text(R.string.cancel), null)
             .setOnDismissListener((d) -> {
                 bleDialog = null;
                 main.removeCallbacks(timeout);
@@ -347,7 +347,7 @@ public class PianoPlugin extends Plugin {
                     if (ok) {
                         blePiano = found.get(chosen[0]);
                         call.resolve(new JSObject().put("connected", true));
-                    } else call.reject("le piano ne répond pas");
+                    } else call.reject(text(R.string.no_answer));
                 });
             })
             .create();
@@ -478,7 +478,7 @@ public class PianoPlugin extends Plugin {
         try {
             pendingSave = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
         } catch (IllegalArgumentException e) {
-            call.reject("Fichier illisible.");
+            call.reject(text(R.string.unreadable_file));
             return;
         }
         // Android garde les paramètres de l'appel pendant le choix du dossier : trop gros, ils feraient planter l'appli
@@ -501,7 +501,7 @@ public class PianoPlugin extends Plugin {
             return;
         }
         if (bytes == null) {
-            call.reject("Enregistrement interrompu.");
+            call.reject(text(R.string.save_interrupted));
             return;
         }
         io.execute(() -> {
@@ -510,7 +510,7 @@ public class PianoPlugin extends Plugin {
                 out.write(bytes);
                 call.resolve(new JSObject().put("saved", true));
             } catch (IOException | RuntimeException e) {
-                call.reject("Enregistrement impossible.", e instanceof Exception ? (Exception) e : null);
+                call.reject(text(R.string.save_failed), e instanceof Exception ? (Exception) e : null);
             }
         });
     }
@@ -621,5 +621,10 @@ public class PianoPlugin extends Plugin {
         for (Conn c : conns.values()) close(c);
         conns.clear();
         io.shutdown();
+    }
+
+    // Textes dans la langue du téléphone : res/values (anglais) et res/values-fr
+    private String text(int id) {
+        return getContext().getString(id);
     }
 }

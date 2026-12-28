@@ -3,6 +3,7 @@
 // l'orthographe exacte des notes, la portée de chaque note, les doigtés et les nuances.
 import { secAt } from './score.js';
 import { markVelocity } from './dynamics.js';
+import { tr } from './i18n.js';
 
 // --- Petit analyseur XML (suffisant pour MusicXML, sans dépendance) ---
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -114,7 +115,7 @@ export async function unzipMxl(buffer, inflate = inflateRaw) {
       break;
     }
   }
-  if (eocd < 0) throw new Error('Archive .mxl illisible.');
+  if (eocd < 0) throw new Error(tr('Archive .mxl illisible.'));
   const count = view.getUint16(eocd + 10, true);
   let p = view.getUint32(eocd + 16, true);
   const files = new Map();
@@ -137,14 +138,14 @@ export async function unzipMxl(buffer, inflate = inflateRaw) {
     const raw = bytes.subarray(start, start + f.size);
     if (f.method === 0) return utf8(raw);
     if (f.method === 8) return utf8(await inflate(raw));
-    throw new Error('Compression .mxl non prise en charge.');
+    throw new Error(tr('Compression .mxl non prise en charge.'));
   };
   let path = null;
   const container = await read('META-INF/container.xml');
   if (container) path = kid(kid(parseXml(container).children[0], 'rootfiles'), 'rootfile')?.attrs['full-path'] || null;
   if (!path) path = [...files.keys()].find((n) => !n.startsWith('META-INF') && /\.(xml|musicxml)$/i.test(n));
   const xml = path && (await read(path));
-  if (!xml) throw new Error('Aucune partition trouvée dans cette archive .mxl.');
+  if (!xml) throw new Error(tr('Aucune partition trouvée dans cette archive .mxl.'));
   return xml;
 }
 
@@ -160,8 +161,8 @@ export function parseMusicXml(text) {
   const doc = parseXml(text);
   const score = doc.children.find((c) => c.name === 'score-partwise');
   if (!score) {
-    if (doc.children.some((c) => c.name === 'score-timewise')) throw new Error('Format MusicXML « timewise » non pris en charge : exportez la partition en MusicXML standard.');
-    throw new Error('Ce fichier n’est pas une partition MusicXML.');
+    if (doc.children.some((c) => c.name === 'score-timewise')) throw new Error(tr('Format MusicXML « timewise » non pris en charge : exportez la partition en MusicXML standard.'));
+    throw new Error(tr('Ce fichier n’est pas une partition MusicXML.'));
   }
   const title = txt(kid(score, 'work'), 'work-title') || txt(score, 'movement-title') || null;
 
@@ -169,7 +170,7 @@ export function parseMusicXml(text) {
   const info = new Map();
   for (const sp of kids(kid(score, 'part-list'), 'score-part')) {
     const prog = num(kid(sp, 'midi-instrument'), 'midi-program', 1);
-    info.set(sp.attrs.id, { name: txt(sp, 'part-name') || 'Partie', program: Math.max(0, prog - 1) });
+    info.set(sp.attrs.id, { name: txt(sp, 'part-name') || tr('Partie'), program: Math.max(0, prog - 1) });
   }
 
   const tempos = []; // { beat, qpm }
@@ -179,7 +180,7 @@ export function parseMusicXml(text) {
   const outParts = [];
 
   kids(score, 'part').forEach((part, pi) => {
-    const pInfo = info.get(part.attrs.id) || { name: `Partie ${pi + 1}`, program: 0 };
+    const pInfo = info.get(part.attrs.id) || { name: tr`Partie ${pi + 1}`, program: 0 };
     let divisions = 1;
     let staves = 1;
     const clefs = { 1: 'treble', 2: 'bass' };
@@ -350,7 +351,7 @@ export function parseMusicXml(text) {
       let hint = null;
       if (pianoIdx >= 0) hint = i === pianoIdx ? (staff === 1 ? 'R' : staff === 2 ? 'L' : 'A') : 'A';
       parts.push({
-        name: p.staves > 1 ? `${p.info.name} — ${staff === 1 ? 'portée du haut' : staff === 2 ? 'portée du bas' : `portée ${staff}`}` : p.info.name,
+        name: p.staves > 1 ? `${p.info.name} — ${staff === 1 ? tr('portée du haut') : staff === 2 ? tr('portée du bas') : tr`portée ${staff}`}` : p.info.name,
         program: p.info.program,
         instrument: p.staves > 1 ? 'Piano' : p.info.name,
         hint,
@@ -372,6 +373,6 @@ export function parseMusicXml(text) {
       });
     }
   });
-  if (!parts.some((p) => p.notes.length)) throw new Error('Cette partition ne contient aucune note.');
+  if (!parts.some((p) => p.notes.length)) throw new Error(tr('Cette partition ne contient aucune note.'));
   return { parts: parts.filter((p) => p.notes.length), meta, title };
 }

@@ -4,6 +4,7 @@
 // Données « meta » communes à tous les morceaux :
 //   { tempo: [{ beat, sec, spb }], time: [{ beat, num, den }], key: [{ beat, sf, minor }], pickup? }
 // beat = temps en noires depuis le début ; spb = secondes par noire ; sf = nombre de dièses (>0) ou bémols (<0).
+import { tr } from './i18n.js';
 
 const EPS = 1e-6;
 
@@ -29,7 +30,7 @@ export function secAt(meta, beat) {
 // --- Hauteurs ---
 // Lettres : 0 = Do (C), 1 = Ré, 2 = Mi, 3 = Fa, 4 = Sol, 5 = La, 6 = Si
 const NATURAL = [0, 2, 4, 5, 7, 9, 11];
-export const LETTERS = ['Do', 'Ré', 'Mi', 'Fa', 'Sol', 'La', 'Si'];
+export const LETTERS = [tr('Do'), tr('Ré'), tr('Mi'), tr('Fa'), tr('Sol'), tr('La'), tr('Si')];
 const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // Fa Do Sol Ré La Mi Si
 const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // Si Mi La Ré Sol Do Fa
 

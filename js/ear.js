@@ -1,43 +1,44 @@
 // Oreille musicale : reconnaître des intervalles et des accords, rejouer une courte mélodie.
 import { QUALITIES, midiLabel, pcOf } from './theory.js';
+import { tr } from './i18n.js';
 
 export const INTERVALS = [
-  { semi: 1, name: 'Seconde mineure', short: '2de m', song: 'le thème des Dents de la mer' },
-  { semi: 2, name: 'Seconde majeure', short: '2de M', song: 'Frère Jacques (« Frè-re »)' },
-  { semi: 3, name: 'Tierce mineure', short: '3ce m', song: 'Smoke on the Water' },
-  { semi: 4, name: 'Tierce majeure', short: '3ce M', song: 'Oh When the Saints' },
-  { semi: 5, name: 'Quarte juste', short: '4te', song: 'La Marseillaise (« Allons »)' },
-  { semi: 6, name: 'Triton', short: 'Triton', song: 'Maria de West Side Story (« Ma-ri- »)' },
-  { semi: 7, name: 'Quinte juste', short: '5te', song: 'Ah ! vous dirai-je, maman (« vous di- »)' },
-  { semi: 8, name: 'Sixte mineure', short: '6te m', song: null },
-  { semi: 9, name: 'Sixte majeure', short: '6te M', song: 'My Bonnie (« My Bon- »)' },
-  { semi: 10, name: 'Septième mineure', short: '7e m', song: 'le thème de Star Trek' },
-  { semi: 11, name: 'Septième majeure', short: '7e M', song: null },
-  { semi: 12, name: 'Octave', short: 'Octave', song: 'Over the Rainbow (« Some-where »)' },
+  { semi: 1, name: tr('Seconde mineure'), short: tr('2de m'), song: tr('le thème des Dents de la mer') },
+  { semi: 2, name: tr('Seconde majeure'), short: tr('2de M'), song: tr('Frère Jacques (« Frè-re »)') },
+  { semi: 3, name: tr('Tierce mineure'), short: tr('3ce m'), song: 'Smoke on the Water' },
+  { semi: 4, name: tr('Tierce majeure'), short: tr('3ce M'), song: 'Oh When the Saints' },
+  { semi: 5, name: tr('Quarte juste'), short: tr('4te'), song: tr('La Marseillaise (« Allons »)') },
+  { semi: 6, name: tr('Triton'), short: tr('Triton'), song: tr('Maria de West Side Story (« Ma-ri- »)') },
+  { semi: 7, name: tr('Quinte juste'), short: tr('5te'), song: tr('Ah ! vous dirai-je, maman (« vous di- »)') },
+  { semi: 8, name: tr('Sixte mineure'), short: tr('6te m'), song: null },
+  { semi: 9, name: tr('Sixte majeure'), short: tr('6te M'), song: tr('My Bonnie (« My Bon- »)') },
+  { semi: 10, name: tr('Septième mineure'), short: tr('7e m'), song: tr('le thème de Star Trek') },
+  { semi: 11, name: tr('Septième majeure'), short: tr('7e M'), song: null },
+  { semi: 12, name: 'Octave', short: 'Octave', song: tr('Over the Rainbow (« Some-where »)') },
 ];
 
-export const EAR_MODES = { intervals: 'Intervalles', chords: 'Accords', melody: 'Mélodies' };
+export const EAR_MODES = { intervals: tr('Intervalles'), chords: tr('Accords'), melody: tr('Mélodies') };
 export const EAR_LEVELS = {
   intervals: {
-    1: 'Seconde, tierce majeure, quarte, quinte et octave, en montant',
-    2: 'Tous les intervalles, en montant',
-    3: 'Tous les intervalles, en montant, en descendant ou joués ensemble',
+    1: tr('Seconde, tierce majeure, quarte, quinte et octave, en montant'),
+    2: tr('Tous les intervalles, en montant'),
+    3: tr('Tous les intervalles, en montant, en descendant ou joués ensemble'),
   },
   chords: {
-    1: 'Majeur ou mineur ?',
-    2: 'Majeur, mineur, diminué ou augmenté',
-    3: 'Avec les accords de septième',
+    1: tr('Majeur ou mineur ?'),
+    2: tr('Majeur, mineur, diminué ou augmenté'),
+    3: tr('Avec les accords de septième'),
   },
   melody: {
-    1: '3 notes en do majeur, par notes voisines',
-    2: '4 notes en do majeur, avec de petits sauts',
-    3: '5 notes, en majeur ou en mineur, avec des sauts',
+    1: tr('3 notes en do majeur, par notes voisines'),
+    2: tr('4 notes en do majeur, avec de petits sauts'),
+    3: tr('5 notes, en majeur ou en mineur, avec des sauts'),
   },
 };
 
 const LEVEL_INTERVALS = { 1: [2, 4, 5, 7, 12], 2: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 3: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] };
 const LEVEL_CHORDS = { 1: ['maj', 'min'], 2: ['maj', 'min', 'dim', 'aug'], 3: ['maj', 'min', 'dim', 'aug', 'dom7', 'maj7', 'min7'] };
-const CHORD_LABEL = { maj: 'Majeur', min: 'Mineur', dim: 'Diminué', aug: 'Augmenté', dom7: '7', maj7: 'Majeur 7', min7: 'Mineur 7' };
+const CHORD_LABEL = { maj: tr('Majeur'), min: tr('Mineur'), dim: tr('Diminué'), aug: tr('Augmenté'), dom7: '7', maj7: tr('Majeur 7'), min7: tr('Mineur 7') };
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
 const MINOR = [0, 2, 3, 5, 7, 8, 11];
 
@@ -90,8 +91,8 @@ export class EarTrainer {
     return {
       kind: 'interval',
       answer: semi,
-      prompt: 'Quel intervalle ?',
-      sub: dir === 'up' ? 'Deux notes, en montant' : dir === 'down' ? 'Deux notes, en descendant' : 'Deux notes jouées ensemble',
+      prompt: tr('Quel intervalle ?'),
+      sub: dir === 'up' ? tr('Deux notes, en montant') : dir === 'down' ? tr('Deux notes, en descendant') : tr('Deux notes jouées ensemble'),
       input: 'choice',
       choices: LEVEL_INTERVALS[this.level].map((s) => ({ id: s, label: INTERVALS[s - 1].short, title: INTERVALS[s - 1].name })),
       play,
@@ -108,8 +109,8 @@ export class EarTrainer {
     return {
       kind: 'chord',
       answer: quality,
-      prompt: 'Quel accord ?',
-      sub: 'Joué note par note, puis plaqué',
+      prompt: tr('Quel accord ?'),
+      sub: tr('Joué note par note, puis plaqué'),
       input: 'choice',
       choices: LEVEL_CHORDS[this.level].map((k) => ({ id: k, label: CHORD_LABEL[k] })),
       play: [...arp, ...midis.map((m) => ({ midi: m, t: blockAt, d: 1.6 }))],
@@ -137,8 +138,8 @@ export class EarTrainer {
     return {
       kind: 'melody',
       answer: notes.join(','),
-      prompt: 'Rejouez la mélodie',
-      sub: `${n} notes · la première est ${midiLabel(notes[0], sf)}`,
+      prompt: tr('Rejouez la mélodie'),
+      sub: tr`${n} notes · la première est ${midiLabel(notes[0], sf)}`,
       input: 'piano',
       choices: null,
       play: notes.map((m, i) => ({ midi: m, t: i * 0.62, d: 0.58 })),
@@ -155,7 +156,7 @@ export class EarTrainer {
       this.bestStreak = Math.max(this.bestStreak, this.streak);
     } else {
       this.streak = 0;
-      const key = this.q.kind === 'interval' ? INTERVALS[this.q.answer - 1].name : this.q.kind === 'chord' ? CHORD_LABEL[this.q.answer] : 'Mélodies';
+      const key = this.q.kind === 'interval' ? INTERVALS[this.q.answer - 1].name : this.q.kind === 'chord' ? CHORD_LABEL[this.q.answer] : tr('Mélodies');
       this.misses.set(key, (this.misses.get(key) || 0) + 1);
     }
     this.index++;
@@ -170,9 +171,9 @@ export class EarTrainer {
     let message;
     if (this.q.kind === 'interval') {
       const it = INTERVALS[this.q.answer - 1];
-      message = correct ? `Oui : ${it.name.toLowerCase()}.` : `Non, c’était une ${it.name.toLowerCase()}.${it.song ? ` Pensez à ${it.song}.` : ''}`;
+      message = correct ? tr`Oui : ${it.name.toLowerCase()}.` : tr`Non, c’était une ${it.name.toLowerCase()}.${it.song ? tr` Pensez à ${it.song}.` : ''}`;
     } else {
-      message = correct ? `Oui : accord ${CHORD_LABEL[this.q.answer].toLowerCase()}.` : `Non, c’était un accord ${CHORD_LABEL[this.q.answer].toLowerCase()}.`;
+      message = correct ? tr`Oui : accord ${CHORD_LABEL[this.q.answer].toLowerCase()}.` : tr`Non, c’était un accord ${CHORD_LABEL[this.q.answer].toLowerCase()}.`;
     }
     return { state: correct ? 'good' : 'wrong', final: true, correct, message };
   }
@@ -184,14 +185,14 @@ export class EarTrainer {
     if (midi !== expected) {
       this.mistakes++;
       const sameName = pcOf(midi) === pcOf(expected);
-      return { state: 'wrong', message: sameName ? 'Bonne note, mais pas à la bonne octave.' : midi > expected ? 'Trop haut.' : 'Trop bas.' };
+      return { state: 'wrong', message: sameName ? tr('Bonne note, mais pas à la bonne octave.') : midi > expected ? tr('Trop haut.') : tr('Trop bas.') };
     }
     this.q.steps[this.pos] = this.q.labels[this.pos];
     this.pos++;
     if (this.pos >= this.q.notes.length) {
       const correct = this.mistakes === 0;
       this.record(correct);
-      return { state: 'good', final: true, correct, step: this.pos - 1, message: correct ? 'Parfait, du premier coup !' : 'Mélodie retrouvée.' };
+      return { state: 'good', final: true, correct, step: this.pos - 1, message: correct ? tr('Parfait, du premier coup !') : tr('Mélodie retrouvée.') };
     }
     return { state: 'progress', step: this.pos - 1 };
   }

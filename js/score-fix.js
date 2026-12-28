@@ -3,17 +3,18 @@
 // Les doigtés suivent les notes (propriété finger).
 
 import { beatAt, secAt, buildBars } from './score.js';
+import { tr } from './i18n.js';
 
 const SAME = 0.02; // écart (s) en dessous duquel deux débuts sont confondus
 
 // Valeurs proposées, en noires
 export const DURATIONS = [
-  { beats: 4, label: 'Ronde' },
-  { beats: 2, label: 'Blanche' },
-  { beats: 1, label: 'Noire' },
-  { beats: 0.5, label: 'Croche' },
-  { beats: 0.25, label: 'Double' },
-  { beats: 0.125, label: 'Triple' },
+  { beats: 4, label: tr('Ronde') },
+  { beats: 2, label: tr('Blanche') },
+  { beats: 1, label: tr('Noire') },
+  { beats: 0.5, label: tr('Croche') },
+  { beats: 0.25, label: tr('Double') },
+  { beats: 0.125, label: tr('Triple') },
 ];
 
 const clone = (parts) => parts.map((p) => ({ ...p, notes: p.notes.map((n) => ({ ...n })) }));
@@ -48,14 +49,14 @@ export function fixNote(partsIn, meta, ref, op) {
   const parts = clone(partsIn);
   const part = parts[ref.part];
   const note = part && findNote(parts, ref);
-  if (!note) throw new Error('Note introuvable : touchez-la de nouveau.');
+  if (!note) throw new Error(tr('Note introuvable : touchez-la de nouveau.'));
   const exists = (p, midi, start) => p.notes.some((n) => n !== note && n.midi === midi && sameStart(n.start, start));
   const sort = (p) => p.notes.sort((a, b) => a.start - b.start || a.midi - b.midi);
 
   if (op.type === 'pitch') {
     const midi = Math.max(21, Math.min(108, op.midi));
     if (midi === note.midi) return { parts, ref };
-    if (exists(part, midi, note.start)) throw new Error('Cette note existe déjà dans l’accord.');
+    if (exists(part, midi, note.start)) throw new Error(tr('Cette note existe déjà dans l’accord.'));
     note.midi = midi;
     sort(part);
     return { parts, ref: { ...ref, midi } };
@@ -63,7 +64,7 @@ export function fixNote(partsIn, meta, ref, op) {
 
   if (op.type === 'add') {
     const midi = Math.max(21, Math.min(108, op.midi));
-    if (midi === note.midi || exists(part, midi, note.start)) throw new Error('Cette note est déjà dans l’accord.');
+    if (midi === note.midi || exists(part, midi, note.start)) throw new Error(tr('Cette note est déjà dans l’accord.'));
     const added = { midi, start: note.start, end: note.end, velocity: note.velocity };
     part.notes.push(added);
     sort(part);
@@ -71,7 +72,7 @@ export function fixNote(partsIn, meta, ref, op) {
   }
 
   if (op.type === 'delete') {
-    if (part.notes.length <= 1) throw new Error('C’est la dernière note de cette piste : elle ne peut pas être supprimée.');
+    if (part.notes.length <= 1) throw new Error(tr('C’est la dernière note de cette piste : elle ne peut pas être supprimée.'));
     part.notes.splice(part.notes.indexOf(note), 1);
     // Sélection suivante : une autre note du même accord, sinon la suivante de la piste
     const next = part.notes.find((n) => sameStart(n.start, note.start)) || part.notes.find((n) => n.start > note.start) || part.notes[part.notes.length - 1];
@@ -81,8 +82,8 @@ export function fixNote(partsIn, meta, ref, op) {
   if (op.type === 'part') {
     const to = parts[op.to];
     if (!to || op.to === ref.part) return { parts, ref };
-    if (part.notes.length <= 1) throw new Error('C’est la dernière note de cette piste : elle ne peut pas changer de main.');
-    if (exists(to, note.midi, note.start)) throw new Error('Cette note existe déjà dans l’autre main.');
+    if (part.notes.length <= 1) throw new Error(tr('C’est la dernière note de cette piste : elle ne peut pas changer de main.'));
+    if (exists(to, note.midi, note.start)) throw new Error(tr('Cette note existe déjà dans l’autre main.'));
     part.notes.splice(part.notes.indexOf(note), 1);
     to.notes.push(note);
     sort(to);
@@ -90,7 +91,7 @@ export function fixNote(partsIn, meta, ref, op) {
   }
 
   if (op.type === 'duration') {
-    if (!meta?.tempo?.length) throw new Error('Ce morceau n’a pas de mesures : la durée ne peut pas être changée ici.');
+    if (!meta?.tempo?.length) throw new Error(tr('Ce morceau n’a pas de mesures : la durée ne peut pas être changée ici.'));
     const b0 = beatAt(meta, note.start);
     const oldEnd = beatAt(meta, note.end);
     const v = noteValue(meta, note);
@@ -120,7 +121,7 @@ export function fixNote(partsIn, meta, ref, op) {
     sort(part);
     return { parts, ref };
   }
-  throw new Error(`Correction inconnue : ${op.type}`);
+  throw new Error(tr`Correction inconnue : ${op.type}`);
 }
 
 // Doigtés après réécriture du fichier : rattachés aux notes relues (débuts arrondis au tick près)

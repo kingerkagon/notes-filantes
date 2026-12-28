@@ -11,6 +11,23 @@
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/icon-maskable-512.png">
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Appareil dans une autre langue : la page attend sa traduction (3 s au plus) au lieu de s'afficher d'abord en français
+    (function () {
+      var l = '';
+      try {
+        // L'appli n'existait qu'en français : ceux qui s'en servaient déjà la gardent dans cette langue
+        if (!localStorage.getItem('notes-filantes-langue-vue')) {
+          if (localStorage.getItem('notes-filantes-prefs') && !localStorage.getItem('notes-filantes-langue')) localStorage.setItem('notes-filantes-langue', 'fr');
+          localStorage.setItem('notes-filantes-langue-vue', '1');
+        }
+        l = localStorage.getItem('notes-filantes-langue') || '';
+      } catch (e) { /* stockage indisponible */ }
+      if (/^fr/i.test(l || navigator.language || 'fr')) return;
+      document.documentElement.classList.add('lang-wait');
+      setTimeout(function () { document.documentElement.classList.remove('lang-wait'); }, 3000);
+    })();
+  </script>
 </head>
 <body>
   <main class="stage" id="stage">
@@ -47,7 +64,7 @@
         <div class="fix-row">
           <button class="btn small" id="btnFixPrev" title="Note précédente (flèche gauche)">◀</button>
           <button class="btn small" id="btnFixNext" title="Note suivante (flèche droite)">▶</button>
-          <button class="btn small" id="btnFixUndo" disabled>Annuler</button>
+          <button class="btn small" id="btnFixUndo" data-en="Undo" disabled>Annuler</button>
           <button class="btn primary small" id="btnFixDone">Terminé</button>
         </div>
       </div>
@@ -200,7 +217,7 @@
           <h2 id="edTitle"></h2>
         </div>
         <div class="ed-actions">
-          <button class="btn" id="btnEdUndo" disabled>Annuler</button>
+          <button class="btn" id="btnEdUndo" data-en="Undo" disabled>Annuler</button>
           <button class="btn" id="btnEdPlay">Écouter</button>
           <button class="btn primary" id="btnEdSave" disabled>Enregistrer</button>
         </div>
@@ -318,7 +335,7 @@
           <button data-tab="mine" class="active">Morceaux</button>
           <button data-tab="course">Parcours</button>
           <button data-tab="catalog">Catalogue</button>
-          <button data-tab="reading">Lecture</button>
+          <button data-tab="reading" data-en="Reading">Lecture</button>
           <button data-tab="drills">Exercices</button>
           <button data-tab="progress">Progrès</button>
         </div>
@@ -342,8 +359,8 @@
           <div class="lib-list setup-box">
             <div class="setup-row"><span>Clé</span>
               <div class="segmented" id="readClefSeg">
-                <button data-clef="treble" class="active">Sol</button>
-                <button data-clef="bass">Fa</button>
+                <button data-clef="treble" class="active" data-en="Treble">Sol</button>
+                <button data-clef="bass" data-en="Bass">Fa</button>
                 <button data-clef="both">Les deux</button>
               </div>
             </div>
@@ -555,7 +572,7 @@
         <button class="btn round" id="btnRestart" aria-label="Recommencer" title="Recommencer" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.7 10.1 1 1 0 1 1 1.9-.5A6 6 0 1 0 8 7.6V9a1 1 0 1 1-2 0V5a1 1 0 0 1 1-1h4a1 1 0 1 1 0 2H9.3A8 8 0 0 1 12 4z"/></svg>
         </button>
-        <button class="btn round rec" id="btnRecord" aria-label="Enregistrer" title="Enregistrer ce que vous jouez">
+        <button class="btn round rec" id="btnRecord" aria-label="Enregistrer ce que vous jouez" title="Enregistrer ce que vous jouez">
           <span class="rec-dot"></span>
         </button>
         <button class="btn round play" id="btnPlay" aria-label="Lecture" disabled>
@@ -869,6 +886,13 @@
 
       <h3>Apparence</h3>
       <div class="group-box">
+        <label class="field-row"><span data-en="Language">Langue / Language</span>
+          <select id="langSelect">
+            <option value="">Automatique (langue de l’appareil)</option>
+            <option value="fr">Français</option>
+            <option value="en">English</option>
+          </select>
+        </label>
         <label class="field-row">Couleur de la main droite
           <select id="colorR"></select>
         </label>
@@ -976,7 +1000,7 @@
 
       <h3>À propos</h3>
       <div class="group-box">
-        <p class="muted small"><a href="confidentialite.html" target="_blank" rel="noopener">Politique de confidentialité</a></p>
+        <p class="muted small"><a href="confidentialite.html" data-href-en="privacy.html" target="_blank" rel="noopener">Politique de confidentialité</a></p>
         <p class="muted small">Notes Filantes est une application indépendante, sans lien avec Yamaha.
           Clavinova est une marque de Yamaha Corporation.</p>
         <details class="help">

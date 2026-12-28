@@ -2,6 +2,7 @@
 // (rien n'est effacé : on ajoute ce qui manque et on garde le meilleur de chaque côté).
 
 import { cleanTitle } from './library.js';
+import { tr } from './i18n.js';
 
 export const BACKUP_APP = 'notes-filantes';
 export const BACKUP_VERSION = 1;
@@ -51,8 +52,8 @@ export function makeBackup(entries, storage, now = new Date()) {
 
 export function readBackup(text) {
   const b = parse(text);
-  if (!b || b.app !== BACKUP_APP || typeof b.version !== 'number') throw new Error('Ce fichier n’est pas une sauvegarde Notes Filantes.');
-  if (b.version > BACKUP_VERSION) throw new Error('Cette sauvegarde vient d’une version plus récente de l’appli : mettez-la à jour.');
+  if (!b || b.app !== BACKUP_APP || typeof b.version !== 'number') throw new Error(tr('Ce fichier n’est pas une sauvegarde Notes Filantes.'));
+  if (b.version > BACKUP_VERSION) throw new Error(tr('Cette sauvegarde vient d’une version plus récente de l’appli : mettez-la à jour.'));
   const library = (Array.isArray(b.library) ? b.library : [])
     .filter((e) => e && typeof e.id === 'string')
     .map((e) => ({ ...e, data: typeof e.data === 'string' ? fromBase64(e.data) : null }));

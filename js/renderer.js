@@ -2,6 +2,7 @@
 
 import { noteName, pcName } from './names.js';
 import { drawHands } from './hands.js';
+import { tr } from './i18n.js';
 
 export { noteName };
 export const isBlack = (m) => [1, 3, 6, 8, 10].includes(m % 12);
@@ -390,8 +391,8 @@ export class Renderer {
     ctx.globalAlpha = 1;
 
     if (s.loop) {
-      this.drawLoopMarker(s.loop.a, s.time, pps, 'Début de la boucle');
-      this.drawLoopMarker(s.loop.b, s.time, pps, 'Fin de la boucle');
+      this.drawLoopMarker(s.loop.a, s.time, pps, tr('Début de la boucle'));
+      this.drawLoopMarker(s.loop.b, s.time, pps, tr('Fin de la boucle'));
     }
   }
 

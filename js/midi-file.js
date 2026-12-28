@@ -1,10 +1,11 @@
 // Lecture des fichiers MIDI standards (.mid, formats 0 et 1).
 // Renvoie une liste de « parties » : une par couple (piste, canal) contenant des notes.
+import { tr } from './i18n.js';
 
 const GM_FAMILIES = [
-  'Piano', 'Percussions chromatiques', 'Orgue', 'Guitare', 'Basse', 'Cordes',
-  'Ensemble', 'Cuivres', 'Anches', 'Flûtes', 'Synthé lead', 'Synthé pad',
-  'Effets synthé', 'Instruments du monde', 'Percussions', 'Effets sonores',
+  'Piano', tr('Percussions chromatiques'), tr('Orgue'), tr('Guitare'), tr('Basse'), tr('Cordes'),
+  'Ensemble', tr('Cuivres'), tr('Anches'), tr('Flûtes'), tr('Synthé lead'), tr('Synthé pad'),
+  tr('Effets synthé'), tr('Instruments du monde'), tr('Percussions'), tr('Effets sonores'),
 ];
 
 export function instrumentFamily(program) {
@@ -104,7 +105,7 @@ function parseTrack(view, start, end, tempos, signatures) {
       pos++;
       if (status < 0xf0) running = status;
     } else {
-      if (!running) throw new Error('Fichier MIDI corrompu (running status).');
+      if (!running) throw new Error(tr('Fichier MIDI corrompu (running status).'));
       status = running;
     }
 
@@ -165,7 +166,7 @@ function parseTrack(view, start, end, tempos, signatures) {
 export function parseMidi(buffer) {
   const view = new DataView(buffer);
   const headerPos = findHeader(view);
-  if (headerPos < 0) throw new Error("Ce fichier n'est pas un fichier MIDI valide.");
+  if (headerPos < 0) throw new Error(tr("Ce fichier n'est pas un fichier MIDI valide."));
 
   let pos = headerPos + 4;
   const headerLen = view.getUint32(pos);
@@ -184,7 +185,7 @@ export function parseMidi(buffer) {
     if (id === 0x4d54726b) tracks.push(parseTrack(view, pos, end, tempos, signatures)); // 'MTrk'
     pos = end;
   }
-  if (!tracks.length) throw new Error('Aucune piste trouvée dans ce fichier MIDI.');
+  if (!tracks.length) throw new Error(tr('Aucune piste trouvée dans ce fichier MIDI.'));
 
   const toSec = makeTickToSeconds(tempos, division);
   const parts = [];
@@ -211,9 +212,9 @@ export function parseMidi(buffer) {
         })
         .sort((a, b) => a.start - b.start || a.midi - b.midi);
       const program = track.programs[channel] ?? 0;
-      const base = track.name || `Piste ${ti + 1}`;
+      const base = track.name || tr`Piste ${ti + 1}`;
       parts.push({
-        name: multi ? `${base} · canal ${channel + 1}` : base,
+        name: multi ? tr`${base} · canal ${channel + 1}` : base,
         program,
         instrument: instrumentFamily(program),
         notes,
@@ -221,7 +222,7 @@ export function parseMidi(buffer) {
     }
   });
 
-  if (!parts.length) throw new Error('Ce fichier MIDI ne contient aucune note jouable.');
+  if (!parts.length) throw new Error(tr('Ce fichier MIDI ne contient aucune note jouable.'));
   return { parts, meta: scoreMeta(tempos, signatures, division) };
 }
 

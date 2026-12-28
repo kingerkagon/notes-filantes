@@ -1,12 +1,13 @@
 // Nuances : de pianissimo à fortissimo, d'après la force de frappe (vélocité MIDI 1–127).
+import { tr } from './i18n.js';
 
 export const DYN = [
-  { mark: 'pp', name: 'pianissimo', label: 'très doux', min: 1, vel: 33 },
-  { mark: 'p', name: 'piano', label: 'doux', min: 40, vel: 48 },
-  { mark: 'mp', name: 'mezzo piano', label: 'moyennement doux', min: 55, vel: 62 },
-  { mark: 'mf', name: 'mezzo forte', label: 'moyennement fort', min: 70, vel: 77 },
-  { mark: 'f', name: 'forte', label: 'fort', min: 85, vel: 92 },
-  { mark: 'ff', name: 'fortissimo', label: 'très fort', min: 100, vel: 110 },
+  { mark: 'pp', name: 'pianissimo', label: tr('très doux'), min: 1, vel: 33 },
+  { mark: 'p', name: 'piano', label: tr('doux'), min: 40, vel: 48 },
+  { mark: 'mp', name: 'mezzo piano', label: tr('moyennement doux'), min: 55, vel: 62 },
+  { mark: 'mf', name: 'mezzo forte', label: tr('moyennement fort'), min: 70, vel: 77 },
+  { mark: 'f', name: 'forte', label: tr('fort'), min: 85, vel: 92 },
+  { mark: 'ff', name: 'fortissimo', label: tr('très fort'), min: 100, vel: 110 },
 ];
 
 export function velocityLevel(v) {
@@ -44,12 +45,12 @@ export function judgeDynamic(target, played) {
   const t = velocityLevel(target);
   const p = velocityLevel(played);
   const diff = p - t;
-  return { target: t, played: p, diff, ok: Math.abs(diff) <= 1, verdict: Math.abs(diff) <= 1 ? 'juste' : diff > 0 ? 'trop fort' : 'trop doux' };
+  return { target: t, played: p, diff, ok: Math.abs(diff) <= 1, verdict: Math.abs(diff) <= 1 ? tr('juste') : diff > 0 ? tr('trop fort') : tr('trop doux') };
 }
 
 export const DYN_LEVELS = {
-  1: 'Trois nuances : piano, mezzo forte, forte',
-  2: 'Les six nuances, de pianissimo à fortissimo',
+  1: tr('Trois nuances : piano, mezzo forte, forte'),
+  2: tr('Les six nuances, de pianissimo à fortissimo'),
 };
 
 // Exercice : jouer une note à la nuance demandée
@@ -82,7 +83,7 @@ export class DynamicsTrainer {
       levels: t.levels,
       prompt: t.mark,
       promptClass: 'dyn',
-      sub: `${d.name[0].toUpperCase()}${d.name.slice(1)} : jouez une note ${d.label}`,
+      sub: tr`${d.name[0].toUpperCase()}${d.name.slice(1)} : jouez une note ${d.label}`,
       input: 'piano',
       meter: true,
       choices: null,
@@ -98,7 +99,7 @@ export class DynamicsTrainer {
     if (!ok) {
       this.mistakes++;
       const lo = Math.min(...this.q.levels);
-      return { state: 'wrong', level, velocity, message: `${level > lo ? 'Trop fort' : 'Trop doux'} : c’était ${played.mark} (${played.name}). Réessayez.` };
+      return { state: 'wrong', level, velocity, message: tr`${level > lo ? tr('Trop fort') : tr('Trop doux')} : c’était ${played.mark} (${played.name}). Réessayez.` };
     }
     const first = this.mistakes === 0;
     if (first) {
@@ -111,7 +112,7 @@ export class DynamicsTrainer {
     }
     this.index++;
     if (this.index >= this.length) this.done = true;
-    return { state: 'good', final: true, correct: first, level, velocity, message: `Bravo : ${played.mark} (vélocité ${velocity}).` };
+    return { state: 'good', final: true, correct: first, level, velocity, message: tr`Bravo : ${played.mark} (vélocité ${velocity}).` };
   }
 
   results() {

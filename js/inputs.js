@@ -2,6 +2,7 @@
 
 import { BleMidiPort, BLE_MIDI_SERVICE } from './ble-midi.js';
 import { native, NativeMidi } from './native.js';
+import { tr, lang } from './i18n.js';
 
 export class MidiConnection {
   constructor({ onNoteOn, onNoteOff, onPedal, onChange, onProgram, onPedalCommand }) {
@@ -45,13 +46,13 @@ export class MidiConnection {
         await this.native.connect();
         this.error = null;
       } catch (e) {
-        this.error = e.message || 'MIDI indisponible sur cet appareil.';
+        this.error = e.message || tr('MIDI indisponible sur cet appareil.');
       }
       this.onChange();
       return;
     }
     if (!this.supported) {
-      this.error = 'MIDI non disponible dans ce navigateur (utilisez Chrome).';
+      this.error = tr('MIDI non disponible dans ce navigateur (utilisez Chrome).');
       this.onChange();
       return;
     }
@@ -64,7 +65,7 @@ export class MidiConnection {
       };
       this.bindInputs();
     } catch (e) {
-      this.error = 'Accès MIDI refusé. Autorisez-le dans les réglages du site.';
+      this.error = tr('Accès MIDI refusé. Autorisez-le dans les réglages du site.');
     }
     this.onChange();
   }
@@ -239,7 +240,7 @@ export class ComputerKeyboard {
 
   // Libellés réels des touches selon la disposition du clavier (ex. AZERTY)
   async labels() {
-    const fallback = { notes: 'Q Z S E D F T G Y H U J K', down: 'W', up: 'X' };
+    const fallback = { notes: tr('Q Z S E D F T G Y H U J K'), down: lang === 'fr' ? 'W' : 'Z', up: 'X' };
     try {
       if (!navigator.keyboard?.getLayoutMap) return fallback;
       const map = await navigator.keyboard.getLayoutMap();
