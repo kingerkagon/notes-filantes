@@ -223,7 +223,10 @@
       <div class="ed-panel" id="edPanel" hidden>
         <div class="ed-group">
           <h3>Mains</h3>
-          <p class="muted small">Toutes les notes au-dessus de la limite vont à la main droite, les autres à la main gauche.</p>
+          <p class="muted small">Calcul automatique : l'appli cherche le jeu le plus facile pour les deux mains. Les notes sélectionnées gardent leur main,
+            et le reste s'y adapte.</p>
+          <div class="ed-row"><button class="btn small" id="btnEdAutoHands">Répartir automatiquement</button></div>
+          <p class="muted small">Ou une limite fixe : notes au-dessus à la main droite, les autres à la main gauche.</p>
           <div class="ed-row"><input type="range" id="edSplit" min="36" max="84" value="60"><span class="ed-val" id="edSplitLabel">Do3</span>
             <button class="btn small" id="btnEdSplit">Séparer</button></div>
         </div>
@@ -630,7 +633,8 @@
   <dialog id="tracksDialog">
     <form method="dialog" class="dialog">
       <h2>Pistes du morceau</h2>
-      <p class="muted">Choisissez quelle piste correspond à chaque main. Les autres peuvent être jouées par l'appli.</p>
+      <p class="muted">Choisissez quelle piste correspond à chaque main. Les autres peuvent être jouées par l'appli.
+        Une piste contient les deux mains ? Laissez l'appli les répartir, ou séparez-les à Do3.</p>
       <div id="tracksList" class="tracks"></div>
       <div class="row end">
         <button class="btn" value="cancel">Annuler</button>
@@ -826,6 +830,13 @@
           <select id="handSkin"></select>
         </label>
         <p class="muted small">Doigtés proposés par l'appli quand la partition n'en donne pas. Corrigez-les avec « Doigtés » : la main s'adapte.</p>
+        <label class="field-row">Mains des nouveaux morceaux
+          <select id="handSplit">
+            <option value="D">Automatique</option>
+            <option value="S">Séparer à Do3</option>
+          </select>
+        </label>
+        <p class="muted small">Pour les fichiers où une seule piste contient les deux mains. Se change aussi morceau par morceau, plus bas.</p>
         <label class="field-row">Taille de la partition en pages
           <select id="pageZoom">
             <option value="0.8">Petite</option>
@@ -855,6 +866,13 @@
       <h3>Morceau en cours</h3>
       <div class="group-box">
         <p class="muted small" id="songToolsHint">Ouvrez un morceau pour régler ses pistes et ses doigtés.</p>
+        <label class="field-row">Répartition des mains
+          <select id="songHandSplit" disabled>
+            <option value="" hidden>Indiquée par les pistes</option>
+            <option value="D">Automatique</option>
+            <option value="S">Séparer à Do3</option>
+          </select>
+        </label>
         <label class="field-row">Son du Clavinova pour ce morceau
           <select id="songPianoVoice" disabled></select>
         </label>

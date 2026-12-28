@@ -62,6 +62,8 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   en respectant ceux de la partition et vos corrections. Pastille blanche = doigté écrit, sombre = proposé
 - **Version simplifiée** : bouton « Simplifier », trois niveaux (accords allégés, mélodie et une basse par temps, mélodie
   sans les notes rapides). Uniquement des notes du morceau, à leur place ; doigtés et record propres à chaque version
+- **Mains réparties automatiquement** quand une seule piste contient les deux mains : l'appli cherche le jeu le plus facile
+  (écarts, déplacements, notes tenues, basse et accords). Au choix : ce calcul ou une limite à Do3, par morceau ou par défaut
 - **Pistes** : pour chaque piste, instrument de l'accompagnement (piano, piano électrique, clavecin, orgue,
   cordes, guitare, basse, flûte), volume, et accompagnement caché (entendu mais pas affiché)
 - **Nom des notes** en solfège (Do, Ré, Mi) ou en lettres (C, D, E)
@@ -130,6 +132,7 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/app.js` | Assemble les modules, gère l'interface |
 | `js/midi-file.js` | Lecture des fichiers MIDI |
 | `js/song.js` | Attribution des mains, morceau de démo |
+| `js/hand-split.js` | Répartition automatique entre main gauche et main droite |
 | `js/player.js` | Lecture, mode attente, score |
 | `js/renderer.js` | Dessin des notes et du clavier |
 | `js/synth.js` | Synthé intégré (Web Audio) |

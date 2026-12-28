@@ -1,11 +1,15 @@
+import { splitHands } from './hand-split.js';
+
 // Modèle de morceau : notes avec attribution de main.
 // Valeurs d'attribution d'une partie :
-//   R = main droite, L = main gauche, S = séparer à Do3 (droite au-dessus),
+//   R = main droite, L = main gauche, D = deux mains réparties par le calcul (hand-split.js),
+//   S = séparer à Do3 (droite au-dessus),
 //   A = accompagnement (joué automatiquement), H = accompagnement joué mais caché, M = muet (ignoré)
 
 export const ASSIGN_LABELS = {
   R: 'Main droite',
   L: 'Main gauche',
+  D: 'Les deux mains (calcul automatique)',
   S: 'Les deux mains (séparer à Do3)',
   A: 'Accompagnement (joué par l’appli)',
   H: 'Accompagnement caché (entendu, pas affiché)',
@@ -14,19 +18,20 @@ export const ASSIGN_LABELS = {
 
 const avgPitch = (part) => part.notes.reduce((s, n) => s + n.midi, 0) / part.notes.length;
 
-export function guessAssignment(parts) {
+// both : attribution d'une piste qui contient les deux mains (D ou S, au choix de l'utilisateur)
+export function guessAssignment(parts, both = 'D') {
   // Partition MusicXML : chaque portée du piano indique déjà sa main
   if (parts.length && parts.every((p) => p.hint)) return parts.map((p) => p.hint);
   const assign = parts.map(() => 'A');
   if (parts.length === 1) {
-    assign[0] = 'S';
+    assign[0] = both;
     return assign;
   }
   const bySize = parts.map((_, i) => i).sort((a, b) => parts[b].notes.length - parts[a].notes.length);
   const pianos = bySize.filter((i) => parts[i].program < 8);
 
   if (pianos.length === 1) {
-    assign[pianos[0]] = 'S';
+    assign[pianos[0]] = both;
     return assign;
   }
   const [a, b] = (pianos.length >= 2 ? pianos : bySize).slice(0, 2);
@@ -42,11 +47,20 @@ export function guessAssignment(parts) {
 
 export function buildSong(name, parts, assign) {
   const notes = [];
+  // Pistes à deux mains : réparties ensemble, en tenant compte des pistes dont la main est déjà connue
+  let split = null;
+  if (assign.includes('D')) {
+    const all = [];
+    parts.forEach((part, i) => {
+      if ('DRL'.includes(assign[i])) for (const n of part.notes) all.push({ midi: n.midi, start: n.start, end: n.end, hand: assign[i] === 'D' ? null : assign[i], from: n });
+    });
+    split = new Map([...splitHands(all)].map(([n, hand]) => [n.from, hand]));
+  }
   parts.forEach((part, i) => {
     const a = assign[i];
     if (a === 'M') return;
     for (const n of part.notes) {
-      const hand = a === 'S' ? (n.midi >= 60 ? 'R' : 'L') : a === 'H' ? 'A' : a;
+      const hand = a === 'D' ? split.get(n) : a === 'S' ? (n.midi >= 60 ? 'R' : 'L') : a === 'H' ? 'A' : a;
       const note = { ...n, hand, part: i, hit: false, missed: false };
       if (a === 'H') note.hidden = true;
       notes.push(note);

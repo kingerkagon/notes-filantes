@@ -37,6 +37,7 @@ import { compareTake, timingAdvice, reviewNotes } from '../js/compare.js';
 import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.js';
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
+import { splitHands } from '../js/hand-split.js';
 import { simplifySong } from '../js/simplify.js';
 import { PianoEar } from '../js/listen.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
@@ -109,7 +110,40 @@ test('fichier invalide refusé', () => {
 test('attribution automatique des mains', () => {
   const { parts } = parseMidi(midiFile([conductor, right, left]));
   assert.deepStrictEqual(guessAssignment(parts), ['R', 'L']);
-  assert.deepStrictEqual(guessAssignment([parts[0]]), ['S']);
+  assert.deepStrictEqual(guessAssignment([parts[0]]), ['D']);
+  assert.deepStrictEqual(guessAssignment([parts[0]], 'S'), ['S'], 'limite à Do3 au choix');
+});
+
+test('mains réparties par le calcul : meilleures que Do3 sur les morceaux du catalogue', () => {
+  let total = 0;
+  let auto = 0;
+  let fixed = 0;
+  for (const c of CATALOG.filter((p) => p.file)) {
+    const buf = readFileSync(new URL(`../${c.file}`, import.meta.url));
+    const { parts } = parseMidi(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    const known = buildSong(c.title, parts, guessAssignment(parts)).notes.filter((n) => 'RL'.includes(n.hand));
+    // Toutes les notes sur une seule piste ; la vraie main est gardée à côté
+    const one = [{ name: 'Piano', program: 0, notes: known.map(({ midi, start, end, hand }) => ({ midi, start, end, velocity: 80, real: hand })) }];
+    const right = (a) => buildSong(c.title, one, [a]).notes.filter((n) => n.hand === n.real).length;
+    total += known.length;
+    auto += right('D');
+    fixed += right('S');
+  }
+  assert.ok(auto / total > 0.92, `calcul : ${((auto / total) * 100).toFixed(1)} %`);
+  assert.ok(auto > fixed + total * 0.1, `Do3 : ${((fixed / total) * 100).toFixed(1)} %`);
+});
+
+test('mains réparties par le calcul : mélodie seule, main déjà connue, éditeur', () => {
+  const [melody, bass] = demoParts();
+  assert.ok(buildSong('t', [melody], ['D']).notes.every((n) => n.hand === 'R'), 'mélodie seule : une seule main');
+  assert.ok(buildSong('t', [{ ...melody, notes: [...melody.notes, ...bass.notes] }], ['D']).notes.every((n) => n.hand === (n.midi < 55 ? 'L' : 'R')));
+  assert.ok(buildSong('t', [melody, bass], ['L', 'D']).notes.filter((n) => n.part === 0).every((n) => n.hand === 'L'), 'piste attribuée : inchangée');
+  // note imposée : elle garde sa main
+  const N = (midi, hand) => ({ midi, start: 0, end: 1, ...(hand ? { hand } : {}) });
+  const notes = [N(48), N(60, 'L'), N(72)];
+  const g = splitHands(notes);
+  assert.deepStrictEqual(notes.map((n) => g.get(n)), ['L', 'L', 'R']);
+  assert.strictEqual(splitHands([]).size, 0);
 });
 
 test('séparation à Do3', () => {

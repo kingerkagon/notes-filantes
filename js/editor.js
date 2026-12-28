@@ -4,6 +4,7 @@
 
 import { HAND_COLORS } from './renderer.js';
 import { pcName } from './names.js';
+import { splitHands } from './hand-split.js';
 
 const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 const KEYS_W = 46; // colonne du clavier à gauche
@@ -196,6 +197,14 @@ export class NoteEditor {
   splitHands(split) {
     this.snapshot();
     for (const n of this.notes) n.hand = n.midi >= split ? 'R' : 'L';
+    this.changed();
+  }
+  // Mains calculées d'après le jeu le plus facile (les notes sélectionnées, s'il y en a, gardent leur main)
+  autoHands() {
+    this.snapshot();
+    const keep = this.selected;
+    const all = this.notes.map((n) => ({ midi: n.midi, start: n.start, end: n.end, hand: keep.has(n) ? n.hand : null, from: n }));
+    for (const [n, hand] of splitHands(all)) n.from.hand = hand;
     this.changed();
   }
   weakCount(threshold) {

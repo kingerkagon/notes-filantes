@@ -497,6 +497,9 @@ function updateSongTools() {
   renderVoiceSelects();
   $('songPianoVoice').disabled = !ok || !pianoVoices.length;
   $('btnSongTracks').disabled = !ok;
+  const split = ok && current.assign?.find(isSplit);
+  $('songHandSplit').disabled = !split;
+  $('songHandSplit').value = split || '';
   $('btnSongFingers').disabled = !ok;
   $('btnFingerPill').disabled = !ok;
   $('btnSongFix').disabled = !ok || !fixable(current);
@@ -505,6 +508,19 @@ function updateSongTools() {
   $('btnHeat').hidden = !ok;
   $('songToolsHint').hidden = ok;
 }
+
+// --- Répartition des mains, quand le fichier ne l'indique pas ---
+// Nouveaux morceaux : réglage général ; morceau en cours : D (calcul automatique) ou S (limite à Do3)
+const guessHands = (parts) => guessAssignment(parts, $('handSplit').value);
+const isSplit = (a) => a === 'D' || a === 'S';
+$('songHandSplit').addEventListener('change', async (e) => {
+  const entry = current;
+  if (!entry?.assign?.some(isSplit)) return;
+  const to = e.target.value;
+  entry.assign = entry.assign.map((a) => (isSplit(a) ? to : a));
+  if (player.playing) togglePlay();
+  await openEntry(entry);
+});
 
 // --- Choix des pistes ---
 let pendingTracks = null; // { parts, resolve }
@@ -704,7 +720,7 @@ async function openEntry(entry) {
     leaveSight();
     const src = sourceOf(entry);
     const { parts } = src;
-    if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
+    if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessHands(parts);
     const { song, count } = buildEntrySong(entry, src);
     if (src.sheet) {
       song.chords = src.chords;
@@ -794,7 +810,7 @@ async function importScore(file) {
     });
     // Doigtés lus sur la partition : rattachés aux notes du fichier MIDI
     const src = sourceOf(entry);
-    if (!entry.assign) entry.assign = guessAssignment(src.parts);
+    if (!entry.assign) entry.assign = guessHands(src.parts);
     const song = buildSong(entry.title, src.parts, entry.assign);
     entry.duration = song.duration;
     const fingers = {};
@@ -880,7 +896,7 @@ async function importAudio(file) {
       format: 'midi',
       transcribed: true,
       timing: !!meta,
-      assign: ['S'],
+      assign: [$('handSplit').value],
       duration,
       noteCount: notes.length,
     });
@@ -960,7 +976,7 @@ async function importFiles(files) {
         return openEntry(await library.get(entry.id));
       }
       const parts = sourceOf(entry).parts;
-      const chosen = await chooseTracks(parts, guessAssignment(parts));
+      const chosen = await chooseTracks(parts, guessHands(parts));
       if (!chosen) return;
       entry.assign = chosen.assign;
       entry.tracks = chosen.tracks;
@@ -984,7 +1000,7 @@ async function importFiles(files) {
         continue;
       }
       const parts = sourceOf(entry).parts;
-      entry.assign = guessAssignment(parts);
+      entry.assign = guessHands(parts);
       const song = buildSong(entry.title, parts, entry.assign);
       entry.duration = song.duration;
       entry.noteCount = song.notes.length;
@@ -1195,7 +1211,7 @@ async function addFromCatalog(piece, open) {
       toast(err.message || 'Impossible de charger ce morceau.');
       return;
     }
-    const assign = piece.file ? guessAssignment(parts) : ['R', 'L'];
+    const assign = piece.file ? guessHands(parts) : ['R', 'L'];
     const song = buildSong(piece.title, parts, assign);
     entry = {
       id,
@@ -1282,7 +1298,7 @@ async function saveRecording(take) {
     size: bytes.byteLength,
     addedAt: Date.now(),
     lastPlayed: null,
-    assign: ['S'],
+    assign: [$('handSplit').value],
     settings: { mode: 'listen', hands: 'RL', tempo: 100, loop: { a: null, b: null, on: false } },
     best: {},
     duration: take.duration,
@@ -1315,7 +1331,7 @@ async function renameEntry(e) {
 async function editTracks(e) {
   try {
     const parts = partsOf(e);
-    const chosen = await chooseTracks(parts, e.assign || guessAssignment(parts), 'Enregistrer', e.tracks);
+    const chosen = await chooseTracks(parts, e.assign || guessHands(parts), 'Enregistrer', e.tracks);
     if (!chosen) return;
     buildSong(e.title, parts, chosen.assign); // vérifie qu'il reste des notes
     e.assign = chosen.assign;
@@ -4311,7 +4327,7 @@ const canEdit = (e) => !!e.data && !isMusicXml(e);
 async function openEditor(entry) {
   try {
     const { parts, meta } = sourceOf(entry);
-    const assign = entry.assign?.length === parts.length ? entry.assign : guessAssignment(parts);
+    const assign = entry.assign?.length === parts.length ? entry.assign : guessHands(parts);
     const song = buildSong(entry.title, parts, assign);
     const notes = song.notes.map((n) => ({ ...n, hand: n.hand === 'R' || n.hand === 'L' ? n.hand : n.midi >= 60 ? 'R' : 'L' }));
     let timing = { beats: null, num: meta?.time?.[0]?.num || 4, phase: 0 };
@@ -4398,6 +4414,10 @@ $('edWeak').addEventListener('input', updateEditorUI);
 $('btnEdSplit').onclick = () => {
   editor.splitHands(+$('edSplit').value);
   toast(`Main droite à partir de ${noteName(+$('edSplit').value)}.`);
+};
+$('btnEdAutoHands').onclick = () => {
+  editor.autoHands();
+  toast('Mains réparties automatiquement. « Annuler » revient en arrière.');
 };
 $('btnEdWeak').onclick = () => {
   const n = editor.removeWeak(+$('edWeak').value);
@@ -5054,7 +5074,7 @@ function pedalFeedback(text) {
   pedalFeedback.t = setTimeout(() => (el.hidden = true), 1400);
 }
 
-const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'handSkin', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'handSplit', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'handSkin', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {
