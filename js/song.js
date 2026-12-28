@@ -1,4 +1,4 @@
-import { splitHands } from './hand-split.js';
+import { splitHands, SPLIT_WEIGHTS } from './hand-split.js';
 
 // Modèle de morceau : notes avec attribution de main.
 // Valeurs d'attribution d'une partie :
@@ -54,15 +54,17 @@ export function buildSong(name, parts, assign) {
     parts.forEach((part, i) => {
       if ('DRL'.includes(assign[i])) for (const n of part.notes) all.push({ midi: n.midi, start: n.start, end: n.end, hand: assign[i] === 'D' ? null : assign[i], from: n });
     });
-    split = new Map([...splitHands(all)].map(([n, hand]) => [n.from, hand]));
+    const doubts = new Set();
+    split = new Map([...splitHands(all, SPLIT_WEIGHTS, doubts)].map(([n, hand]) => [n.from, { hand, doubt: doubts.has(n) }]));
   }
   parts.forEach((part, i) => {
     const a = assign[i];
     if (a === 'M') return;
     for (const n of part.notes) {
-      const hand = a === 'D' ? split.get(n) : a === 'S' ? (n.midi >= 60 ? 'R' : 'L') : a === 'H' ? 'A' : a;
+      const hand = a === 'D' ? split.get(n).hand : a === 'S' ? (n.midi >= 60 ? 'R' : 'L') : a === 'H' ? 'A' : a;
       const note = { ...n, hand, part: i, hit: false, missed: false };
       if (a === 'H') note.hidden = true;
+      if (a === 'D' && split.get(n).doubt) note.doubt = true; // main à vérifier
       notes.push(note);
     }
   });

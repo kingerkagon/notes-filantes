@@ -220,11 +220,18 @@
         <button class="btn small" id="btnEdZoomIn" aria-label="Zoomer">+</button>
         <button class="btn small" id="btnEdPanel" aria-expanded="false">Nettoyage et partition</button>
       </div>
+      <div class="ed-tools ed-review" id="edReview" hidden>
+        <span class="ed-info" id="edReviewInfo"></span>
+        <button class="btn small" id="btnEdRevPrev" aria-label="Passage précédent">◀</button>
+        <button class="btn small" id="btnEdRevNext" aria-label="Passage suivant">▶</button>
+        <button class="btn small" id="btnEdRevOk" title="Les mains proposées sont bonnes">C'est bon</button>
+        <button class="btn small" id="btnEdRevSwap" title="Passer ces notes dans l'autre main">Inverser</button>
+      </div>
       <div class="ed-panel" id="edPanel" hidden>
         <div class="ed-group">
           <h3>Mains</h3>
-          <p class="muted small">Calcul automatique : l'appli cherche le jeu le plus facile pour les deux mains. Les notes sélectionnées gardent leur main,
-            et le reste s'y adapte.</p>
+          <p class="muted small">Calcul automatique : l'appli cherche le jeu le plus facile pour les deux mains. Les notes sélectionnées ou déjà vérifiées
+            gardent leur main, et le reste s'y adapte.</p>
           <div class="ed-row"><button class="btn small" id="btnEdAutoHands">Répartir automatiquement</button></div>
           <p class="muted small">Ou une limite fixe : notes au-dessus à la main droite, les autres à la main gauche.</p>
           <div class="ed-row"><input type="range" id="edSplit" min="36" max="84" value="60"><span class="ed-val" id="edSplitLabel">Do3</span>
@@ -873,6 +880,9 @@
             <option value="S">Séparer à Do3</option>
           </select>
         </label>
+        <div class="row" id="songDoubtRow" hidden>
+          <button type="button" class="btn small" id="btnSongDoubts"></button>
+        </div>
         <label class="field-row">Son du Clavinova pour ce morceau
           <select id="songPianoVoice" disabled></select>
         </label>

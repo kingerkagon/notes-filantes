@@ -37,7 +37,8 @@ import { compareTake, timingAdvice, reviewNotes } from '../js/compare.js';
 import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.js';
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
-import { splitHands } from '../js/hand-split.js';
+import { NoteEditor } from '../js/editor.js';
+import { splitHands, doubtPassages, SPLIT_WEIGHTS } from '../js/hand-split.js';
 import { simplifySong } from '../js/simplify.js';
 import { PianoEar } from '../js/listen.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
@@ -144,6 +145,64 @@ test('mains réparties par le calcul : mélodie seule, main déjà connue, édit
   const g = splitHands(notes);
   assert.deepStrictEqual(notes.map((n) => g.get(n)), ['L', 'L', 'R']);
   assert.strictEqual(splitHands([]).size, 0);
+});
+
+test('mains : les passages douteux repèrent plus de la moitié des erreurs du calcul', () => {
+  let errors = 0;
+  let found = 0;
+  let notes = 0;
+  let covered = 0;
+  for (const c of CATALOG.filter((p) => p.file)) {
+    const buf = readFileSync(new URL(`../${c.file}`, import.meta.url));
+    const { parts } = parseMidi(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+    const known = buildSong(c.title, parts, guessAssignment(parts)).notes.filter((n) => 'RL'.includes(n.hand));
+    const song = buildSong(c.title, [{ name: 'Piano', program: 0, notes: known.map(({ midi, start, end, hand }) => ({ midi, start, end, velocity: 80, real: hand })) }], ['D']);
+    const list = doubtPassages(song.notes);
+    for (const n of song.notes) {
+      const inside = list.some((p) => n.start >= p.start - 0.5 && n.start <= p.end + 0.5);
+      notes++;
+      if (inside) covered++;
+      if (n.hand !== n.real) {
+        errors++;
+        if (inside) found++;
+      }
+    }
+  }
+  assert.ok(found / errors > 0.55, `erreurs repérées : ${((found / errors) * 100).toFixed(0)} %`);
+  assert.ok(covered / notes < 0.45, `notes à relire : ${((covered / notes) * 100).toFixed(0)} %`);
+});
+
+test('mains : un choix imposé n’est jamais douteux, passages regroupés', () => {
+  const doubts = new Set();
+  const notes = [60, 61, 62].map((midi, i) => ({ midi, start: i, end: i + 0.9, hand: 'L' }));
+  splitHands(notes, SPLIT_WEIGHTS, doubts);
+  assert.strictEqual(doubts.size, 0);
+  const d = [0, 0.5, 1, 4, 20].map((start) => ({ midi: 60, start, end: start + 0.4, doubt: true }));
+  assert.deepStrictEqual(doubtPassages([...d, { midi: 60, start: 10, end: 11 }]).map((p) => [p.start, p.end, p.notes.length]), [[0, 1, 3], [4, 4, 1], [20, 20, 1]]);
+});
+
+test('éditeur : passage confirmé ou inversé, respecté par la répartition automatique, annulable', () => {
+  const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
+  const canvas = { getContext: () => ctx, addEventListener() {}, getBoundingClientRect: () => ({ width: 800, height: 400, left: 0, top: 0 }) };
+  const win = globalThis.window;
+  globalThis.window = { devicePixelRatio: 1 };
+  try {
+    const ed = new NoteEditor(canvas);
+    ed.load({ notes: [{ midi: 48, start: 0, end: 1, hand: 'L' }, { midi: 60, start: 0, end: 1, hand: 'L', doubt: true, finger: 1 }, { midi: 72, start: 0, end: 1, hand: 'R' }, { midi: 62, start: 9, end: 10, hand: 'R', doubt: true, finger: 2 }] });
+    assert.strictEqual(ed.passages.length, 2);
+    ed.settlePassage(ed.passages[0], true);
+    const n = ed.notes.find((x) => x.midi === 60);
+    assert.deepStrictEqual([n.hand, n.doubt, n.finger], ['R', undefined, undefined]);
+    ed.settlePassage(ed.passages[0]);
+    assert.deepStrictEqual([ed.notes[3].hand, ed.notes[3].finger, ed.passages.length], ['R', 2, 0]);
+    ed.autoHands();
+    assert.strictEqual(ed.notes.find((x) => x.midi === 60).hand, 'R', 'choix gardé');
+    ed.undo();
+    ed.undo();
+    assert.strictEqual(ed.passages.length, 1, 'annuler remet le doute');
+  } finally {
+    globalThis.window = win;
+  }
 });
 
 test('séparation à Do3', () => {

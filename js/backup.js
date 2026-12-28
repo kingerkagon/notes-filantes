@@ -88,7 +88,7 @@ export function mergeEntry(mine, theirs) {
   };
   // Notes corrigées sur l'autre appareil plus récemment : son fichier l'emporte, avec ses doigtés
   if ((theirs.edited || 0) > (mine.edited || 0) && theirs.data) {
-    for (const k of ['data', 'size', 'format', 'edited', 'fingers', 'noteCount', 'duration', 'assign', 'timing', 'pickup', 'errors']) {
+    for (const k of ['data', 'size', 'format', 'edited', 'fingers', 'noteCount', 'duration', 'assign', 'timing', 'pickup', 'errors', 'handDoubts']) {
       if (theirs[k] === undefined) delete out[k];
       else out[k] = theirs[k];
     }

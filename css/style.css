@@ -1309,6 +1309,7 @@ body.in-editor .chrome { display: none; }
 .ed-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ed-tools .btn.hand-r:not(:disabled) { color: var(--hand-R-top, #64d2ff); }
 .ed-tools .btn.hand-l:not(:disabled) { color: var(--hand-L-top, #ffb340); }
+.ed-review { padding: 6px 8px; border-radius: 12px; background: var(--fill); }
 .ed-info { font: 500 13px var(--font); color: var(--label-2); margin-left: 4px; }
 .ed-spacer { flex: 1; }
 .ed-panel {

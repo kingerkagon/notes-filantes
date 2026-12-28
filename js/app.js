@@ -48,6 +48,7 @@ import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
 import { MicInput } from './mic.js';
+import { doubtPassages } from './hand-split.js';
 import { native, nativeDebug, keepAwake, saveNative, shareNative, onSharedFiles, onBack } from './native.js';
 
 const $ = (id) => document.getElementById(id);
@@ -500,6 +501,9 @@ function updateSongTools() {
   const split = ok && current.assign?.find(isSplit);
   $('songHandSplit').disabled = !split;
   $('songHandSplit').value = split || '';
+  const doubts = ok && !simpleOf(current) ? songDoubts(current, player.song).length : 0;
+  $('songDoubtRow').hidden = !doubts;
+  $('btnSongDoubts').textContent = `Vérifier les mains (${doubts} passage${doubts > 1 ? 's' : ''})`;
   $('btnSongFingers').disabled = !ok;
   $('btnFingerPill').disabled = !ok;
   $('btnSongFix').disabled = !ok || !fixable(current);
@@ -512,6 +516,16 @@ function updateSongTools() {
 // --- Répartition des mains, quand le fichier ne l'indique pas ---
 // Nouveaux morceaux : réglage général ; morceau en cours : D (calcul automatique) ou S (limite à Do3)
 const guessHands = (parts) => guessAssignment(parts, $('handSplit').value);
+// Passages dont les mains restent à vérifier (dans « Modifier les notes »)
+function songDoubts(entry, song) {
+  if (!entry || !song || !canEdit(entry)) return [];
+  return doubtPassages(markDoubts(entry, song.notes));
+}
+// Après une vérification interrompue, les notes qui restent à vérifier sont gardées avec le morceau
+function markDoubts(entry, notes) {
+  if (!entry.handDoubts?.length || entry.assign?.includes('D')) return notes;
+  return notes.map((n) => (entry.handDoubts.some(([ms, midi]) => midi === n.midi && Math.abs(ms - n.start * 1000) < 15) ? { ...n, doubt: true } : n));
+}
 const isSplit = (a) => a === 'D' || a === 'S';
 $('songHandSplit').addEventListener('change', async (e) => {
   const entry = current;
@@ -982,6 +996,8 @@ async function importFiles(files) {
       entry.tracks = chosen.tracks;
       await library.put(entry);
       await openEntry(entry);
+      const doubts = songDoubts(entry, player.song).length;
+      if (doubts) toast(`Mains réparties automatiquement : ${doubts} passage${doubts > 1 ? 's' : ''} à vérifier (Réglages › Morceau en cours).`);
     } catch (e) {
       toast(e.message || 'Impossible de lire ce fichier.');
     }
@@ -4324,12 +4340,18 @@ for (const minor of [false, true]) {
 
 const canEdit = (e) => !!e.data && !isMusicXml(e);
 
-async function openEditor(entry) {
+async function openEditor(entry, review = false) {
   try {
     const { parts, meta } = sourceOf(entry);
     const assign = entry.assign?.length === parts.length ? entry.assign : guessHands(parts);
-    const song = buildSong(entry.title, parts, assign);
-    const notes = song.notes.map((n) => ({ ...n, hand: n.hand === 'R' || n.hand === 'L' ? n.hand : n.midi >= 60 ? 'R' : 'L' }));
+    // Pistes d'accompagnement : gardées à part et remises telles quelles à l'enregistrement
+    const settings = trackSettings(parts, entry.tracks);
+    const hasHands = assign.some((a) => 'RLDS'.includes(a));
+    const others = hasHands ? parts.map((p, i) => ({ name: p.name, notes: p.notes, assign: assign[i], settings: settings[i] })).filter((p) => 'AHM'.includes(p.assign)) : [];
+    const handSettings = settings.find((_, i) => 'RLDS'.includes(assign[i])) || settings[0];
+    const song = buildSong(entry.title, parts, others.length ? assign.map((a) => ('AHM'.includes(a) ? 'M' : a)) : assign);
+    applyFingers(song, entry.fingers);
+    const notes = markDoubts(entry, song.notes).map((n) => ({ ...n, hand: n.hand === 'R' || n.hand === 'L' ? n.hand : n.midi >= 60 ? 'R' : 'L' }));
     let timing = { beats: null, num: meta?.time?.[0]?.num || 4, phase: 0 };
     let key = meta?.key?.[0] ? { sf: meta.key[0].sf, minor: !!meta.key[0].minor } : null;
     let autoDetected = false;
@@ -4346,7 +4368,7 @@ async function openEditor(entry) {
     }
     if (!key) key = detectKey(notes);
     if (player.playing) togglePlay();
-    editing = { entry, savedEdits: 0, key, saved: false };
+    editing = { entry, savedEdits: 0, key, saved: false, others, handSettings, passage: null };
     $('edTitle').textContent = entry.title;
     $('editor').hidden = false;
     document.body.classList.add('in-editor');
@@ -4357,14 +4379,62 @@ async function openEditor(entry) {
     if (autoDetected) toast('Tempo et mesures détectés : vérifiez-les dans « Nettoyage et partition », puis enregistrez.');
     $('edKey').value = `${key.sf}|${key.minor ? 1 : 0}`;
     updateEditorUI();
+    if (review) stepPassage(1);
   } catch (err) {
     console.error(err);
     toast(err.message || 'Impossible de modifier ce morceau.');
   }
 }
 
+// --- Vérification des mains : d'un passage douteux au suivant ---
+const samePassage = (p) => editing.passage !== null && Math.abs(p.start - editing.passage) < 0.001;
+function stepPassage(dir) {
+  const list = editor.passages;
+  if (!list.length) return;
+  const at = editing.passage ?? -Infinity;
+  const p = dir > 0 ? list.find((x) => x.start > at + 0.001) || list[0] : [...list].reverse().find((x) => x.start < at - 0.001) || list[list.length - 1];
+  editing.passage = p.start;
+  stopEditorPlay();
+  editor.showPassage(p);
+}
+function settlePassage(swap) {
+  const p = editor.passages.find(samePassage);
+  if (!p) return stepPassage(1);
+  editor.settlePassage(p, swap);
+  if (editor.passages.length) stepPassage(1);
+  else {
+    editor.selected.clear();
+    editor.draw();
+    updateEditorUI();
+    toast('Toutes les mains sont vérifiées. Pensez à enregistrer.');
+  }
+}
+$('btnEdRevPrev').onclick = () => stepPassage(-1);
+$('btnEdRevNext').onclick = () => stepPassage(1);
+$('btnEdRevOk').onclick = () => settlePassage(false);
+$('btnEdRevSwap').onclick = () => settlePassage(true);
+$('btnSongDoubts').onclick = () => {
+  $('settingsDialog').close();
+  openEditor(current, true);
+};
+function updateReviewUI() {
+  const list = editor.passages;
+  const i = list.findIndex(samePassage);
+  const was = $('edReview').hidden;
+  $('edReview').hidden = !list.length;
+  $('edReviewInfo').textContent = i >= 0 ? `Mains à vérifier : passage ${i + 1} sur ${list.length}` : `Mains à vérifier : ${list.length} passage${list.length > 1 ? 's' : ''}`;
+  $('btnEdRevOk').disabled = $('btnEdRevSwap').disabled = i < 0;
+  if (was !== $('edReview').hidden) {
+    requestAnimationFrame(() => {
+      editor.resize();
+      editor.draw();
+    });
+  }
+}
+
 function updateEditorUI() {
   if (!editing) return;
+  updateReviewUI();
   const sel = editor.selected.size;
   for (const id of ['btnEdDelete', 'btnEdHandR', 'btnEdHandL', 'btnEdUp', 'btnEdDown']) $(id).disabled = !sel;
   $('btnEdUndo').disabled = !editor.undoStack.length;
@@ -4500,21 +4570,35 @@ async function saveEditor() {
   if (!notes.length) return toast('Il ne reste aucune note : ajoutez-en avant d’enregistrer.');
   let meta = null;
   if (editor.beats) {
-    const first = Math.min(...notes.map((n) => n.start));
-    const built = buildTimingMeta(editor.beats, { num: editor.num, phase: editor.phase, key: editing.key }, editor.duration, first);
+    const rest = editing.others.flatMap((p) => p.notes);
+    const first = [...notes, ...rest].reduce((m, n) => Math.min(m, n.start), Infinity);
+    const last = rest.reduce((m, n) => Math.max(m, n.end), editor.duration);
+    const built = buildTimingMeta(editor.beats, { num: editor.num, phase: editor.phase, key: editing.key }, last, first);
     meta = built.meta;
     notes = notes.map((n) => ({ ...n, start: n.start + built.shift, end: n.end + built.shift }));
+    for (const p of editing.others) p.notes = p.notes.map((n) => ({ ...n, start: n.start + built.shift, end: n.end + built.shift }));
     // L'éditeur continue avec les temps recalés (1re mesure au début)
     editor.notes = notes.map((n) => ({ ...n }));
     editor.beats = built.beats;
     editor.phase = 0;
     editor.t0 += built.shift;
+    if (editing.passage !== null) editing.passage += built.shift;
     editor.selected.clear();
   }
   const tracks = ['R', 'L']
     .map((hand) => ({ hand, name: hand === 'R' ? 'Main droite' : 'Main gauche', notes: notes.filter((n) => n.hand === hand) }))
     .filter((t) => t.notes.length);
+  const hands = tracks.length;
+  tracks.push(...editing.others.map((p) => ({ hand: p.assign, name: p.name, notes: p.notes })));
   const bytes = writeMidi(tracks, { title: entry.title, meta });
+  const back = parseMidi(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  const fingers = back.parts.length === tracks.length ? carryFingers(tracks, back.parts, fingerKey) : {};
+  if (Object.keys(fingers).length) entry.fingers = fingers;
+  else delete entry.fingers;
+  if (editing.others.length) entry.tracks = tracks.map((_, i) => (i < hands ? editing.handSettings : editing.others[i - hands].settings));
+  const doubts = notes.filter((n) => n.doubt).map((n) => [Math.round(n.start * 1000), n.midi]);
+  if (doubts.length) entry.handDoubts = doubts;
+  else delete entry.handDoubts;
   Object.assign(entry, {
     data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     size: bytes.byteLength,
@@ -4523,7 +4607,7 @@ async function saveEditor() {
     timing: !!meta,
     edited: Date.now(),
     noteCount: notes.length,
-    duration: Math.max(...notes.map((n) => n.end)),
+    duration: tracks.reduce((m, t) => t.notes.reduce((x, n) => Math.max(x, n.end), m), 0),
   });
   try {
     await library.put(entry);

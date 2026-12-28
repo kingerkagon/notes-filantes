@@ -4,7 +4,7 @@
 
 import { HAND_COLORS } from './renderer.js';
 import { pcName } from './names.js';
-import { splitHands } from './hand-split.js';
+import { splitHands, SPLIT_WEIGHTS, doubtPassages } from './hand-split.js';
 
 const isBlack = (m) => [1, 3, 6, 8, 10].includes(((m % 12) + 12) % 12);
 const KEYS_W = 46; // colonne du clavier à gauche
@@ -41,7 +41,15 @@ export class NoteEditor {
   }
 
   load({ notes, beats = null, num = 4, phase = 0 }) {
-    this.notes = notes.map((n) => ({ midi: n.midi, start: n.start, end: n.end, velocity: n.velocity ?? 80, hand: n.hand === 'L' ? 'L' : 'R' }));
+    this.notes = notes.map((n) => ({
+      midi: n.midi,
+      start: n.start,
+      end: n.end,
+      velocity: n.velocity ?? 80,
+      hand: n.hand === 'L' ? 'L' : 'R',
+      ...(n.finger ? { finger: n.finger } : {}),
+      ...(n.doubt ? { doubt: true } : {}), // main à vérifier
+    }));
     this.beats = beats;
     this.num = num;
     this.phase = phase;
@@ -185,7 +193,34 @@ export class NoteEditor {
   setHand(hand) {
     if (!this.selected.size) return;
     this.snapshot();
-    for (const n of this.selected) n.hand = hand;
+    for (const n of this.selected) this.choose(n, hand);
+    this.changed();
+  }
+  // Main choisie par l'utilisateur : plus de doute, et la répartition automatique la respecte
+  choose(n, hand) {
+    if (n.hand !== hand) delete n.finger; // le doigté valait pour l'autre main
+    n.hand = hand;
+    n.sure = true;
+    delete n.doubt;
+  }
+  // --- Passages dont les mains sont à vérifier ---
+  get passages() {
+    return doubtPassages(this.notes);
+  }
+  // Montre un passage : ses notes douteuses sont sélectionnées
+  showPassage(p) {
+    this.selected = new Set(p.notes);
+    const span = p.end - p.start;
+    const width = this.w - KEYS_W;
+    if (span * this.pps > width * 0.8) this.pps = Math.max(15, (width * 0.8) / span);
+    this.t0 = Math.max(-1, (p.start + p.end) / 2 - width / this.pps / 2);
+    this.draw();
+    this.onChange();
+  }
+  // swap : inverse la main des notes douteuses du passage ; sinon, les mains proposées sont bonnes
+  settlePassage(p, swap = false) {
+    this.snapshot();
+    for (const n of p.notes) this.choose(n, swap ? (n.hand === 'R' ? 'L' : 'R') : n.hand);
     this.changed();
   }
   transpose(semis) {
@@ -196,15 +231,25 @@ export class NoteEditor {
   }
   splitHands(split) {
     this.snapshot();
-    for (const n of this.notes) n.hand = n.midi >= split ? 'R' : 'L';
+    for (const n of this.notes) {
+      n.hand = n.midi >= split ? 'R' : 'L';
+      delete n.doubt;
+      delete n.sure;
+    }
     this.changed();
   }
-  // Mains calculées d'après le jeu le plus facile (les notes sélectionnées, s'il y en a, gardent leur main)
+  // Mains calculées d'après le jeu le plus facile (les notes sélectionnées ou déjà choisies gardent leur main)
   autoHands() {
     this.snapshot();
     const keep = this.selected;
-    const all = this.notes.map((n) => ({ midi: n.midi, start: n.start, end: n.end, hand: keep.has(n) ? n.hand : null, from: n }));
-    for (const [n, hand] of splitHands(all)) n.from.hand = hand;
+    const all = this.notes.map((n) => ({ midi: n.midi, start: n.start, end: n.end, hand: keep.has(n) || n.sure ? n.hand : null, from: n }));
+    const doubts = new Set();
+    for (const [n, hand] of splitHands(all, SPLIT_WEIGHTS, doubts)) {
+      if (n.from.hand !== hand) delete n.from.finger;
+      n.from.hand = hand;
+      if (doubts.has(n)) n.from.doubt = true;
+      else delete n.from.doubt;
+    }
     this.changed();
   }
   weakCount(threshold) {
@@ -404,6 +449,15 @@ export class NoteEditor {
       roundRect(ctx, Math.max(KEYS_W, x1), y + 1, Math.max(3, x2 - Math.max(KEYS_W, x1)), this.rowH - 2, r);
       ctx.fill();
       ctx.globalAlpha = 1;
+      if (n.doubt) {
+        // Main à vérifier : contour blanc en pointillé
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        roundRect(ctx, Math.max(KEYS_W, x1), y + 1, Math.max(3, x2 - Math.max(KEYS_W, x1)), this.rowH - 2, r);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       if (sel) {
         ctx.strokeStyle = '#FFD60A';
         ctx.lineWidth = 2;

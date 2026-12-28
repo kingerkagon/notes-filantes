@@ -11,6 +11,8 @@ const CHORD_GAP = 0.04; // comme le lecteur : moins de 40 ms d'écart = même ac
 const HELD = 0.09; // une note qui dépasse de plus de 90 ms sur la suivante est encore tenue
 const BEAM = 32; // répartitions suivies en parallèle
 const TWO_HANDS = 7; // demi-tons entre grave et aigu à partir desquels deux mains jouent sûrement
+const LOOK = 2; // attaques suivantes prises en compte pour juger si une note est douteuse
+const DOUBT = 1; // surcoût de l'autre main en dessous duquel le choix est douteux
 const WINDOW = 4; // s : passage examiné de chaque côté pour situer les deux mains
 
 // Poids réglés sur les morceaux du catalogue, dont les mains sont connues
@@ -86,8 +88,9 @@ function play(h, notes, t, home, W) {
 /**
  * Main de chaque note : renvoie une Map note → 'L' ou 'R'.
  * Une note qui porte déjà `hand` ('L' ou 'R') garde sa main, et le reste s'y adapte.
+ * doubts (Set, facultatif) reçoit les notes que l'autre main jouerait presque aussi bien.
  */
-export function splitHands(allNotes, W = SPLIT_WEIGHTS) {
+export function splitHands(allNotes, W = SPLIT_WEIGHTS, doubts = null) {
   const out = new Map();
   const slices = [];
   let cur = null;
@@ -100,6 +103,22 @@ export function splitHands(allNotes, W = SPLIT_WEIGHTS) {
   const mid = centers(slices, W.local);
   const rest = { pos: null, before: null, time: 0, held: [] };
   let beam = [{ cost: 0, L: rest, R: rest, prev: null, left: null }];
+
+  // Notes jouées `back` attaques plus tôt : meilleur coût connu avec chaque main
+  const judge = (back) => {
+    const low = new Map();
+    for (const last of beam) {
+      let b = last;
+      for (let k = 0; k < back; k++) b = b.prev;
+      for (const [hand, list] of [['L', b.left], ['R', b.right]]) {
+        for (const n of list) {
+          if (!low.has(n)) low.set(n, { L: Infinity, R: Infinity });
+          low.get(n)[hand] = Math.min(low.get(n)[hand], last.cost);
+        }
+      }
+    }
+    for (const [n, c] of low) if (Math.abs(c.L - c.R) <= DOUBT) doubts.add(n);
+  };
 
   slices.forEach((s, i) => {
     const all = s.notes;
@@ -130,11 +149,30 @@ export function splitHands(allNotes, W = SPLIT_WEIGHTS) {
       }
     }
     beam = [...best.values()].sort((a, b) => a.cost - b.cost).slice(0, BEAM);
+    if (doubts && i >= LOOK) judge(LOOK);
   });
+
+  if (doubts) for (let k = Math.min(LOOK, slices.length) - 1; k >= 0; k--) judge(k);
 
   for (let b = beam[0]; b.prev; b = b.prev) {
     for (const n of b.left) out.set(n, 'L');
     for (const n of b.right) out.set(n, 'R');
+  }
+  return out;
+}
+
+const PASSAGE_GAP = 1.2; // s : notes douteuses plus proches que cela = même passage
+const PASSAGE_MAX = 5; // s
+
+/** Regroupe les notes marquées `doubt` en passages à vérifier : { start, end, notes }. */
+export function doubtPassages(notes) {
+  const out = [];
+  let cur = null;
+  for (const n of notes.filter((x) => x.doubt).sort((a, b) => a.start - b.start)) {
+    if (cur && n.start - cur.end < PASSAGE_GAP && n.start - cur.start < PASSAGE_MAX) {
+      cur.end = n.start;
+      cur.notes.push(n);
+    } else out.push((cur = { start: n.start, end: n.start, notes: [n] }));
   }
   return out;
 }
