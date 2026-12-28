@@ -189,6 +189,10 @@ const CELEBRATION_COLORS = ['rgba(255,214,10,1)', 'rgba(10,132,255,1)', 'rgba(25
 let combo = 0;
 let bestCombo = 0;
 const fxOn = () => $('fxToggle').checked;
+$('lightLevel').addEventListener('input', (e) => (renderer.light = e.target.value / 100));
+$('lightDim').addEventListener('change', (e) => (renderer.autoDim = e.target.checked));
+$('fxLevel').addEventListener('input', (e) => (effects.level = e.target.value / 100));
+$('fxToggle').addEventListener('change', () => ($('fxLevel').disabled = !fxOn()));
 
 function onGoodNote(midi, hit) {
   combo++;
@@ -532,6 +536,7 @@ $('songHandSplit').addEventListener('change', async (e) => {
   if (!entry?.assign?.some(isSplit)) return;
   const to = e.target.value;
   entry.assign = entry.assign.map((a) => (isSplit(a) ? to : a));
+  entry.assignAt = Date.now(); // le choix le plus récent l'emporte sur les autres appareils
   if (player.playing) togglePlay();
   await openEntry(entry);
 });
@@ -678,6 +683,12 @@ function buildEntrySong(entry, src) {
 
 function setSimple(level) {
   if (!canSimplify(current) || !player.song || level === simpleOf(current)) return;
+  reloadCurrent(level);
+  library.put(current).catch(() => {});
+}
+
+// Reconstruit le morceau ouvert (version simplifiée, mains) sans perdre la position ni les réglages
+function reloadCurrent(level = simpleOf(current)) {
   clearTimeout(saveTimer);
   const t = player.time;
   const hands_ = (player.hands.R ? 'R' : '') + (player.hands.L ? 'L' : '');
@@ -689,7 +700,6 @@ function setSimple(level) {
   applySettings(current.settings);
   player.seek(Math.max(player.startTime, Math.min(t, player.endTime)));
   syncLayout();
-  library.put(current).catch(() => {});
 }
 
 function updateSimplePill() {
@@ -1336,9 +1346,11 @@ async function renameEntry(e) {
   const title = await ask({ title: 'Renommer le morceau', input: e.title, okLabel: 'Renommer' });
   if (!title) return;
   e.title = title;
+  e.titledAt = Date.now(); // le nom le plus récent l'emporte sur les autres appareils
   await library.put(e);
   if (current?.id === e.id) {
     current.title = title;
+    current.titledAt = e.titledAt;
     $('songTitle').textContent = title;
   }
   renderLibrary();
@@ -1351,6 +1363,7 @@ async function editTracks(e) {
     if (!chosen) return;
     buildSong(e.title, parts, chosen.assign); // vérifie qu'il reste des notes
     e.assign = chosen.assign;
+    e.assignAt = Date.now();
     e.tracks = chosen.tracks;
     await library.put(e);
     if (current?.id === e.id) await openEntry(e);
@@ -3150,6 +3163,19 @@ async function applyBackup(text) {
       if (sig(next) !== sig(mine)) {
         await library.put(next);
         merged++;
+        if (current?.id === next.id && current.title !== next.title) {
+          // Morceau ouvert, renommé sur l'autre appareil
+          current.title = next.title;
+          current.titledAt = next.titledAt;
+          $('songTitle').textContent = next.title;
+        }
+        if (current?.id === next.id && (next.assignAt || 0) > (current.assignAt || 0) && (next.edited || 0) === (current.edited || 0)) {
+          // … ou dont les mains ont été réparties autrement (pendant la lecture : à la prochaine ouverture)
+          current.assign = next.assign;
+          current.assignAt = next.assignAt;
+          current.tracks = next.tracks;
+          if (player.song && !player.playing && !review && !editing && !fix.on && !freePlay.on && !reading.trainer && !drill.trainer) reloadCurrent();
+        }
       }
     }
   }
@@ -5158,7 +5184,7 @@ function pedalFeedback(text) {
   pedalFeedback.t = setTimeout(() => (el.hidden = true), 1400);
 }
 
-const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'handSplit', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'handSkin', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'handSplit', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'handSkin', 'colorR', 'colorL', 'backdrop', 'lightLevel', 'lightDim', 'fxToggle', 'fxLevel', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {

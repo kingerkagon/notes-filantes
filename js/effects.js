@@ -26,6 +26,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 export class Effects {
   constructor() {
+    this.level = 1; // force des effets (0 à 1)
     this.particles = [];
     this.rings = [];
     this.texts = [];
@@ -35,7 +36,8 @@ export class Effects {
 
   // Gerbe d'étincelles qui jaillit du haut d'une touche
   burst(x, y, color, { count = 26, power = 1, spread = 1 } = {}) {
-    for (let i = 0; i < count && this.particles.length < MAX_PARTICLES; i++) {
+    const total = Math.round(count * this.level);
+    for (let i = 0; i < total && this.particles.length < MAX_PARTICLES; i++) {
       const angle = -Math.PI / 2 + rand(-0.9, 0.9) * spread;
       const speed = rand(180, 520) * power;
       this.particles.push({
@@ -96,10 +98,13 @@ export class Effects {
     this.flash = Math.max(0, this.flash - dt * 2.5);
   }
 
-  draw(ctx, w, kbTop) {
+  // crowd : atténuation quand beaucoup de touches sont jouées (0 à 1)
+  draw(ctx, w, kbTop, crowd = 1) {
     if (!this.busy) return;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
+    const force = this.level * crowd;
+    ctx.globalAlpha = force;
 
     // Faisceaux verticaux au-dessus des touches réussies
     for (const b of this.beams) {
@@ -127,7 +132,7 @@ export class Effects {
     // Étincelles
     for (const p of this.particles) {
       const k = 1 - p.life / p.maxLife;
-      ctx.globalAlpha = Math.min(1, k * 1.4);
+      ctx.globalAlpha = Math.min(1, k * 1.4) * force;
       if (p.spark) {
         ctx.strokeStyle = p.color;
         ctx.lineWidth = p.size * 0.7;
@@ -140,7 +145,7 @@ export class Effects {
       const s = p.size * 6 * (0.5 + k * 0.5);
       ctx.drawImage(glowSprite(p.color), p.x - s / 2, p.y - s / 2, s, s);
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = this.level;
 
     // Éclair plein écran (célébration)
     if (this.flash > 0) {

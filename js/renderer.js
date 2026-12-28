@@ -50,6 +50,11 @@ function keyShape(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Force de la lumière selon le nombre de touches jouées : au-delà de quelques touches,
+// chacune éclaire moins, pour que l'ensemble reste lisible
+const FULL_LIGHT = 3;
+export const crowdLight = (count) => (count <= FULL_LIGHT ? 1 : Math.max(0.25, FULL_LIGHT / count));
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -57,6 +62,9 @@ export class Renderer {
     this.lookahead = 3; // secondes de morceau visibles au-dessus du clavier
     this.showNames = true;
     this.showFingers = true;
+    this.light = 1; // force de la lumière des touches jouées (0 = aucune)
+    this.autoDim = true; // l'atténuer quand beaucoup de touches sont jouées
+    this.crowd = 1; // atténuation en cours
     this.noteRects = []; // rectangles des notes dessinées (toucher une note pour son doigté)
     this.range = { lo: 36, hi: 96 };
     this.topInset = 0; // hauteur des barres translucides au-dessus du canvas
@@ -171,6 +179,9 @@ export class Renderer {
       }
     }
 
+    const keysDown = new Set([...s.pressed.keys(), ...s.auto.keys()]).size;
+    const goal = this.autoDim ? crowdLight(keysDown) : 1;
+    this.crowd += (goal - this.crowd) * 0.25; // en douceur, sans clignoter
     this.drawBeams(s);
     if (s.rising) this.drawRising(s);
     if (s.notes) {
@@ -182,7 +193,7 @@ export class Renderer {
       ctx.restore();
     }
     this.drawHitLine(s);
-    effects?.draw(ctx, w, kbTop);
+    effects?.draw(ctx, w, kbTop, this.crowd);
     this.drawKeyboard(s);
     if (this.palm) {
       ctx.fillStyle = '#101014';
@@ -194,6 +205,8 @@ export class Renderer {
   // Lumière douce au-dessus des touches enfoncées
   drawBeams(s) {
     const { ctx, kbTop } = this;
+    const light = this.light * this.crowd;
+    if (light <= 0) return;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const drawBeam = (m, color, strength) => {
@@ -202,8 +215,8 @@ export class Renderer {
       // Le faisceau monte jusqu'en haut de la zone des notes
       const top = this.clipTop;
       const grad = ctx.createLinearGradient(0, kbTop, 0, top);
-      grad.addColorStop(0, color.replace(/[\d.]+\)$/, `${0.32 * strength})`));
-      grad.addColorStop(0.45, color.replace(/[\d.]+\)$/, `${0.12 * strength})`));
+      grad.addColorStop(0, color.replace(/[\d.]+\)$/, `${0.32 * strength * light})`));
+      grad.addColorStop(0.45, color.replace(/[\d.]+\)$/, `${0.12 * strength * light})`));
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
       ctx.fillRect(k.x, top, k.w, kbTop - top);
@@ -240,7 +253,7 @@ export class Renderer {
       const hgt = Math.max(4, yBottom - yTop);
       ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, (n.velocity ?? 90) / 110);
       ctx.shadowColor = c.glow;
-      ctx.shadowBlur = n.t1 == null ? 20 : 10;
+      ctx.shadowBlur = n.t1 == null ? 20 * this.light * this.crowd : 10 * this.light;
       const grad = ctx.createLinearGradient(0, yBottom - hgt, 0, yBottom);
       grad.addColorStop(0, c.bottom);
       grad.addColorStop(1, c.top);
@@ -312,7 +325,7 @@ export class Renderer {
       if ((practiced && !n.missed) || n.hit) {
         const near = yBottom > kbTop - pps * 0.9;
         ctx.shadowColor = c.glow;
-        ctx.shadowBlur = n.hit ? 22 : near ? 16 : 11;
+        ctx.shadowBlur = n.hit ? 22 * this.light * this.crowd : (near ? 16 : 11) * this.light;
       }
       const grad = ctx.createLinearGradient(0, y, 0, yBottom);
       grad.addColorStop(0, c.top);

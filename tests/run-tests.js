@@ -37,6 +37,7 @@ import { compareTake, timingAdvice, reviewNotes } from '../js/compare.js';
 import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.js';
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
+import { crowdLight } from '../js/renderer.js';
 import { NoteEditor } from '../js/editor.js';
 import { splitHands, doubtPassages, SPLIT_WEIGHTS } from '../js/hand-split.js';
 import { simplifySong } from '../js/simplify.js';
@@ -217,6 +218,37 @@ test('éditeur : passage confirmé ou inversé, respecté par la répartition au
   } finally {
     globalThis.window = win;
   }
+});
+
+test('compte partagé : le nouveau nom d’un morceau gagne les autres appareils', () => {
+  const e = (title, titledAt) => ({ id: 'a', fileName: 'mon_morceau.mid', title, best: {}, ...(titledAt ? { titledAt } : {}) });
+  const both = (x, y) => [mergeEntry(x, y).title, mergeEntry(y, x).title];
+  assert.deepStrictEqual(both(e('Valse', 10), e('mon morceau')), ['Valse', 'Valse']);
+  assert.deepStrictEqual(both(e('Valse', 10), e('Ballade', 20)), ['Ballade', 'Ballade'], 'le plus récent');
+  assert.strictEqual(mergeEntry(e('Valse', 10), e('Ballade', 20)).titledAt, 20);
+  assert.deepStrictEqual(both(e('mon morceau', 30), e('Valse', 10)), ['mon morceau', 'mon morceau'], 'nom d’origine remis exprès');
+  assert.deepStrictEqual(both(e('Valse'), e('mon morceau')), ['Valse', 'Valse'], 'ancien renommage sans date');
+  assert.strictEqual(mergeEntry({ ...e('mon morceau'), lastPlayed: 99 }, e('Valse', 10)).title, 'Valse', 'même si l’autre appareil a joué en dernier');
+});
+
+test('compte partagé : le choix des mains le plus récent gagne les autres appareils', () => {
+  const e = (assign, assignAt, more = {}) => ({ id: 'a', title: 'T', best: {}, assign, ...(assignAt ? { assignAt } : {}), ...more });
+  const both = (x, y) => [mergeEntry(x, y).assign, mergeEntry(y, x).assign];
+  assert.deepStrictEqual(both(e(['D'], 10), e(['S'])), [['D'], ['D']]);
+  assert.deepStrictEqual(both(e(['D'], 10), e(['S'], 20, { lastPlayed: 1 })), [['S'], ['S']]);
+  const bass = [{ instrument: 'bass', volume: 0.5 }];
+  assert.deepStrictEqual(mergeEntry(e(['D'], 5, { lastPlayed: 99, tracks: [{ instrument: 'piano', volume: 1 }] }), e(['A'], 9, { tracks: bass })).tracks, bass);
+  // notes corrigées d'un seul côté : ses pistes restent les siennes
+  const data = new Uint8Array([1]).buffer;
+  const edited = e(['R', 'L'], 0, { edited: 50, data });
+  assert.deepStrictEqual(both(edited, e(['S'], 80, { data })), [['R', 'L'], ['R', 'L']]);
+  assert.strictEqual(mergeEntry(e(['S'], 80, { data }), edited).assignAt, undefined);
+});
+
+test('lumière des touches : pleine pour quelques touches, puis total constant', () => {
+  assert.deepStrictEqual([0, 1, 3].map(crowdLight), [1, 1, 1]);
+  assert.strictEqual(crowdLight(6), 0.5);
+  assert.strictEqual(crowdLight(40), 0.25);
 });
 
 test('séparation à Do3', () => {

@@ -1,6 +1,8 @@
 // Sauvegarde de toutes les données de l'appli dans un fichier, et restauration par fusion
 // (rien n'est effacé : on ajoute ce qui manque et on garde le meilleur de chaque côté).
 
+import { cleanTitle } from './library.js';
+
 export const BACKUP_APP = 'notes-filantes';
 export const BACKUP_VERSION = 1;
 export const LOCAL_KEYS = ['notes-filantes-prefs', 'notes-filantes-reading', 'notes-filantes-progress', 'notes-filantes-sight', 'notes-filantes-course', 'notes-filantes-drills', 'notes-filantes-voices', 'notes-filantes-deleted'];
@@ -63,6 +65,28 @@ const maxMap = (a = {}, b = {}) => {
   return out;
 };
 
+// Nom du morceau : le renommage le plus récent. Les anciens renommages n'ont pas de date :
+// un nom changé l'emporte alors sur le nom d'origine, tiré du fichier.
+function mergeTitle(mine, theirs) {
+  const a = mine.titledAt || 0;
+  const b = theirs.titledAt || 0;
+  const original = (e) => !!e.fileName && e.title === cleanTitle(e.fileName);
+  const take = !!theirs.title && (a || b ? b > a : original(mine) && !original(theirs));
+  if (!take) return {};
+  return { title: theirs.title, ...(b ? { titledAt: b } : {}) };
+}
+
+// Rôle des pistes (mains, accompagnement) : le choix le plus récent, avec les instruments réglés en même temps.
+// Seulement si les deux appareils ont la même version des notes : les pistes doivent correspondre.
+function mergeAssign(mine, theirs) {
+  const a = mine.assignAt || 0;
+  const b = theirs.assignAt || 0;
+  if (a === b || (mine.edited || 0) !== (theirs.edited || 0)) return {};
+  const last = b > a ? theirs : mine;
+  if (!last.assign || (mine.assign && theirs.assign && mine.assign.length !== theirs.assign.length)) return {};
+  return { assign: last.assign, assignAt: last.assignAt, ...(last.tracks ? { tracks: last.tracks } : {}) };
+}
+
 // Morceau déjà présent des deux côtés : meilleurs scores combinés, réglages de la séance la plus récente
 export function mergeEntry(mine, theirs) {
   const newer = (theirs.lastPlayed || 0) > (mine.lastPlayed || 0) ? theirs : mine;
@@ -73,8 +97,10 @@ export function mergeEntry(mine, theirs) {
   }
   const out = {
     ...mine,
+    ...mergeTitle(mine, theirs),
     settings: newer.settings ?? mine.settings,
     tracks: newer.tracks ?? mine.tracks ?? theirs.tracks,
+    ...mergeAssign(mine, theirs),
     sheet: newer.sheet ?? mine.sheet,
     ...((theirs.sectionsAt || 0) > (mine.sectionsAt || 0) ? { sections: theirs.sections, sectionsAt: theirs.sectionsAt } : {}), // découpage le plus récent
     pianoVoice: newer.pianoVoice ?? mine.pianoVoice,
@@ -88,7 +114,7 @@ export function mergeEntry(mine, theirs) {
   };
   // Notes corrigées sur l'autre appareil plus récemment : son fichier l'emporte, avec ses doigtés
   if ((theirs.edited || 0) > (mine.edited || 0) && theirs.data) {
-    for (const k of ['data', 'size', 'format', 'edited', 'fingers', 'noteCount', 'duration', 'assign', 'timing', 'pickup', 'errors', 'handDoubts']) {
+    for (const k of ['data', 'size', 'format', 'edited', 'fingers', 'noteCount', 'duration', 'assign', 'assignAt', 'timing', 'pickup', 'errors', 'handDoubts']) {
       if (theirs[k] === undefined) delete out[k];
       else out[k] = theirs[k];
     }

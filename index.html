@@ -806,8 +806,17 @@
 
       <h3>Jeu</h3>
       <div class="group-box">
-        <label class="switch-row">Effets spéciaux
+        <label class="field">Lumière des touches jouées
+          <input type="range" id="lightLevel" min="0" max="100" step="10" value="100">
+        </label>
+        <label class="switch-row">Atténuer quand beaucoup de touches sont jouées
+          <input type="checkbox" class="switch" id="lightDim" checked>
+        </label>
+        <label class="switch-row">Effets spéciaux (étincelles, ondes, combos)
           <input type="checkbox" class="switch" id="fxToggle" checked>
+        </label>
+        <label class="field">Force des effets spéciaux
+          <input type="range" id="fxLevel" min="10" max="100" step="10" value="100">
         </label>
         <label class="switch-row">Évaluer les nuances (avec le piano, sur les morceaux nuancés)
           <input type="checkbox" class="switch" id="dynFeedback" checked>
