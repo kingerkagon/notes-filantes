@@ -19,7 +19,7 @@ import { generateSight, SIGHT_LEVELS } from './sight.js';
 import { Progress, STREAK_MIN_SECONDS } from './progress.js';
 import { PulseGrid, TempoRamp } from './metronome.js';
 import { makeBackup, readBackup, mergeEntry, mergeLocal, DELETED_KEY, mergeDeleted, isDeleted } from './backup.js';
-import { Cloud } from './cloud.js';
+import { Cloud, parseRecovery } from './cloud.js';
 import { fixNote, noteValue, carryFingers, mergeErrors, hardestBars } from './score-fix.js';
 
 // Correction de la partition et carte des erreurs (état utilisé dès le chargement d'un morceau)
@@ -3857,6 +3857,7 @@ $('noteNaming').addEventListener('change', () => {
 
 // --- Compte partagé : synchronisation entre vos appareils ---
 const cloud = new Cloud();
+let recovery = null; // lien « mot de passe oublié » ouvert : { token, email }
 let syncing = null;
 let syncTimer = 0;
 let syncQuiet = false; // pendant une fusion, les enregistrements ne relancent pas de synchronisation
@@ -3864,8 +3865,10 @@ const syncTime = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-dig
 
 function showCloud() {
   $('cloudBox').hidden = !cloud.configured;
-  $('cloudSignedOut').hidden = cloud.signedIn;
-  $('cloudSignedIn').hidden = !cloud.signedIn;
+  $('cloudReset').hidden = !recovery;
+  $('cloudResetUser').textContent = recovery?.email || '';
+  $('cloudSignedOut').hidden = !!recovery || cloud.signedIn;
+  $('cloudSignedIn').hidden = !!recovery || !cloud.signedIn;
   $('cloudUser').textContent = cloud.email;
   const last = +localStorage.getItem('notes-filantes-last-sync') || 0;
   if (cloud.signedIn && !syncing) $('cloudStatus').textContent = last ? `Dernière synchronisation à ${syncTime.format(new Date(last))}.` : '';
@@ -3967,6 +3970,57 @@ for (const id of ['cloudEmail', 'cloudPassword']) {
     cloudAuth(false);
   });
 }
+
+// Mot de passe oublié : un e-mail avec un lien, qui ramène ici pour choisir le nouveau
+$('btnCloudForgot').onclick = async () => {
+  const email = $('cloudEmail').value.trim();
+  if (!email) return toast('Indiquez d’abord votre e-mail.');
+  $('btnCloudForgot').disabled = true;
+  $('cloudStatus').textContent = 'Envoi de l’e-mail…';
+  try {
+    await cloud.requestReset(email, new URL('./', location.href).href);
+    $('cloudStatus').textContent = `Si un compte existe pour ${email}, un e-mail vient de partir : ouvrez son lien pour choisir un nouveau mot de passe (regardez aussi dans les indésirables).`;
+  } catch (err) {
+    $('cloudStatus').textContent = err.message;
+  }
+  $('btnCloudForgot').disabled = false;
+};
+
+function endRecovery() {
+  recovery = null;
+  $('cloudNewPassword').value = $('cloudNewPassword2').value = '';
+  $('cloudStatus').textContent = '';
+  showCloud();
+}
+
+async function saveNewPassword() {
+  const password = $('cloudNewPassword').value;
+  if (password.length < 6) return toast('Mot de passe trop court (6 caractères au moins).');
+  if (password !== $('cloudNewPassword2').value) return toast('Les deux mots de passe sont différents.');
+  if (!recovery || $('btnCloudReset').disabled) return;
+  $('btnCloudReset').disabled = true;
+  $('cloudStatus').textContent = 'Enregistrement…';
+  try {
+    await cloud.resetPassword(recovery.token, password);
+    endRecovery();
+    toast(`Mot de passe modifié. Connecté : ${cloud.email}.`);
+    await syncNow({ silent: false });
+  } catch (err) {
+    $('cloudStatus').textContent = err.message;
+  } finally {
+    $('btnCloudReset').disabled = false;
+  }
+}
+$('btnCloudReset').onclick = saveNewPassword;
+$('btnCloudResetCancel').onclick = endRecovery;
+for (const id of ['cloudNewPassword', 'cloudNewPassword2']) {
+  $(id).addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    saveNewPassword();
+  });
+}
+
 $('btnCloudSync').onclick = () => syncNow({ silent: false });
 $('btnCloudSignOut').onclick = async () => {
   await syncNow();
@@ -3974,8 +4028,17 @@ $('btnCloudSignOut').onclick = async () => {
   $('cloudStatus').textContent = 'Déconnecté. Les morceaux restent sur cet appareil.';
   showCloud();
 };
+const recovered = cloud.configured ? parseRecovery(location.hash) : null;
+if (recovered) {
+  history.replaceState(null, '', location.pathname + location.search); // le jeton ne reste pas dans l'adresse
+  if (recovered.token) recovery = recovered;
+}
 showCloud();
-if (cloud.signedIn) setTimeout(() => syncNow(), 2500);
+if (recovered) {
+  if (recovered.error) $('cloudStatus').textContent = recovered.error;
+  $('settingsDialog').showModal();
+}
+if (cloud.signedIn && !recovery) setTimeout(() => syncNow(), 2500);
 
 // --- Jeu libre : vos notes montent, l'appli nomme les accords ---
 const freePlay = { on: false, rising: [], held: new Map() };

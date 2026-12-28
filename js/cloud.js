@@ -11,7 +11,9 @@ const MESSAGES = [
   [/already registered|already been registered|user already exists/i, 'Un compte existe déjà avec cette adresse : utilisez « Se connecter ».'],
   [/password should be at least|weak password/i, 'Mot de passe trop court (6 caractères au moins).'],
   [/signups not allowed|signup is disabled/i, 'La création de comptes est fermée sur ce projet.'],
-  [/rate limit/i, 'Trop de tentatives : réessayez dans quelques minutes.'],
+  [/should be different from the old/i, 'Choisissez un mot de passe différent de l’ancien.'],
+  [/token is expired|invalid jwt|session.*(not found|missing|not exist)/i, 'Lien expiré : redemandez un e-mail avec « Mot de passe oublié ? ».'],
+  [/rate limit|for security purposes/i, 'Trop de tentatives : réessayez dans quelques minutes.'],
   [/unable to validate email|invalid email/i, 'Adresse e-mail invalide.'],
 ];
 
@@ -20,6 +22,24 @@ function niceError(status, body) {
   for (const [re, text] of MESSAGES) if (re.test(raw)) return new Error(text);
   if (status === 0) return new Error('Pas de connexion à Internet.');
   return new Error(`Erreur du serveur (${status}) ${raw}`.trim());
+}
+
+// Retour du lien « mot de passe oublié » : Supabase met le résultat après le # de l'adresse.
+// Renvoie { token, email }, { error } si le lien n'est plus valable, ou null si l'adresse ne contient rien de tel.
+export function parseRecovery(hash) {
+  const p = new URLSearchParams(String(hash || '').replace(/^#/, ''));
+  if (p.get('error_code') || p.get('error_description')) {
+    return { error: 'Ce lien n’est plus valable (expiré ou déjà utilisé) : redemandez un e-mail si besoin.' };
+  }
+  const token = p.get('access_token');
+  if (p.get('type') !== 'recovery' || !token) return null;
+  let email = '';
+  try {
+    email = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email || '';
+  } catch {
+    /* adresse illisible : simplement pas affichée */
+  }
+  return { token, email };
 }
 
 export class Cloud {
@@ -97,6 +117,17 @@ export class Cloud {
   async signIn(email, password) {
     const data = await this.request('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } });
     this.saveSession(this.sessionFrom(data));
+  }
+
+  // Envoie l'e-mail « mot de passe oublié » (même réponse si l'adresse n'a pas de compte)
+  async requestReset(email, redirectTo) {
+    await this.request(`/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`, { method: 'POST', body: { email } });
+  }
+
+  // Enregistre le nouveau mot de passe avec le jeton du lien reçu, puis connecte l'appareil
+  async resetPassword(token, password) {
+    const user = await this.request('/auth/v1/user', { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: { password } });
+    await this.signIn(user.email, password);
   }
 
   async signOut() {

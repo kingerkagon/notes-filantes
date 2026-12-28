@@ -69,7 +69,8 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Carte des erreurs** : les fausses notes et notes ratées de vos séances, en couleur sur la partition, avec les mesures
   les plus difficiles et une boucle en un geste sur la pire
 - **Compte partagé** : la tablette et l'ordinateur connectés au même compte (Supabase) partagent automatiquement
-  morceaux, doigtés, records et progression ; les suppressions suivent aussi. Préparation du projet : `supabase-setup.sql`,
+  morceaux, doigtés, records et progression ; les suppressions suivent aussi. « Mot de passe oublié ? » envoie un lien par e-mail
+  (l'adresse du site doit être la « Site URL » du projet Supabase). Préparation du projet : `supabase-setup.sql`,
   puis adresse et clé publique dans `js/cloud-config.js`
 - **Partitions PDF** : « Importer » accepte aussi les PDF créés par un logiciel (Sibelius, Finale, MuseScore…), convertis en morceau
   MIDI piano (main droite / main gauche, armure, mesure, tempo, liaisons et doigtés), triolets, petites notes, reprises déroulées

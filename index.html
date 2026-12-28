@@ -694,6 +694,20 @@
           <div class="row">
             <button type="button" class="btn small primary" id="btnCloudSignIn">Se connecter</button>
             <button type="button" class="btn small" id="btnCloudSignUp">Créer le compte</button>
+            <button type="button" class="btn small" id="btnCloudForgot">Mot de passe oublié ?</button>
+          </div>
+        </div>
+        <div id="cloudReset" hidden>
+          <p class="field-row">Nouveau mot de passe <b id="cloudResetUser"></b></p>
+          <label class="field-row">Mot de passe
+            <input type="password" id="cloudNewPassword" class="key-input" autocomplete="new-password">
+          </label>
+          <label class="field-row">Confirmer
+            <input type="password" id="cloudNewPassword2" class="key-input" autocomplete="new-password">
+          </label>
+          <div class="row">
+            <button type="button" class="btn small primary" id="btnCloudReset">Enregistrer</button>
+            <button type="button" class="btn small" id="btnCloudResetCancel">Annuler</button>
           </div>
         </div>
         <div id="cloudSignedIn" hidden>

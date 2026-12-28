@@ -9,7 +9,7 @@ import { MidiConnection } from '../js/inputs.js';
 import { BleMidiParser, BleMidiPort, packBleMidi } from '../js/ble-midi.js';
 import { parseSheet, buildSheetSong, parseChord, chordLabel } from '../js/sheet.js';
 import { readScorePdf, playOrder } from '../js/omr.js';
-import { Cloud } from '../js/cloud.js';
+import { Cloud, parseRecovery } from '../js/cloud.js';
 import { fixNote, noteValue, carryFingers, mergeErrors, hardestBars } from '../js/score-fix.js';
 import { modelToSong } from '../js/score-model.js';
 import { Player } from '../js/player.js';
@@ -1380,6 +1380,35 @@ test('compte partagé : connexion, renouvellement du jeton, envoi et réception'
   } finally {
     Date.now = realNow;
   }
+});
+
+test('compte partagé : mot de passe oublié', async () => {
+  const jwt = `x.${Buffer.from(JSON.stringify({ email: 'moi@exemple.fr' })).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}.y`;
+  assert.deepStrictEqual(parseRecovery(`#access_token=${jwt}&refresh_token=R&type=recovery`), { token: jwt, email: 'moi@exemple.fr' });
+  assert.match(parseRecovery('#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid').error, /plus valable/);
+  assert.strictEqual(parseRecovery(''), null);
+  assert.strictEqual(parseRecovery('#access_token=A&type=signup'), null, 'confirmation d’adresse : pas un changement de mot de passe');
+
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const calls = [];
+  const reply = (status, body) => ({ ok: status < 300, status, json: async () => body });
+  const fetchFn = async (url, init) => {
+    calls.push({ url, init });
+    const body = JSON.parse(init.body);
+    if (url.includes('/recover')) return reply(200, {});
+    if (init.method === 'PUT') return body.password === 'ancien1' ? reply(422, { msg: 'New password should be different from the old password.' }) : reply(200, { id: 'u1', email: 'moi@exemple.fr' });
+    return reply(200, { access_token: 'A1', refresh_token: 'R1', expires_in: 3600, user: { id: 'u1', email: body.email } });
+  };
+  const c = new Cloud(storage, { url: 'https://projet.supabase.co', key: 'cle-publique', fetchFn });
+  await c.requestReset('moi@exemple.fr', 'https://exemple.fr/notes/');
+  assert.strictEqual(calls[0].url, 'https://projet.supabase.co/auth/v1/recover?redirect_to=https%3A%2F%2Fexemple.fr%2Fnotes%2F');
+  await assert.rejects(() => c.resetPassword(jwt, 'ancien1'), /différent de l’ancien/);
+  assert.ok(!c.signedIn);
+  await c.resetPassword(jwt, 'nouveau1');
+  assert.strictEqual(calls[2].init.headers.Authorization, `Bearer ${jwt}`);
+  assert.ok(c.signedIn);
+  assert.strictEqual(c.email, 'moi@exemple.fr');
 });
 
 test('compte partagé : les suppressions gagnent les autres appareils', () => {
