@@ -18,10 +18,11 @@ export class Recorder {
     return this.active ? this.now() - this.t0 : 0;
   }
 
-  noteOn(midi, velocity) {
+  // late : temps écoulé (s) depuis que la note a vraiment été jouée
+  noteOn(midi, velocity, late = 0) {
     if (!this.active) return;
     if (this.open.has(midi)) this.noteOff(midi);
-    const note = { midi, velocity, start: this.now() - this.t0, end: null };
+    const note = { midi, velocity, start: Math.max(0, this.now() - this.t0 - late), end: null };
     this.open.set(midi, note);
     this.notes.push(note);
   }

@@ -72,6 +72,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Piano non connecté, écouté par le micro : demandé seulement quand on active cette fonction -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
     <!-- Piano en Bluetooth. Avant Android 12, la recherche Bluetooth passe par l'autorisation de position. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -82,6 +86,7 @@
 
     <!-- Rien de tout cela n'est indispensable : l'appli marche aussi au doigt sur l'écran -->
     <uses-feature android:name="android.software.midi" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />

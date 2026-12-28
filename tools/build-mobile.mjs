@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 const OUT = 'www';
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT);
-for (const path of ['css', 'icons', 'js', 'songs', 'sounds', 'confidentialite.html']) await cp(path, `${OUT}/${path}`, { recursive: true });
+for (const path of ['css', 'icons', 'js', 'songs', 'sounds', 'models', 'confidentialite.html']) await cp(path, `${OUT}/${path}`, { recursive: true });
 
 const html = await readFile('index.html', 'utf8');
 const manifest = /\s*<link rel="manifest"[^>]*>/;

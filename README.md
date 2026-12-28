@@ -57,6 +57,11 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
 - **Doigtés** : chiffres sur les notes qui tombent et sur la partition (lus dans les partitions MusicXML,
   écrits pour les airs du catalogue), et mode « Doigtés » pour les ajouter ou les corriger : toucher une note,
   puis 1 à 5 (glisser sur les notes pour avancer dans le morceau)
+- **Position des mains** : le bouton « Mains » pose les deux mains sur le clavier et les déplace avec le morceau ; les doigtés
+  manquants sont calculés pour tout le morceau (écarts confortables, passages du pouce, touches noires, déplacements),
+  en respectant ceux de la partition et vos corrections. Pastille blanche = doigté écrit, sombre = proposé
+- **Version simplifiée** : bouton « Simplifier », trois niveaux (accords allégés, mélodie et une basse par temps, mélodie
+  sans les notes rapides). Uniquement des notes du morceau, à leur place ; doigtés et record propres à chaque version
 - **Pistes** : pour chaque piste, instrument de l'accompagnement (piano, piano électrique, clavecin, orgue,
   cordes, guitare, basse, flûte), volume, et accompagnement caché (entendu mais pas affiché)
 - **Nom des notes** en solfège (Do, Ré, Mi) ou en lettres (C, D, E)
@@ -83,7 +88,8 @@ connectée à un piano MIDI (pensée pour le Yamaha Clavinova CLP-825).
   grilles en mesures ; lettres ou solfège), choisir le tempo, la façon de jouer (plaqués, arpèges, pop, basse)
   et la transposition ; les paroles défilent avec l'accord en cours surligné, et l'appli vérifie l'accord joué
 - **Barre du haut réductible** (téléphone en paysage) : seules la lecture et la progression restent visibles
-- Entrées : piano MIDI (USB ou Bluetooth), clavier d'ordinateur, écran tactile
+- Entrées : piano MIDI (USB ou Bluetooth), **piano non connecté écouté par le micro**, clavier d'ordinateur, écran tactile.
+  Le micro vérifie surtout la présence des notes attendues ; analyse sur l'appareil, rien n'est enregistré
 - Son de l'accompagnement : synthé intégré ou directement sur le piano
 - Fonctionne hors ligne une fois installée
 
@@ -133,6 +139,9 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 | `js/catalog.js`, `songs/` | Catalogue de morceaux du domaine public |
 | `js/recorder.js`, `js/midi-writer.js` | Enregistrement du jeu et écriture de fichiers MIDI |
 | `js/effects.js` | Effets visuels |
+| `js/listen.js`, `js/mic.js` | Reconnaissance des notes d'un piano acoustique par le micro |
+| `js/simplify.js` | Version simplifiée d'un morceau |
+| `js/fingering.js`, `js/hands.js`, `js/hand-pose.js`, `js/hand-gl.js`, `models/` | Calcul des doigtés, posture des mains (cinématique inverse) et rendu 3D (WebGL, dessin simplifié sinon) |
 | `js/score.js` | Transformation des notes en partition (orthographe, rythme, mesures) |
 | `js/score-view.js`, `js/notation.js` | Dessin de la partition |
 | `js/reading.js`, `js/reading-view.js` | Entraînement à la lecture de notes |
@@ -160,6 +169,9 @@ Si l'application installée ne se met pas à jour, fermez-la complètement puis 
 Le site est aussi embarqué dans une application Android : voir [MOBILE.md](MOBILE.md).
 
 ## Crédits
+
+Modèle 3D des mains (`models/main.glb`) : « generic-hand » de
+[WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), licence MIT (voir `models/LICENCE-main.txt`).
 
 Son de grand piano intégré (dossier `sounds/piano/`) : **Salamander Grand Piano** d'Alexander Holm,
 licence [CC BY 3.0](http://creativecommons.org/licenses/by/3.0/), version mp3 du dépôt

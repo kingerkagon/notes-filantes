@@ -9,6 +9,10 @@ import { readScorePdf } from './omr.js';
 import { modelToSong } from './score-model.js';
 import { HAND_PALETTE, DEFAULT_HANDS, BACKDROPS, applyHandColor, applyBackdrop } from './theme.js';
 import { Effects } from './effects.js';
+import { planSong } from './fingering.js';
+import { simplifySong, SIMPLE_LEVELS } from './simplify.js';
+import { handLook } from './hands.js';
+import { SKINS } from './hand-gl.js';
 import { CATALOG, LEVELS, catalogParts, catalogMeta, loadCatalogFile } from './catalog.js';
 import { buildScore } from './score.js';
 import { ScoreView, PageView } from './score-view.js';
@@ -43,6 +47,7 @@ import { writeMidi } from './midi-writer.js';
 import { Recorder } from './recorder.js';
 import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
+import { MicInput } from './mic.js';
 import { native, nativeDebug, keepAwake, saveNative, shareNative, onSharedFiles, onBack } from './native.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,7 +61,9 @@ const autoCount = new Map();
 const userInst = new Map(); // instrument de chaque note jouée sans le piano (pour l'arrêter avec le même)
 
 // --- Sortie du son (synthé intégré ou piano via MIDI) ---
+const ownSounds = new Map(); // notes que l'appli vient de faire entendre (le micro les entend aussi)
 function soundOn(midi, velocity) {
+  ownSounds.set(midi, performance.now());
   if (midi_.output) midi_.send([0x90, midi, velocity]);
   else synth.noteOn(midi, velocity);
 }
@@ -109,6 +116,7 @@ function trackSoundOff(n) {
 const player = new Player({
   onNoteOn(n) {
     trackSoundOn(n);
+    ownSounds.set(n.midi, performance.now());
     auto.set(n.midi, n.hand);
     autoCount.set(n.midi, (autoCount.get(n.midi) || 0) + 1);
   },
@@ -135,14 +143,15 @@ const player = new Player({
 
 // --- Notes jouées par l'utilisateur ---
 let lastInputAt = -Infinity; // dernière note jouée (pour compter le temps de pratique)
-function userNoteOn(midi, velocity, fromPiano) {
+// mic : note reconnue par le micro, late = retard de cette reconnaissance (s)
+function userNoteOn(midi, velocity, fromPiano, { mic: heard = false, late = 0 } = {}) {
   lastInputAt = performance.now();
   if (!fromPiano) {
     const inst = $('userInstrument').value || 'piano';
     userInst.set(midi, inst);
     synth.noteOn(midi, velocity, inst);
   }
-  recorder.noteOn(midi, velocity);
+  recorder.noteOn(midi, velocity, late);
   if (freePlay.on) freeNoteOn(midi, velocity);
   if (reading.trainer) {
     pressed.set(midi, reading.trainer.done ? 'free' : readingAnswer({ midi }) ? 'good' : 'wrong');
@@ -156,13 +165,13 @@ function userNoteOn(midi, velocity, fromPiano) {
     fixKey(midi);
     return;
   }
-  takeNoteOn(midi, velocity);
-  const result = player.userNoteOn(midi);
+  takeNoteOn(midi, velocity, late);
+  const result = player.userNoteOn(midi, late);
   pressed.set(midi, result);
   if (result === 'good') {
     progress.addNotes(1);
     onGoodNote(midi, player.lastHit);
-    if (fromPiano && player.lastHit) judgeSongDynamic(player.lastHit.note, velocity);
+    if (fromPiano && !heard && player.lastHit) judgeSongDynamic(player.lastHit.note, velocity);
   }
   else if (result === 'wrong') onWrongNote(midi);
   updateStats();
@@ -253,6 +262,62 @@ const midi_ = new MidiConnection({
   onProgram: (v) => pianoProgramChanged(v),
   onPedalCommand: (which, down) => pedalCommand(which, down),
 });
+// --- Micro : piano non connecté, écouté par le téléphone ---
+function micExpected() {
+  if (reading.trainer) return reading.trainer.current ? [reading.trainer.current.midi] : [];
+  if (drill.trainer) return drill.busy || drill.trainer.done || drill.trainer.q?.input !== 'piano' ? [] : drill.trainer.hintKeys?.() || [];
+  return player.expected().keys();
+}
+const mic = new MicInput({
+  context() {
+    const now = performance.now();
+    for (const [m, t] of ownSounds) if (now - t > 550) ownSounds.delete(m);
+    return { expected: new Set(micExpected()), app: new Set(ownSounds.keys()) };
+  },
+  onNoteOn(midi, velocity, late) {
+    showHeard(midi);
+    // L'appli joue elle-même : ce que le micro entend n'est pas votre jeu
+    const playing = player.playing && player.mode === 'listen' && !reading.trainer && !drill.trainer;
+    if (playing || improv.on || review || fix.on) return;
+    userNoteOn(midi, velocity, true, { mic: true, late });
+  },
+  onNoteOff: (midi) => userNoteOff(midi, true),
+  onChange: () => updateMic(),
+});
+let micWanted = false; // à rouvrir au retour dans l'appli
+let heardTimer = 0;
+function showHeard(midi) {
+  $('micHeard').textContent = noteName(midi);
+  clearTimeout(heardTimer);
+  heardTimer = setTimeout(() => ($('micHeard').textContent = '–'), 1500);
+}
+async function setMic(on) {
+  micWanted = on;
+  if (!on) return mic.stop();
+  try {
+    await mic.start();
+    if (!micWanted) mic.stop();
+  } catch (e) {
+    micWanted = false;
+    toast(e.message);
+  }
+}
+let micMeter = 0;
+function updateMic() {
+  player.inputLag = mic.on ? 0.25 : 0;
+  $('micToggle').checked = mic.on;
+  $('micBox').hidden = !mic.on;
+  updateMidiStatus();
+  clearInterval(micMeter);
+  if (mic.on) micMeter = setInterval(() => ($('micLevel').style.width = `${Math.round(mic.level * 100)}%`), 80);
+}
+$('micToggle').disabled = !mic.supported;
+$('micToggle').addEventListener('change', (e) => setMic(e.target.checked));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) mic.stop(); // jamais à l'écoute en arrière-plan
+  else if (micWanted) setMic(true);
+});
+
 // Piano choisi pour l'accompagnement : propre à cet appareil, donc hors des sauvegardes
 const OUTPUT_KEY = 'notes-filantes-output';
 try {
@@ -347,7 +412,8 @@ function setFinger(f) {
   if (!n || !current) return;
   if (f) n.finger = f;
   else delete n.finger;
-  current.fingers = { ...(current.fingers || {}), [fingerKey(n)]: f };
+  hands.song = null; // les autres doigtés s'adaptent à celui-ci
+  current.fingers = { ...(current.fingers || {}), [fingerId(n)]: f };
   clearTimeout(fingerSaveTimer);
   fingerSaveTimer = setTimeout(() => library.put(current).catch(() => {}), 500);
   // Note suivante de la même main, pour enchaîner rapidement
@@ -401,9 +467,33 @@ window.addEventListener('keydown', (e) => {
   e.stopImmediatePropagation();
   setFinger(f < 0 ? 0 : f);
 }, true);
+
+// --- Mode « Mains » : position des mains sur le clavier, calculée pour tout le morceau ---
+const hands = { song: null, plan: null };
+const handsOn = () => $('showHands').checked;
+// Affiché pendant un morceau seulement (pas en lecture de notes, exercice, jeu libre, improvisation ou révision)
+const handsVisible = () =>
+  handsOn() && !!player.song && !review && !reading.trainer && !drill.trainer && !freePlay.on && !improv.on;
+function handPlan() {
+  if (hands.song !== player.song) {
+    hands.song = player.song;
+    hands.plan = planSong(player.song.notes);
+  }
+  return hands.plan;
+}
+$('showHands').addEventListener('change', () => {
+  $('btnHandsPill').classList.toggle('active', handsOn());
+  $('btnHandsPill').setAttribute('aria-pressed', String(handsOn()));
+});
+$('handSkin').innerHTML = Object.entries(SKINS).map(([k, s]) => `<option value="${k}">${s.label}</option>`).join('');
+$('handSkin').value = handLook.skin;
+$('handSkin').addEventListener('change', (e) => (handLook.skin = e.target.value));
+$('btnHandsPill').onclick = () => $('showHands').click();
+
 // Outils du morceau (réglages) : disponibles pour un morceau de la bibliothèque
 function updateSongTools() {
   const ok = !!(player.song && current);
+  updateSimplePill();
   renderVoiceSelects();
   $('songPianoVoice').disabled = !ok || !pianoVoices.length;
   $('btnSongTracks').disabled = !ok;
@@ -536,28 +626,97 @@ function sourceOf(entry) {
 }
 const partsOf = (entry) => sourceOf(entry).parts;
 
+// --- Version simplifiée : 0 = original, 1 à 3 = de plus en plus simple (retenue pour chaque morceau) ---
+const canSimplify = (entry) => !!entry && entry.kind !== 'sheet';
+const simpleOf = (entry) => (canSimplify(entry) ? Math.min(SIMPLE_LEVELS.length - 1, entry.settings?.simple || 0) : 0);
+// Les doigtés de chaque version sont gardés à part : ils ne valent pas pour les autres
+const fingerId = (n) => (simpleOf(current) ? `v${simpleOf(current)}|` : '') + fingerKey(n);
+
+function buildEntrySong(entry, src) {
+  const level = simpleOf(entry);
+  let song = buildSong(entry.title, src.parts, entry.assign);
+  song.meta = src.meta;
+  const count = song.notes.length;
+  if (level) {
+    song = simplifySong(song, src.meta, level);
+    const own = Object.entries(entry.fingers || {}).filter(([k]) => k.startsWith(`v${level}|`));
+    applyFingers(song, Object.fromEntries(own.map(([k, f]) => [k.slice(3), f])));
+  } else applyFingers(song, entry.fingers);
+  song.tracks = trackSettings(src.parts, entry.tracks);
+  return { song, count };
+}
+
+function setSimple(level) {
+  if (!canSimplify(current) || !player.song || level === simpleOf(current)) return;
+  clearTimeout(saveTimer);
+  const t = player.time;
+  const hands_ = (player.hands.R ? 'R' : '') + (player.hands.L ? 'L' : '');
+  const { a, b, on } = player.loop;
+  saveSessionErrors();
+  current.settings = { mode: player.mode, hands: hands_, tempo: Math.round(player.speed * 100), loop: { a, b, on }, simple: level };
+  const { song } = buildEntrySong(current, sourceOf(current));
+  loadSong(song);
+  applySettings(current.settings);
+  player.seek(Math.max(player.startTime, Math.min(t, player.endTime)));
+  syncLayout();
+  library.put(current).catch(() => {});
+}
+
+function updateSimplePill() {
+  const level = simpleOf(current);
+  $('btnSimple').disabled = !player.song || !canSimplify(current);
+  $('btnSimple').classList.toggle('active', level > 0);
+  $('btnSimple').textContent = level ? SIMPLE_LEVELS[level].name : 'Simplifier';
+}
+
+$('btnSimple').onclick = () => {
+  if (!canSimplify(current)) return;
+  if (player.playing) togglePlay();
+  const src = sourceOf(current);
+  const full = buildSong(current.title, src.parts, current.assign);
+  let before = -1;
+  $('simpleList').innerHTML = SIMPLE_LEVELS.map((l, i) => {
+    const { full: all, kept } = simplifySong(full, src.meta, i);
+    const same = kept === before;
+    before = kept;
+    const info = i === 0 ? `${all} notes` : same ? 'aucune note de moins' : `${Math.round((kept / Math.max(1, all)) * 100)} % des notes`;
+    const on = i === simpleOf(current);
+    return `<button type="button" class="simple-item${on ? ' active' : ''}" role="radio" aria-checked="${on}" data-level="${i}">
+      <span><b>${l.name}</b><small>${l.hint}</small></span><span class="simple-count">${info}</span></button>`;
+  }).join('');
+  $('simpleDialog').showModal();
+};
+$('simpleList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-level]');
+  if (!b) return;
+  $('simpleDialog').close();
+  try {
+    setSimple(+b.dataset.level);
+  } catch (err) {
+    toast(err.message || 'Impossible de simplifier ce morceau.');
+  }
+});
+$('btnSimpleClose').onclick = () => $('simpleDialog').close();
+
 async function openEntry(entry) {
   try {
     if (!launchingLesson) setLesson(null);
     leaveSight();
     const src = sourceOf(entry);
-    const { parts, meta } = src;
+    const { parts } = src;
     if (!entry.assign || entry.assign.length !== parts.length) entry.assign = guessAssignment(parts);
-    const song = buildSong(entry.title, parts, entry.assign);
-    song.meta = meta;
+    const { song, count } = buildEntrySong(entry, src);
     if (src.sheet) {
       song.chords = src.chords;
       song.sheet = src.sheet;
       if (view === 'notes') setView('both', false); // les paroles s'affichent au-dessus des notes
     }
-    song.tracks = trackSettings(parts, entry.tracks);
-    applyFingers(song, entry.fingers);
     current = entry;
     loadSong(song);
     applySettings(entry.settings);
     entry.lastPlayed = Date.now();
     entry.duration = song.duration;
-    entry.noteCount = song.notes.length;
+    entry.noteCount = count;
     await library.put(entry);
     showLibrary(false);
   } catch (e) {
@@ -1233,6 +1392,7 @@ function saveSettings() {
       hands: hands === 'LR' ? 'RL' : hands,
       tempo: Math.round(player.speed * 100),
       loop: { a, b, on },
+      simple: simpleOf(current),
     };
     library.put(current).catch(() => {});
   }, 400);
@@ -1263,6 +1423,7 @@ function loadSong(song) {
   $('btnRestart').disabled = false;
   $('seek').disabled = false;
   $('btnLoopA').disabled = false;
+  $('btnHandsPill').disabled = false;
   $('btnLoopB').disabled = false;
   updateLoopUI();
   $('durationLabel').textContent = fmt(song.duration);
@@ -1602,9 +1763,10 @@ function showEnd(s) {
   $('btnEndHeat').hidden = !current || !Object.keys(current.errors || {}).length;
   const total = s.correct + s.wrong + s.missed;
   const pct = total ? Math.round((s.correct / total) * 100) : 0;
+  const simple = simpleOf(current);
   if (total > 0) {
     if (sight) progress.record({ kind: 'sight', level: sight.level, mode: player.mode, pct, title: player.song.name });
-    else progress.record({ kind: 'song', id: current?.id || null, title: player.song.name, mode: player.mode, pct, tempo: Math.round(player.speed * 100) });
+    else progress.record({ kind: 'song', id: current ? current.id + (simple ? `|v${simple}` : '') : null, title: player.song.name + (simple ? ` (${SIMPLE_LEVELS[simple].name.toLowerCase()})` : ''), mode: player.mode, pct, tempo: Math.round(player.speed * 100) });
   }
   $('btnNextSight').hidden = !sight;
   $('btnNextLesson').hidden = true;
@@ -1617,9 +1779,11 @@ function showEnd(s) {
   const bothHands = player.hands.R && player.hands.L;
   if (current && s.correct > 0 && bothHands) {
     current.best = current.best || {};
-    const prev = current.best[player.mode];
+    // Un record par version : la simplifiée ne remplace pas celui de l'original
+    const key = player.mode + (simple ? `@${simple}` : '');
+    const prev = current.best[key];
     if (prev == null || pct > prev) {
-      current.best[player.mode] = pct;
+      current.best[key] = pct;
       library.put(current).catch(() => {});
       record = prev == null
         ? '<br><span class="record">Premier record enregistré</span>'
@@ -1659,11 +1823,11 @@ function showEnd(s) {
 function updateMidiStatus() {
   const chip = $('midiStatus');
   const inputs = midi_.inputs;
-  chip.classList.toggle('ok', inputs.length > 0);
-  chip.classList.toggle('err', !!midi_.error && !inputs.length);
+  chip.classList.toggle('ok', inputs.length > 0 || mic.on);
+  chip.classList.toggle('err', !!midi_.error && !inputs.length && !mic.on);
   chip.querySelector('.label').textContent = inputs.length
     ? inputs.map((i) => i.name).join(', ')
-    : midi_.reconnecting
+    : mic.on ? 'Micro' : midi_.reconnecting
       ? 'Reconnexion…'
       : midi_.error
         ? 'MIDI indisponible'
@@ -1816,7 +1980,14 @@ function ensureScore() {
 function syncLayout() {
   const chromeH = $('chrome').getBoundingClientRect().height;
   const root = document.documentElement.style;
-  root.setProperty('--kb-h', `${renderer.kbH}px`);
+  // Écran bas (téléphone en paysage) : la partition et les notes passent avant le bas des mains
+  const room = renderer.h - chromeH - renderer.kbH;
+  const palmMax = Math.max(0, room - (view === 'both' ? 190 : view === 'notes' ? 80 : 150));
+  if (renderer.palmMax !== palmMax) {
+    renderer.palmMax = palmMax;
+    renderer.layout();
+  }
+  root.setProperty('--kb-h', `${renderer.bottomH}px`);
   const canScore = !!player.song && $('library').hidden && !reading.trainer;
   const isSheet = !!player.song?.sheet;
   const showSheet = isSheet && view !== 'notes' && canScore;
@@ -1833,7 +2004,7 @@ function syncLayout() {
   }
   let inset = chromeH;
   if (showScore || (showSheet && view !== 'pages')) {
-    const avail = renderer.h - chromeH - renderer.kbH;
+    const avail = renderer.h - chromeH - renderer.bottomH;
     const h = view === 'score'
       ? Math.max(130, Math.min(avail - 24, 440))
       : Math.max(130, Math.min(avail * 0.46, 300));
@@ -1891,6 +2062,10 @@ function setFix(on) {
   if (on && (!player.song || !current || !fixable(current))) {
     toast('Ouvrez un morceau importé (MIDI ou PDF) pour corriger sa partition.');
     return;
+  }
+  if (on && simpleOf(current)) {
+    setSimple(0); // la correction porte sur la vraie partition
+    toast('Retour à la version originale pour corriger la partition.');
   }
   if (on && heat.on) setHeat(false);
   if (on && fingerEdit.on) setFingerEdit(false);
@@ -3407,6 +3582,10 @@ function songLessonResult(pct) {
     return;
   }
   if (l.type !== 'song' || current?.catalog !== l.piece) return;
+  if (simpleOf(current)) {
+    toast('Pour valider la leçon, jouez la version originale (bouton « Simplifier »).');
+    return;
+  }
   const handsOk = l.hands === 'RL' ? player.hands.R && player.hands.L : player.hands[l.hands];
   if (player.mode !== l.mode || !handsOk || Math.round(player.speed * 100) < l.tempo) {
     toast(`Pour valider la leçon : mode ${MODE_FR[l.mode]}, ${HANDS_FR[l.hands]}, tempo ${l.tempo} % au moins.`);
@@ -3440,9 +3619,9 @@ let review = null; // révision en cours (état du morceau à restaurer)
 function newTake() {
   take = { from: player.time, notes: [], open: new Map(), lastT: player.time };
 }
-function takeNoteOn(midi, velocity) {
+function takeNoteOn(midi, velocity, late = 0) {
   if (!take || review || !player.song || !player.playing || player.mode === 'listen') return;
-  const n = { midi, velocity, t: player.time, end: null };
+  const n = { midi, velocity, t: Math.max(take.from, player.time - late * player.speed), end: null };
   take.notes.push(n);
   take.open.set(midi, n);
 }
@@ -4875,7 +5054,7 @@ function pedalFeedback(text) {
   pedalFeedback.t = setTimeout(() => (el.hidden = true), 1400);
 }
 
-const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'handSkin', 'colorR', 'colorL', 'backdrop', 'fxToggle', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {
@@ -5073,7 +5252,15 @@ function frame(now) {
   // En mode écoute, toutes les notes sont affichées pleinement
   const isPracticed = (n) => player.isPracticed(n) || (player.mode === 'listen' && n.hand !== 'A');
   const expected = reading.trainer ? reading.hintKeys : drill.trainer ? drill.hintKeys : player.expected();
+  const showHands = handsVisible();
+  if (renderer.palm !== showHands) {
+    renderer.palm = showHands;
+    renderer.layout();
+    syncLayout();
+  }
   renderer.draw({
+    hands: showHands ? handPlan() : null,
+    handStrong: (h) => player.mode === 'listen' || player.hands[h],
     time: player.time,
     notes: reading.trainer || drill.trainer || freePlay.on || view === 'score' || view === 'pages' ? null : player.song?.notes,
     ghosts: review ? player.song?.ghosts : null,

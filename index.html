@@ -612,6 +612,8 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19a1 1 0 0 1-.7-1.7l5-5a1 1 0 0 1 1.4 0l3.3 3.3 6.3-6.3H16a1 1 0 1 1 0-2h4.5a1 1 0 0 1 1 1V12a1 1 0 1 1-2 0V9.7l-7 7a1 1 0 0 1-1.4 0L8 13.4l-4.3 4.3A1 1 0 0 1 3 19z"/></svg>
           <span id="rampLabel">Progressif</span>
         </button>
+        <button class="pill" id="btnSimple" disabled title="Jouer une version plus facile de ce morceau">Simplifier</button>
+        <button class="pill" id="btnHandsPill" disabled aria-pressed="false" title="Afficher la position des mains sur le clavier">Mains</button>
         <button class="pill" id="btnFingerPill" disabled title="Ajouter ou corriger les doigtés du morceau">Doigtés</button>
         <button class="pill review-pill" id="btnReviewPill" hidden title="Revoir votre dernier passage : vos notes comparées au modèle">Revoir</button>
         <button class="pill icon-pill" id="btnLoopClear" hidden title="Effacer la boucle" aria-label="Effacer la boucle">
@@ -635,6 +637,17 @@
         <button class="btn primary" value="ok" id="tracksOk">Commencer</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="simpleDialog">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h2>Version du morceau</h2>
+        <button type="button" class="btn small" id="btnSimpleClose">Fermer</button>
+      </div>
+      <p class="muted">Les versions simplifiées ne gardent que des notes du morceau, à leur place. Chacune a ses propres doigtés et son record.</p>
+      <div id="simpleList" class="simple-list" role="radiogroup" aria-label="Version du morceau"></div>
+    </div>
   </dialog>
 
   <dialog id="sectionsDialog">
@@ -727,6 +740,16 @@
           <button type="button" class="btn small" id="btnBluetooth" hidden>Connecter en Bluetooth</button>
           <button type="button" class="btn small" id="btnReconnect">Rechercher le piano (câble)</button>
         </div>
+        <label class="switch-row">Piano non connecté : écouter par le micro
+          <input type="checkbox" class="switch" id="micToggle">
+        </label>
+        <div id="micBox" class="mic-box" hidden>
+          <div class="mic-meter" aria-hidden="true"><span id="micLevel"></span></div>
+          <p>Note entendue : <b id="micHeard">–</b></p>
+          <p class="muted small">Posez l'appareil près du piano, au calme, et jouez quelques notes pour vérifier.
+            Si l'appli joue l'autre main ou le métronome, mettez un casque : le micro les entendrait.</p>
+        </div>
+        <p class="muted small">Le son est analysé sur l'appareil ; il n'est ni enregistré ni envoyé. Un câble ou le Bluetooth restent plus précis, surtout pour les accords et les passages rapides.</p>
         <details class="help">
           <summary>Comment connecter le Clavinova ?</summary>
           <ul>
@@ -796,6 +819,13 @@
         <label class="switch-row">Afficher les doigtés
           <input type="checkbox" class="switch" id="showFingers" checked>
         </label>
+        <label class="switch-row">Afficher la position des mains
+          <input type="checkbox" class="switch" id="showHands">
+        </label>
+        <label class="field-row">Teinte des mains
+          <select id="handSkin"></select>
+        </label>
+        <p class="muted small">Doigtés proposés par l'appli quand la partition n'en donne pas. Corrigez-les avec « Doigtés » : la main s'adapte.</p>
         <label class="field-row">Taille de la partition en pages
           <select id="pageZoom">
             <option value="0.8">Petite</option>

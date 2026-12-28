@@ -37,6 +37,11 @@ import { compareTake, timingAdvice, reviewNotes } from '../js/compare.js';
 import { STYLES, SCALES, scaleMarks, barEvents, chordName } from '../js/improv.js';
 import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSymbol } from '../js/chords.js';
 
+import { simplifySong } from '../js/simplify.js';
+import { PianoEar } from '../js/listen.js';
+import { planHand, planSong, handAt } from '../js/fingering.js';
+import { makeRig, solveHand, KEY } from '../js/hand-pose.js';
+
 let failed = 0;
 const queue = [];
 function test(name, fn) {
@@ -1763,6 +1768,183 @@ test('Accompagnement : le piano choisi est retenu et repris dès qu’il est con
   // Retour au son intégré : le piano n'est plus repris
   assert.strictEqual(m.chooseOutput(''), '');
   assert.strictEqual(m.bestOutput, null);
+});
+
+// --- Position des mains ---
+const line = (midis, hand) => midis.map((midi, i) => ({ midi, hand, start: i * 0.3, end: i * 0.3 + 0.28 }));
+const fingersOf = (notes, hand) => (planHand(notes, hand), notes.map((n) => n.autoFinger).join(''));
+test('Mains : gammes et accords usuels', () => {
+  const up = [60, 62, 64, 65, 67, 69, 71, 72];
+  assert.strictEqual(fingersOf(line(up, 'R'), 'R'), '12312345');
+  assert.strictEqual(fingersOf(line([...up].reverse(), 'R'), 'R'), '54321321');
+  assert.strictEqual(fingersOf(line(up.map((m) => m - 12), 'L'), 'L'), '54321321');
+  assert.strictEqual(fingersOf(line([60, 62, 64, 65, 67], 'R'), 'R'), '12345');
+  const chord = (midis, hand) => midis.map((midi) => ({ midi, hand, start: 0, end: 1 }));
+  assert.strictEqual(fingersOf(chord([60, 64, 67], 'R'), 'R'), '135');
+  assert.strictEqual(fingersOf(chord([48, 52, 55], 'L'), 'L'), '531');
+  assert.strictEqual(fingersOf(chord([60, 72], 'R'), 'R'), '15');
+});
+test('Mains : doigtés écrits respectés, note tenue gardée par le même doigt', () => {
+  const notes = line([60, 62, 64, 65, 67], 'R');
+  notes[2].finger = 2;
+  planHand(notes, 'R');
+  assert.strictEqual(notes[2].autoFinger, 2);
+  assert.strictEqual(notes[2].finger, 2);
+  assert.strictEqual(notes[0].finger, undefined);
+  const held = [{ midi: 60, hand: 'R', start: 0, end: 2 }, ...[64, 65, 67].map((midi, i) => ({ midi, hand: 'R', start: 0.5 + i * 0.5, end: 0.9 + i * 0.5 }))];
+  const slices = planHand(held, 'R');
+  for (const s of slices) assert.strictEqual(s.fingers[s.keys.indexOf(60)], held[0].autoFinger);
+});
+test('Mains : proches des doigtés écrits du catalogue', () => {
+  let ok = 0;
+  let total = 0;
+  for (const c of CATALOG.filter((x) => !x.file)) {
+    const parts = catalogParts(c.id);
+    const song = buildSong(c.title, parts, guessAssignment(parts));
+    const written = song.notes.map((n) => n.finger);
+    for (const n of song.notes) delete n.finger;
+    planSong(song.notes);
+    song.notes.forEach((n, i) => {
+      if (!written[i]) return;
+      total++;
+      if (n.autoFinger === written[i]) ok++;
+    });
+  }
+  assert.ok(total > 900 && ok / total > 0.75, `${ok}/${total}`);
+});
+test('Mains : pose complète, en place quand la note arrive', () => {
+  const plan = planSong(line([60, 62, 64, 65, 67, 69, 71, 72], 'R'));
+  assert.strictEqual(handAt(plan.L, 0), null);
+  for (const p of plan.R) {
+    const s = handAt(plan.R, p.time);
+    for (let f = 1; f <= 5; f++) assert.ok(Number.isFinite(s.tips[f]) && Math.abs(s.tips[f] - p.tips[f]) < 1e-9);
+    assert.deepStrictEqual([...s.playing.keys()], [...p.playing.keys()]);
+  }
+  // Accords de plus de cinq notes et notes simultanées en double : pas d'erreur
+  const big = [48, 50, 52, 55, 57, 60, 60].map((midi) => ({ midi, hand: 'L', start: 0, end: 1 }));
+  assert.strictEqual(planSong(big).L.length, 1);
+});
+
+test('Mains : posture 3D continue, doigts sur leurs touches', () => {
+  const glb = readFileSync(new URL('../models/main.glb', import.meta.url));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  const rig = makeRig(json.skins[0].joints.map((j) => json.nodes[j].translation).map((v) => [-v[2], -v[1], -v[0]]));
+  let prev = null;
+  // De la position serrée (5 touches) à l'octave, par petits pas
+  for (let i = 0; i <= 400; i++) {
+    const k = i / 400;
+    const want = [null];
+    for (let f = 1; f <= 5; f++) want.push([0.3 + (5 - f) * KEY * (1 + 0.75 * k), 0.04 + (f > 1 ? 0.02 : 0), 0.01]);
+    const { bones, wrist, tips } = solveHand(rig, want, [0, 0, k, k, k, 0], 0.5);
+    assert.ok(bones.flat().every(Number.isFinite));
+    for (const f of [1, 5]) assert.ok(Math.hypot(...tips[f].map((v, c) => v - want[f][c])) < 0.004, `doigt ${f} à ${Math.round(k * 100)} %`);
+    if (prev) assert.ok(Math.hypot(...wrist.map((v, c) => v - prev[c])) < 0.002, `saut du poignet à ${Math.round(k * 100)} %`);
+    prev = wrist;
+  }
+});
+
+test('Mains : les doigts voisins ne se chevauchent pas', () => {
+  const glb = readFileSync(new URL('../models/main.glb', import.meta.url));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  const rig = makeRig(json.skins[0].joints.map((j) => json.nodes[j].translation).map((v) => [-v[2], -v[1], -v[0]]));
+  const chords = [[53, 56], [54, 57, 61], [48, 49], [51, 58, 63], [48, 52, 55, 60], [50], [56, 63]];
+  for (const midis of chords) {
+    const plan = planSong(midis.map((midi) => ({ midi, hand: 'L', start: 0, end: 1 })));
+    const s = handAt(plan.L, 0.1);
+    const want = [null];
+    for (let f = 1; f <= 5; f++) want.push([s.tips[f] * KEY, 0.12 * (1 - (f > 1 ? 0.75 : 0.93) * (1 - s.depth[f]) - 0.45 * s.depth[f]), 0.0105 + 0.011 * s.depth[f]]);
+    const { tips } = solveHand(rig, want, s.free, 31 * KEY, { black: s.depth });
+    for (let f = 2; f < 5; f++) assert.ok(Math.hypot(tips[f][0] - tips[f + 1][0], tips[f][1] - tips[f + 1][1]) > 0.0115, `${midis} : doigts ${f} et ${f + 1}`);
+  }
+});
+
+// --- Version simplifiée ---
+test('Simplifier : seulement des notes du morceau, à leur place, une mesure jouée jamais vidée', () => {
+  for (const c of CATALOG) {
+    let src;
+    if (c.file) {
+      const b = readFileSync(new URL(`../${c.file}`, import.meta.url));
+      src = parseMidi(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+    } else src = { parts: catalogParts(c.id), meta: catalogMeta(c.id) };
+    const song = buildSong(c.title, src.parts, guessAssignment(src.parts));
+    const before = JSON.stringify(song.notes);
+    const keys = new Set(song.notes.map(fingerKey));
+    for (const level of [1, 2, 3]) {
+      const s = simplifySong(song, src.meta, level);
+      assert.ok(s.notes.length && s.kept <= s.full, c.title);
+      for (const n of s.notes) assert.ok(keys.has(fingerKey(n)) && n.end > n.start && n.end <= song.duration + 0.06, `${c.title} ${level}`);
+      for (const hand of ['R', 'L']) {
+        const groups = new Map();
+        for (const n of s.notes.filter((x) => x.hand === hand)) groups.set(n.start, (groups.get(n.start) || 0) + 1);
+        assert.ok(Math.max(0, ...groups.values()) <= (level === 1 ? 2 : 1), `${c.title} ${level} ${hand}`);
+        if (song.notes.some((n) => n.hand === hand)) assert.ok(groups.size, `${c.title} : main ${hand} vide`);
+      }
+      buildScore(s, src.meta);
+    }
+    assert.strictEqual(JSON.stringify(song.notes), before, 'l’original ne change pas');
+  }
+});
+
+// --- Écoute par le micro (piano de synthèse : partiels qui s'éteignent) ---
+const RATE = 48000;
+function pianoSound(notes, seconds) {
+  const x = new Float32Array(Math.round(seconds * RATE));
+  let seed = 3;
+  for (let i = 0; i < x.length; i++) x[i] = (((seed = (seed * 48271) % 2147483647) / 2147483647) - 0.5) * 0.002;
+  for (const [midi, t, d] of notes) {
+    const f0 = 440 * 2 ** ((midi - 69) / 12);
+    for (let h = 1; h <= 10 && f0 * h < 9000; h++) {
+      const w = (2 * Math.PI * f0 * h * Math.sqrt(1 + 0.0004 * h * h)) / RATE;
+      for (let i = 0; i < d * RATE; i++) {
+        const s = i / RATE;
+        x[Math.round(t * RATE) + i] += 0.12 * h ** -1.1 * Math.min(1, s / 0.003) * Math.exp(-s * (1.5 + h * 0.6)) * Math.min(1, (d - s) / 0.05) * Math.sin(w * i + h);
+      }
+    }
+  }
+  return x;
+}
+function hear(notes, seconds, expected = () => []) {
+  const heard = [];
+  const off = [];
+  let t = 0;
+  const ear = new PianoEar({
+    sampleRate: RATE,
+    context: () => ({ expected: new Set(expected(heard)), app: new Set() }),
+    onNoteOn: (midi, v, late) => heard.push({ midi, at: t - late }),
+    onNoteOff: (midi) => off.push(midi),
+  });
+  const x = pianoSound(notes, seconds);
+  for (let i = 0; i < x.length; i += 1024) {
+    t = (i + 1024) / RATE;
+    ear.push(x.subarray(i, i + 1024));
+  }
+  return { heard, off };
+}
+test('Micro : mélodie attendue reconnue, au bon moment, puis relâchée', () => {
+  const tune = [60, 62, 64, 64, 67, 72];
+  const { heard, off } = hear(tune.map((m, i) => [m, 0.5 + i * 0.5, 0.45]), 4.5, (h) => tune.slice(h.length, h.length + 1));
+  assert.deepStrictEqual(heard.map((n) => n.midi), tune);
+  heard.forEach((n, i) => assert.ok(Math.abs(n.at - (0.5 + i * 0.5)) < 0.06, `${n.at}`));
+  assert.strictEqual(off.length, tune.length);
+});
+test('Micro : accord attendu, fausse note, silence', () => {
+  const chord = [48, 60, 64, 67];
+  const left = (h) => chord.filter((m) => !h.some((n) => n.midi === m));
+  assert.deepStrictEqual(hear(chord.map((m) => [m, 0.5, 1]), 2, left).heard.map((n) => n.midi).sort(), chord);
+  // Do attendu, do dièse ou do grave joué : jamais accepté
+  for (const wrong of [61, 48, 59]) assert.ok(!hear([[wrong, 0.5, 1]], 2, () => [60]).heard.some((n) => n.midi === 60), `${wrong}`);
+  assert.strictEqual(hear([], 3, () => [60]).heard.length, 0);
+});
+test('Joueur : retard du micro compensé en rythme', () => {
+  const p = new Player({ onNoteOn() {}, onNoteOff() {} });
+  p.load(buildSong('t', [{ notes: [{ midi: 60, velocity: 80, start: 1, end: 1.5 }], program: 0 }], ['R']));
+  p.setMode('rhythm');
+  p.inputLag = 0.25;
+  p.seek(0.9);
+  p.play();
+  for (let i = 0; i < 38; i++) p.update(0.01); // 1,28 s : la fenêtre normale est passée
+  assert.strictEqual(p.userNoteOn(60, 0.25), 'good');
+  assert.strictEqual(p.lastHit.quality, 'perfect');
 });
 
 for (const [name, fn] of queue) {
