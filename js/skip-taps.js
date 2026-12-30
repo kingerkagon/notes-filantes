@@ -42,9 +42,14 @@ export class SkipTaps {
   }
 }
 
-// Position après le saut, sans sortir du morceau ni de la boucle A-B
-export function skipTarget(from, dir, start, end, loop = null) {
+// Position dans le morceau, sans en sortir ni quitter la boucle A-B
+export function clampTime(t, start, end, loop = null) {
   const lo = loop ? Math.max(start, loop.a) : start;
   const hi = loop ? Math.max(lo, Math.min(end, loop.b - 0.1)) : end;
-  return Math.max(lo, Math.min(hi, from + dir * SKIP_SECONDS));
+  return Math.max(lo, Math.min(hi, t));
+}
+
+// Position après le saut, sans sortir du morceau ni de la boucle A-B
+export function skipTarget(from, dir, start, end, loop = null) {
+  return clampTime(from + dir * SKIP_SECONDS, start, end, loop);
 }

@@ -49,7 +49,7 @@ import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
 import { MicInput } from './mic.js';
 import { doubtPassages } from './hand-split.js';
-import { SkipTaps, SKIP_SECONDS, skipTarget } from './skip-taps.js';
+import { SkipTaps, SKIP_SECONDS, skipTarget, clampTime } from './skip-taps.js';
 import { native, nativeDebug, keepAwake, saveNative, shareNative, onSharedFiles, onBack } from './native.js';
 import { tr, translatePage, lang, locale, decimal, savedLang, pickLang, LANG_KEY } from './i18n.js';
 
@@ -2099,9 +2099,7 @@ $('pageCanvas').addEventListener('pointerdown', (e) => {
     return;
   }
   const bar = pageView.barAtPoint(e.clientX - r.left, e.clientY - r.top, player.time);
-  if (!bar) return;
-  player.seek(Math.max(player.startTime, bar.sec - 0.05));
-  updateStats();
+  if (bar) onTap(e, bar.sec - 0.05);
 });
 new ResizeObserver(() => {
   if (!$('pageWrap').hidden) pageView.resize();
@@ -2116,13 +2114,12 @@ $('scoreCanvas').addEventListener('pointerdown', (e) => {
   if (!player.song || !scoreFor) return;
   const r = $('scoreCanvas').getBoundingClientRect();
   const bar = scoreView.barAtX(e.clientX - r.left, player.time);
-  if (!bar) return;
-  player.seek(Math.max(player.startTime, bar.sec - 0.05));
-  updateStats();
+  if (bar) onTap(e, bar.sec - 0.05);
 });
 
 // --- Double toucher à gauche ou à droite : reculer ou avancer de 10 secondes ---
 const skipTaps = new SkipTaps();
+const songLoop = () => (player.loopActive ? player.loop : null);
 let skipHintTimer = 0;
 function canSkip(e) {
   if (!e.isPrimary || e.button > 0 || !player.song || !$('library').hidden) return false;
@@ -2131,10 +2128,11 @@ function canSkip(e) {
   return e.target === $('scoreCanvas') || e.target === $('pageCanvas') || $('sheetLines').contains(e.target);
 }
 function skipBy(dir, from) {
-  player.seek(skipTarget(from, dir, player.startTime, player.endTime, player.loopActive ? player.loop : null));
+  player.seek(skipTarget(from, dir, player.startTime, player.endTime, songLoop()));
   updateStats();
   const hint = $('skipHint');
   hint.textContent = dir < 0 ? `◀◀ ${SKIP_SECONDS} s` : `${SKIP_SECONDS} s ▶▶`;
+  hint.classList.remove('center');
   hint.classList.toggle('right', dir > 0);
   hint.hidden = false;
   clearTimeout(skipHintTimer);
@@ -2144,13 +2142,83 @@ function skipBy(dir, from) {
 $('stage').addEventListener('pointerdown', (e) => {
   if (!canSkip(e)) return skipTaps.reset();
   const skip = skipTaps.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, window.innerWidth, player.time);
-  if (!skip) return;
+  if (!skip) return startScrub(e);
   e.stopPropagation();
   skipBy(skip.dir, skip.from);
 }, true);
 window.addEventListener('pointermove', (e) => skipTaps.move(e.pointerId, e.clientX, e.clientY));
 window.addEventListener('pointerup', (e) => skipTaps.up(e.pointerId, e.timeStamp));
 window.addEventListener('pointercancel', () => skipTaps.reset());
+
+// --- Glisser sur les notes ou la partition : avancer ou reculer finement ---
+const SCRUB_START = 10; // px : en deçà, c'est un toucher
+const WIDTH_SECONDS = 30; // glissement horizontal hors partition défilante : durée parcourue en traversant l'écran
+let scrub = null; // { id, x, y, t0, from, target, moved, vertical, resume, tap }
+
+function startScrub(e) {
+  if ($('sheetLines').contains(e.target)) return; // les paroles défilent déjà sous le doigt
+  scrub = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: player.time, from: player.time, target: e.target, moved: false, resume: false, tap: null };
+}
+// Toucher une mesure : on s'y rend au lâcher, si le doigt n'a pas glissé
+function onTap(e, t) {
+  if (scrub?.id === e.pointerId) scrub.tap = t;
+  else {
+    player.seek(Math.max(player.startTime, t));
+    updateStats();
+  }
+}
+// Le contenu reste sous le doigt : les notes descendent, la partition défile vers la gauche
+function scrubTime(dx, dy) {
+  if (scrub.vertical) return scrub.t0 + dy / renderer.pps;
+  if (scrub.target === $('scoreCanvas')) return scoreView.timeAtDrag(dx, scrub.t0) ;
+  return scrub.t0 + (dx / window.innerWidth) * WIDTH_SECONDS;
+}
+window.addEventListener('pointermove', (e) => {
+  if (scrub?.id !== e.pointerId) return;
+  let dx = e.clientX - scrub.x;
+  let dy = e.clientY - scrub.y;
+  if (!scrub.moved) {
+    const vertical = scrub.target === canvas && Math.abs(dy) >= Math.abs(dx);
+    if (Math.abs(vertical ? dy : dx) < SCRUB_START) return;
+    scrub.moved = true;
+    scrub.vertical = vertical;
+    // On repart d'ici : pas d'à-coup au moment où le glissement commence
+    scrub.x = e.clientX;
+    scrub.y = e.clientY;
+    scrub.t0 = player.time;
+    dx = dy = 0;
+    scrub.resume = player.playing;
+    player.pause();
+    scrub.target.setPointerCapture?.(e.pointerId);
+    skipTaps.reset();
+    document.body.classList.add('scrubbing');
+  }
+  player.seek(clampTime(scrubTime(dx, dy), player.startTime, player.endTime, songLoop()));
+  clearTimeout(skipHintTimer);
+  const hint = $('skipHint');
+  const gap = player.time - scrub.from;
+  hint.textContent = `${fmt(player.time)}  (${gap < 0 ? '−' : '+'}${Math.abs(gap).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s)`;
+  hint.classList.remove('right');
+  hint.classList.add('center');
+  hint.hidden = false;
+});
+function endScrub(e) {
+  if (scrub?.id !== e.pointerId) return;
+  const s = scrub;
+  scrub = null;
+  if (s.moved) {
+    document.body.classList.remove('scrubbing');
+    skipHintTimer = setTimeout(() => ($('skipHint').hidden = true), 400);
+    if (s.resume && player.time < player.endTime) player.play();
+    else if (s.resume) updatePlayButton();
+    updateStats();
+  } else if (s.tap !== null && e.type === 'pointerup') {
+    player.seek(Math.max(player.startTime, s.tap));
+    updateStats();
+  }
+}
+window.addEventListener('pointerup', endScrub);
+window.addEventListener('pointercancel', endScrub);
 
 // --- Correction de la partition (partition en pages) ---
 function fixable(e) {

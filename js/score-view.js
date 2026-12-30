@@ -164,6 +164,13 @@ export class ScoreView {
     return beatAt(this.score.meta, nowSec) + (x - this.cursorX) / this.pxBeat;
   }
 
+  // Instant atteint en tirant la partition de dx pixels depuis l'instant t0 (vers la gauche : on avance)
+  timeAtDrag(dx, t0) {
+    if (!this.score) return t0;
+    const { meta } = this.score;
+    return secAt(meta, beatAt(meta, t0) - dx / this.pxBeat);
+  }
+
   barAtX(x, nowSec) {
     const b = this.beatAtX(x, nowSec);
     if (b === null) return null;

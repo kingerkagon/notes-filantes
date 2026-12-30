@@ -802,6 +802,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
   pointer-events: none;
 }
 .skip-hint.right { left: 75%; }
+.skip-hint.center { left: 50%; font-variant-numeric: tabular-nums; }
+body.scrubbing, body.scrubbing canvas { cursor: grabbing; }
 .skip-hint[hidden] { display: none; }
 
 /* ---------- Tablette et téléphone ---------- */
@@ -1461,7 +1463,7 @@ body.finger-edit .combo, body.finger-edit #waitBanner { display: none; }
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
   animation: fadeIn 0.3s var(--ease);
 }
-#pageCanvas { width: 100%; height: 100%; display: block; touch-action: manipulation; }
+#pageCanvas { width: 100%; height: 100%; display: block; touch-action: pinch-zoom; }
 body.in-library .page-wrap, body.in-reading .page-wrap, body.free-play .page-wrap { display: none !important; }
 /* Outils de la partition en pages : carte des erreurs, correction */
 .page-tools { position: absolute; top: 8px; right: 10px; display: flex; gap: 6px; z-index: 3; }

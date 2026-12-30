@@ -43,7 +43,7 @@ import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSym
 import { crowdLight } from '../js/renderer.js';
 import { NoteEditor } from '../js/editor.js';
 import { splitHands, doubtPassages, SPLIT_WEIGHTS } from '../js/hand-split.js';
-import { SkipTaps, skipTarget } from '../js/skip-taps.js';
+import { SkipTaps, skipTarget, clampTime } from '../js/skip-taps.js';
 import { simplifySong } from '../js/simplify.js';
 import { PianoEar } from '../js/listen.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
@@ -2146,6 +2146,14 @@ test('Joueur : retard du micro compensé en rythme', () => {
   assert.strictEqual(p.userNoteOn(60, 0.25), 'good');
   assert.strictEqual(p.lastHit.quality, 'perfect');
 });
+test('Glisser : position bornée au morceau et à la boucle', () => {
+  assert.strictEqual(clampTime(12.3, 0, 60), 12.3);
+  assert.strictEqual(clampTime(-5, -2, 60), -2);
+  assert.strictEqual(clampTime(70, 0, 60), 60);
+  assert.strictEqual(clampTime(3, 0, 60, { a: 8, b: 16 }), 8);
+  assert.strictEqual(clampTime(30, 0, 60, { a: 8, b: 16 }), 15.9);
+});
+
 test('Double toucher : saut de 10 s, série, glissement et boucle', () => {
   const s = new SkipTaps();
   const tap = (x, t, time, y = 100) => {

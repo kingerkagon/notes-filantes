@@ -318,6 +318,7 @@ export default {
   'Envoyer vers…': 'Send to…',
   'Gestes à l\'écran': 'Screen gestures',
   'Dans un morceau, touchez deux fois la moitié gauche de l\'écran pour reculer de 10 secondes, la moitié droite pour avancer de 10 secondes. Continuez à toucher pour sauter plus loin.': 'In a song, double-tap the left half of the screen to go back 10 seconds, or the right half to skip forward 10 seconds. Keep tapping to jump further.',
+  'Glissez le doigt ou la souris pour avancer ou reculer finement : vers le bas ou vers la droite sur les notes qui tombent, vers la gauche sur la partition défilante, vers la droite sur la partition en pages. La lecture reprend au lâcher.': 'Drag with your finger or mouse to move forward or back precisely: down or right on the falling notes to move forward, left on the scrolling score, right on the page view. Playback resumes when you let go.',
   'Clavier d\'ordinateur': 'Computer keyboard',
   'À propos': 'About',
   'Politique de confidentialité': 'Privacy policy',
