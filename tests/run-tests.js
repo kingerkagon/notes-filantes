@@ -48,6 +48,7 @@ import { simplifySong } from '../js/simplify.js';
 import { PianoEar } from '../js/listen.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
 import { makeRig, solveHand, KEY } from '../js/hand-pose.js';
+import { handFrame } from '../js/hand-motion.js';
 
 let failed = 0;
 const queue = [];
@@ -1984,6 +1985,35 @@ test('Mains : posture 3D continue, doigts sur leurs touches', () => {
     if (prev) assert.ok(Math.hypot(...wrist.map((v, c) => v - prev[c])) < 0.002, `saut du poignet à ${Math.round(k * 100)} %`);
     prev = wrist;
   }
+});
+
+test('Mains : le poignet glisse sans saccade, même quand la main passe par-dessus le pouce', () => {
+  const glb = readFileSync(new URL('../models/main.glb', import.meta.url));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  const rig = makeRig(json.skins[0].joints.map((j) => json.nodes[j].translation).map((v) => [-v[2], -v[1], -v[0]]));
+  // Arpège rapide sur deux octaves : chaque note est tenue un peu sur la suivante
+  const up = [39, 46, 51, 55, 58, 63, 58, 55, 51, 46];
+  const notes = [...up, ...up, ...up].flatMap((midi, i) => [
+    { midi, hand: 'L', start: i * 0.2, end: i * 0.2 + 0.28 },
+    { midi: midi + 24, hand: 'R', start: i * 0.2, end: i * 0.2 + 0.28 },
+  ]);
+  const plan = planSong(notes);
+  const seen = { L: [], R: [] };
+  for (let i = 0; i < 360; i++) {
+    const frame = handFrame(plan, i / 60, 6.2 * KEY, rig);
+    for (const hand of ['L', 'R']) seen[hand].push(frame[hand].pose);
+  }
+  for (const [hand, p] of Object.entries(seen)) {
+    for (let i = 2; i < p.length; i++) {
+      const jerk = (k) => Math.abs(p[i][k] - 2 * p[i - 1][k] + p[i - 2][k]);
+      assert.ok(Math.hypot(jerk('x'), jerk('y')) < 0.2 * KEY, `${hand} : saut du poignet à ${(i / 60).toFixed(2)} s`);
+      assert.ok(jerk('yaw') < 0.02, `${hand} : pivot brusque à ${(i / 60).toFixed(2)} s`);
+    }
+  }
+  // Même place en avançant dans le morceau ou en y sautant directement
+  const direct = handFrame(planSong(notes), 3.3, 6.2 * KEY, rig).L.pose;
+  assert.ok(Math.abs(direct.x - seen.L[198].x) < 1e-9);
+  assert.deepStrictEqual(Object.keys(handFrame(plan, 1, 6.2 * KEY)), ['L', 'R']); // modèle 3D pas encore chargé
 });
 
 test('Mains : les doigts voisins ne se chevauchent pas', () => {

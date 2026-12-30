@@ -93,6 +93,8 @@ function slicesOf(notes, dir) {
       if (all.length <= 5 && Math.max(...all) - Math.min(...all) <= 14) held.push(m);
     }
     s.held = new Set(held);
+    s.ends = new Map(); // touche -> fin de la note
+    for (const n of [...active, ...s.notes]) s.ends.set(n.midi, Math.max(s.ends.get(n.midi) || 0, n.end));
     s.keys = [...fresh, ...held].sort((a, b) => (a - b) * dir);
     s.end = Math.max(...s.notes.map((n) => n.end));
     active.push(...s.notes);
@@ -304,7 +306,7 @@ export function handPoses(slices, hand) {
         depth[f] = f === 1 || !near.length ? 0 : (near.reduce((a, g) => a + on(g), 0) / near.length) * 0.8;
       }
     }
-    return { time: s.time, end: s.end, tips: tips.map((x) => x * dir), depth, free: [0, 1, 2, 3, 4, 5].map((f) => (placed[i].has(f) ? 0 : map.has(f) ? 0.5 : 1)), keys: map, playing: placed[i] };
+    return { time: s.time, end: s.end, tips: tips.map((x) => x * dir), depth, free: [0, 1, 2, 3, 4, 5].map((f) => (placed[i].has(f) ? 0 : map.has(f) ? 0.5 : 1)), keys: map, playing: placed[i], ends: new Map([...placed[i]].map(([f, m]) => [f, s.ends.get(m)])) };
   });
 }
 
@@ -315,12 +317,23 @@ export function planSong(notes) {
   return out;
 }
 
-/**
- * Main à l'instant t : la main quitte sa position juste assez tôt pour être en place quand la note arrive.
- * Renvoie { tips, depth (1 = sur une touche noire), playing : doigt → touche } ou null.
- */
-export function handAt(poses, t) {
-  if (!poses?.length) return null;
+// Mouvement mesuré sur des mains de pianiste filmées : entre deux appuis, la paume part aussitôt et a
+// presque fini son trajet bien avant la note suivante. Elle glisse en continu pendant que les doigts tiennent leur touche.
+const PALM_TRAVEL = 0.85; // part du temps disponible
+const PALM_MAX = 1.2; // secondes
+const PALM_BLUR = 0.15; // lissage (écart type, en secondes) : enchaîne les déplacements sans à-coups
+const BLUR = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2].map((x) => [x * PALM_BLUR, Math.exp((-x * x) / 2)]);
+const BLUR_SUM = BLUR.reduce((a, [, w]) => a + w, 0);
+
+const HOLD_FADE = 0.2; // un doigt retient la paume progressivement, avant et après avoir tenu sa touche (secondes)
+
+const smooth = (x) => {
+  const k = Math.max(0, Math.min(1, x));
+  return k * k * (3 - 2 * k);
+};
+
+// Dernier appui commencé à l'instant t
+function indexAt(poses, t) {
   let lo = 0;
   let hi = poses.length - 1;
   while (lo < hi) {
@@ -328,28 +341,77 @@ export function handAt(poses, t) {
     if (poses[mid].time <= t + 0.001) lo = mid;
     else hi = mid - 1;
   }
-  const a = poses[lo];
-  const b = poses[lo + 1];
-  let k = 0;
-  if (b && t > a.time) {
-    const arrive = b.time - Math.min(0.08, (b.time - a.time) * 0.25);
-    const leave = Math.max(a.time + (b.time - a.time) * 0.35, arrive - 0.45);
-    k = Math.max(0, Math.min(1, (t - leave) / Math.max(0.01, arrive - leave)));
-    k = k * k * (3 - 2 * k);
+  return lo;
+}
+
+// Doigts que la paume cherche à couvrir : { tips, depth, free }, lissés dans le temps
+function palmAt(poses, t) {
+  const out = { tips: [undefined, 0, 0, 0, 0, 0], depth: [undefined, 0, 0, 0, 0, 0], free: [undefined, 0, 0, 0, 0, 0] };
+  for (const [dt, weight] of BLUR) {
+    const i = indexAt(poses, t + dt);
+    const a = poses[i];
+    const b = poses[i + 1] || a;
+    const k = b === a ? 0 : smooth((t + dt - a.time) / Math.max(0.01, Math.min(PALM_MAX, (b.time - a.time) * PALM_TRAVEL)));
+    const w = weight / BLUR_SUM;
+    for (const name of ['tips', 'depth', 'free']) {
+      for (let f = 1; f <= 5; f++) out[name][f] += (a[name][f] + (b[name][f] - a[name][f]) * k) * w;
+    }
   }
+  return out;
+}
+
+// Force avec laquelle chaque doigt retient la paume : 1 sur sa touche, 0 en l'air
+function holdAt(poses, i, t) {
+  const hold = [undefined, 0, 0, 0, 0, 0];
+  for (let j = Math.max(0, i - 2); j < poses.length && poses[j].time < t + HOLD_FADE; j++) {
+    const p = poses[j];
+    for (const [f, end] of p.ends) {
+      const off = Math.max(p.time - t, t - Math.max(end, p.time + 0.05), 0);
+      hold[f] = Math.max(hold[f], smooth(1 - off / HOLD_FADE));
+    }
+  }
+  return hold;
+}
+
+/**
+ * Main à l'instant t. Un doigt qui joue garde sa touche jusqu'au bout de la note, puis rejoint la suivante juste à
+ * temps ; un doigt libre accompagne la paume et attend au-dessus de sa prochaine touche.
+ * Renvoie { tips, depth (1 = sur une touche noire), playing : doigt → touche, palm : place de la paume, hold } ou null.
+ */
+export function handAt(poses, t) {
+  if (!poses?.length) return null;
+  const i = indexAt(poses, t);
+  const a = poses[i];
+  const b = poses[i + 1];
+  const gap = b ? b.time - a.time : 0;
   const tips = [];
   const depth = [];
   const free = []; // 0 = joue, 0.5 = attend au-dessus de sa prochaine touche, 1 = au repos
   const lift = []; // le doigt se lève pour changer de touche
   for (let f = 1; f <= 5; f++) {
-    lift[f] = b ? 4 * k * (1 - k) * Math.min(1, Math.abs(b.tips[f] - a.tips[f])) : 0;
-    free[f] = b ? a.free[f] + (b.free[f] - a.free[f]) * k : a.free[f];
-    tips[f] = b ? a.tips[f] + (b.tips[f] - a.tips[f]) * k : a.tips[f];
-    depth[f] = b ? a.depth[f] + (b.depth[f] - a.depth[f]) * k : a.depth[f];
+    let k = 0;
+    let far = 0;
+    if (b && t > a.time) {
+      far = Math.abs(b.tips[f] - a.tips[f]);
+      let leave = a.time;
+      let arrive = a.time + Math.min(PALM_MAX, gap * PALM_TRAVEL);
+      if (a.playing.has(f)) {
+        // Le temps d'aller jusqu'à la touche suivante, au plus 60 % de l'intervalle
+        arrive = b.time - Math.min(0.05, gap * 0.15);
+        const travel = Math.min(gap * 0.6, 0.14 + 0.025 * far);
+        leave = Math.max(a.time + gap * 0.2, Math.min(a.ends.get(f), arrive - travel));
+        arrive = Math.min(arrive, leave + Math.max(travel, gap * 0.45));
+      }
+      k = smooth((t - leave) / Math.max(0.01, arrive - leave));
+      // Même touche rejouée par le même doigt : il se relève un peu
+      if (a.playing.has(f) && b.playing.has(f)) far = Math.max(far, 0.35);
+    }
+    lift[f] = 4 * k * (1 - k) * Math.min(1, far);
+    for (const [out, name] of [[tips, 'tips'], [depth, 'depth'], [free, 'free']]) out[f] = b ? a[name][f] + (b[name][f] - a[name][f]) * k : a[name][f];
   }
-  const started = t >= a.time - 0.001;
   // Doigts qui jouent : ceux encore sur leur touche (un doigt en déplacement n'est plus allumé)
-  const sounding = started && t < Math.max(a.end, a.time + 0.05);
-  const playing = new Map([...(sounding ? a.playing : [])].filter(([f]) => Math.abs(tips[f] - a.tips[f]) < 0.2));
-  return { tips, depth, free, lift, playing };
+  const playing = new Map(
+    [...a.playing].filter(([f]) => t >= a.time - 0.001 && t < Math.max(a.ends.get(f), a.time + 0.05) && Math.abs(tips[f] - a.tips[f]) < 0.2),
+  );
+  return { tips, depth, free, lift, playing, palm: { ...palmAt(poses, t), hold: holdAt(poses, i, t) } };
 }

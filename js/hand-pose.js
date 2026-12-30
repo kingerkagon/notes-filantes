@@ -177,43 +177,54 @@ function spread(rig, bones, tips, free, black, yaw) {
   }
 }
 
+const TILT = compose(around([0, 0, 0], [0, 1, 0], 0.08), around([0, 0, 0], [1, 0, 0], 0.06));
+// Milieu des jointures, autour duquel la main pivote, vu du poignet
+const hubOf = ({ fingers, wrist }) => {
+  const a = apply(TILT, sub(fingers[2].a, wrist));
+  const b = apply(TILT, sub(fingers[5].a, wrist));
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+};
+
 /**
+ * Place la plus confortable de la paume : { x, y (milieu des jointures), yaw, z (poignet), armYaw }.
  * @param rig makeRig()
  * @param want want[1..5] = [x, y, z] visés
  * @param free free[1..5] : 0 = le doigt doit être sur sa touche, 1 = au repos
  * @param bodyX place du corps du pianiste (x)
  * @param black black[1..5] : 1 = touche noire (plus étroite)
  * @param other autre main, du côté du pouce : { edge : sa touche la plus proche, mid : milieu entre les deux mains, k : 0 à 1 }
- * @returns { bones : 26 transformations 3x4, wrist, tips : bouts des doigts obtenus }
+ * @param palm place de la paume : { want, free, hold }, lissés dans le temps (hold : 1 = le doigt retient la paume) ; sinon déduite des doigts
  */
-export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], other = null } = {}) {
-  const { fingers, wrist, rest } = rig;
+export function solvePalm(rig, want, free, bodyX, { other = null, palm = null } = {}) {
+  const { fingers, wrist } = rig;
+  const goal = palm?.want || want; // ce que la paume cherche à couvrir confortablement
+  const loose = palm?.free || free;
+  const hold = palm?.hold || free.map((k) => 1 - k);
   let sum = 0;
   let mx = 0;
   let my = 0;
   let mz = 0;
   for (let f = 1; f <= 5; f++) {
-    const k = 1.05 - free[f];
+    const k = 1.05 - loose[f];
     sum += k;
-    mx += want[f][0] * k;
-    my += want[f][1] * k;
-    mz += want[f][2] * k;
+    mx += goal[f][0] * k;
+    my += goal[f][1] * k;
+    mz += goal[f][2] * k;
   }
   // Le coude est à côté du corps : la main suit en partie la direction de l'avant-bras
   const elbow = [bodyX - 0.18, my / sum - 0.46];
   const lean = Math.atan2(mx / sum - elbow[0], my / sum - elbow[1]); // > 0 : doigts vers la droite
   const armYaw = clamp(-lean, -0.6, 0.6); // direction de l'avant-bras
   const yaw0 = armYaw * 0.7;
-  const tilt = compose(around([0, 0, 0], [0, 1, 0], 0.08), around([0, 0, 0], [1, 0, 0], 0.06));
   const height = 0.033 + (mz / sum) * 0.8; // hauteur des jointures
 
   // Poignet et orientation les plus confortables : chaque doigt aime tomber droit devant sa jointure, à demi plié
   const local = [];
-  for (let f = 1; f <= 5; f++) local[f] = apply(tilt, sub(fingers[f].a, wrist));
+  for (let f = 1; f <= 5; f++) local[f] = apply(TILT, sub(fingers[f].a, wrist));
   const wz = height - local[3][2];
-  const thumbTip = apply(tilt, sub(fingers[1].t, wrist));
-  // (x, y) : milieu des jointures, autour duquel la main pivote : la recherche converge bien mieux que depuis le poignet
-  const hub = [(local[2][0] + local[5][0]) / 2, (local[2][1] + local[5][1]) / 2];
+  const thumbTip = apply(TILT, sub(fingers[1].t, wrist));
+  // (x, y) : milieu des jointures. La recherche converge bien mieux que depuis le poignet
+  const hub = hubOf(rig);
   const cost = (hx, hy, yaw) => {
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
@@ -225,16 +236,17 @@ export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], 
     // Les deux paumes ne se marchent pas dessus
     if (other) e += other.k * 0.8 * Math.max(0, hx + 0.046 - other.mid) ** 2;
     for (let f = 1; f <= 5; f++) {
-      const dx = want[f][0] - x;
-      const dy = want[f][1] - y;
+      const fg = fingers[f];
       // Cible vue depuis la base du doigt, dans le repère de la main
+      let dx = want[f][0] - x;
+      let dy = want[f][1] - y;
+      const over = Math.max(0, Math.hypot(c * dx + s * dy - local[f][0], -s * dx + c * dy - local[f][1], want[f][2] - wz - local[f][2]) - fg.reach * 0.95);
+      e += over * over * 90 * (0.06 + hold[f]);
+      dx = goal[f][0] - x;
+      dy = goal[f][1] - y;
       const lx = c * dx + s * dy - local[f][0];
       const ly = -s * dx + c * dy - local[f][1];
-      const lz = want[f][2] - wz - local[f][2];
-      const fg = fingers[f];
-      const k = 1.06 - free[f];
-      const over = Math.max(0, Math.hypot(lx, ly, lz) - fg.reach * 0.95);
-      e += over * over * 90 * k;
+      const k = 1.06 - loose[f];
       if (f === 1) e += k * 0.25 * ((lx - (thumbTip[0] - local[1][0]) * 0.8) ** 2 + (ly - (thumbTip[1] - local[1][1]) * 0.95) ** 2);
       else {
         const ideal = fg.reach * 0.74;
@@ -265,10 +277,22 @@ export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], 
       if (!moved) break;
     }
   }
+  return { x, y, yaw, z: wz, armYaw };
+}
+
+/**
+ * Main complète. Mêmes paramètres que solvePalm, et :
+ * @param pose place de la paume (solvePalm, éventuellement lissée) ; sinon calculée ici
+ * @returns { bones : 26 transformations 3x4, wrist, tips : bouts des doigts obtenus }
+ */
+export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], other = null, pose = null } = {}) {
+  const { fingers, wrist, rest } = rig;
+  const { x, y, yaw, z: wz, armYaw } = pose || solvePalm(rig, want, free, bodyX, { other });
+  const hub = hubOf(rig);
   const cy = Math.cos(yaw);
   const sy = Math.sin(yaw);
   const w = [x - cy * hub[0] + sy * hub[1], y - sy * hub[0] - cy * hub[1], wz];
-  const turn = compose(around([0, 0, 0], UP, yaw), tilt);
+  const turn = compose(around([0, 0, 0], UP, yaw), TILT);
 
   // Doigts au repos : ils tombent naturellement devant la main
   const tips = [];

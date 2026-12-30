@@ -1,15 +1,12 @@
 // Dessin des mains posées sur le clavier (mode « Mains »).
 
 import { HAND_COLORS } from './renderer.js';
-import { keyPos, handAt } from './fingering.js';
-import { renderHand } from './hand-gl.js';
+import { keyPos } from './fingering.js';
+import { renderHand, loadHands, handRig, handFailed } from './hand-gl.js';
 import { KEY } from './hand-pose.js';
+import { handFrame, BODY } from './hand-motion.js';
 
 const FONT = '-apple-system, "SF Pro Text", "Segoe UI Variable Text", system-ui, sans-serif';
-// Avancée naturelle de chaque doigt sur les touches blanches (fraction de la hauteur du clavier)
-const REACH = [0, 0.93, 0.75, 0.71, 0.74, 0.81];
-const REACH_BLACK = [0, 0.58, 0.46, 0.43, 0.45, 0.51];
-
 let layer = null; // calque : la main est dessinée opaque, puis posée en transparence
 
 export const handLook = { skin: 'golden' }; // teinte choisie dans les réglages
@@ -21,73 +18,25 @@ export const handLook = { skin: 'golden' }; // teinte choisie dans les réglages
  *   numbers : afficher le numéro des doigts }
  */
 export function drawHands(r, plan, { time, strong, numbers }) {
-  const both = {};
+  const m = KEY / r.whiteWidth; // mètres par pixel
+  const left = keyPos(r.range.lo) * KEY; // bord gauche de l'écran sur le clavier
+  const frame = handFrame(plan, time, r.kbH * m, handRig());
+  if (!handRig()) loadHands();
   for (const hand of ['L', 'R']) {
-    const state = handAt(plan[hand], time);
-    if (state) both[hand] = { state, tips: tipsOf(r, state) };
-  }
-  const near = neighbours(both, KEY / r.whiteWidth);
-  for (const hand of ['L', 'R']) {
-    if (!both[hand]) continue;
-    const { state, tips } = both[hand];
-    if (!drawReal(r, tips, state, hand, strong(hand), near?.[hand])) drawSimple(r, tips, hand, strong(hand));
-    if (numbers) drawNumbers(r, tips, state, hand, strong(hand));
+    const h = frame[hand];
+    if (!h) continue;
+    const tips = h.want.map((p) => p && { x: (p[0] - left) / m, y: r.kbH - p[1] / m });
+    if (!drawReal(r, tips, h, left, hand, strong(hand))) drawSimple(r, tips, hand, strong(hand));
+    if (numbers) drawNumbers(r, tips, h.state, hand, strong(hand));
   }
 }
-
-// Bouts des doigts à l'écran, y compté depuis le haut du clavier
-function tipsOf(r, state) {
-  const first = keyPos(r.range.lo);
-  const tips = [];
-  for (let f = 1; f <= 5; f++) {
-    // Pouce sur une noire : toute la main avance, les autres doigts jouent plus loin sur les blanches
-    const white = REACH[f] - (f > 1 ? 0.13 * state.depth[1] : 0);
-    const y = white + (REACH_BLACK[f] - white) * state.depth[f];
-    tips[f] = { x: (state.tips[f] - first + 0.5) * r.whiteWidth, y: r.kbH * y };
-  }
-  return tips;
-}
-
-// Mains proches : où commence l'autre main (rien si elles sont croisées)
-function neighbours({ L, R }, m) {
-  if (!L || !R) return null;
-  const used = ({ state, tips }) => {
-    let sum = 0;
-    let x = 0;
-    const xs = [];
-    for (let f = 1; f <= 5; f++) {
-      const w = 1.02 - state.free[f];
-      sum += w;
-      x += tips[f].x * m * w;
-      xs.push([tips[f].x * m, state.free[f]]);
-    }
-    return { x: x / sum, xs };
-  };
-  const l = used(L);
-  const r = used(R);
-  const k = Math.max(0, Math.min(1, (r.x - l.x) / 0.05));
-  if (!k) return null;
-  const mid = (l.x + r.x) / 2;
-  // Une touche seulement prévue compte moins qu'une touche jouée
-  return {
-    L: { edge: Math.min(...r.xs.map(([x, free]) => x + free * 0.04)), mid, k },
-    R: { edge: Math.max(...l.xs.map(([x, free]) => x - free * 0.04)), mid, k },
-  };
-}
-
-const BODY = keyPos(63); // le pianiste est assis au milieu du piano
 
 // Main en 3D. Renvoie false si l'appareil ne le permet pas (dessin simplifié à la place)
-function drawReal(r, tips, state, hand, strong, other) {
+function drawReal(r, tips, { state, want, other, pose }, left, hand, strong) {
   const { ctx, kbTop, kbH, palmH, whiteWidth: ww } = r;
-  const m = KEY / ww; // mètres par pixel
-  const points = [null];
-  for (let f = 1; f <= 5; f++) {
-    const on = state.playing.has(f);
-    // Doigt qui joue : touche enfoncée ; les autres, juste au-dessus de la leur
-    const z = 0.0065 + state.depth[f] * 0.011 + (on ? -0.003 : 0.004) + (state.lift[f] || 0) * 0.016;
-    points.push([tips[f].x * m, (kbH - tips[f].y) * m, z]);
-  }
+  const m = KEY / ww;
+  if (!pose && !handFailed()) return true; // modèle en cours de chargement
+  const points = want.map((p) => p && [p[0] - left, p[1], p[2]]);
   const xs = points.slice(1).map((t) => t[0]);
   // Cadre : la main et l'avant-bras, coupés aux bords de l'écran
   const x0 = Math.max(0, Math.min(...xs) - 0.13);
@@ -100,8 +49,9 @@ function drawReal(r, tips, state, hand, strong, other) {
     tips: points,
     free: state.free,
     black: state.depth,
-    other,
-    bodyX: (BODY - keyPos(r.range.lo) + 0.5) * KEY,
+    pose: pose && { ...pose, x: pose.x - (hand === 'R' ? -left : left) },
+    other: other && { ...other, edge: other.edge - left, mid: other.mid - left },
+    bodyX: BODY - left,
     box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
     scale: dpr / m,
     skin: handLook.skin,

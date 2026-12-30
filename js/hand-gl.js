@@ -281,6 +281,8 @@ let engine; // undefined = pas encore créé, null = indisponible
 let model = null;
 let loading = null;
 
+export const handRig = () => model?.rig;
+export const handFailed = () => engine === null; // 3D indisponible sur cet appareil
 export function loadHands() {
   loading ||= fetch('models/main.glb')
     .then((r) => {
@@ -429,7 +431,7 @@ function lightRows(c) {
 /**
  * Dessine une main. tips : bouts des doigts en mètres (x depuis la gauche de l'écran, y vers le haut depuis le bas
  * du clavier), bodyX : place du corps, box : { x, y, w, h } en mètres (y = bas), scale : pixels par mètre.
- * free : voir solveHand. Renvoie { canvas, tips (bouts des doigts obtenus) }, null si la 3D est indisponible, ou undefined si le modèle n'est pas encore chargé.
+ * free, pose : voir solveHand (pose est donnée dans le repère de la main gauche : x inversé pour la droite). Renvoie { canvas, tips (bouts des doigts obtenus) }, null si la 3D est indisponible, ou undefined si le modèle n'est pas encore chargé.
  */
 const layers = {};
 
@@ -448,7 +450,7 @@ function measurePace() {
     pace.count = pace.slow = 0;
   }
 }
-export function renderHand(hand, { tips, free, black, other, bodyX, box, scale, skin }) {
+export function renderHand(hand, { tips, free, black, pose: palm, other, bodyX, box, scale, skin }) {
   if (engine === null) return null;
   if (!model) {
     loadHands();
@@ -468,13 +470,13 @@ export function renderHand(hand, { tips, free, black, other, bodyX, box, scale, 
   const h = Math.max(1, Math.ceil(box.h * scale));
   const layer = (layers[hand] ||= { canvas: document.createElement('canvas'), key: '' });
   // Main immobile : l'image précédente suffit
-  const key = `${w},${h},${skin},${box.x.toFixed(4)},${box.y.toFixed(4)},${[...tips.slice(1).flat(), ...free.slice(1), ...(other ? [other.edge, other.mid, other.k] : [])].map((v) => v.toFixed(4))}`;
+  const key = `${w},${h},${skin},${box.x.toFixed(4)},${box.y.toFixed(4)},${[...tips.slice(1).flat(), ...free.slice(1), palm.x, palm.y, palm.yaw, palm.z, palm.armYaw, ...(other ? [other.edge, other.mid, other.k] : [])].map((v) => v.toFixed(4))}`;
   if (layer.key === key) return layer;
 
   measurePace();
   const mirror = hand === 'R' ? -1 : 1;
   const flip = (t) => [t[0] * mirror, t[1], t[2]];
-  const pose = solveHand(model.rig, tips.map((t) => t && flip(t)), free, bodyX * mirror, { black, other: other && { edge: other.edge * mirror, mid: other.mid * mirror, k: other.k } });
+  const pose = solveHand(model.rig, tips.map((t) => t && flip(t)), free, bodyX * mirror, { black, pose: palm, other: other && { edge: other.edge * mirror, mid: other.mid * mirror, k: other.k } });
   const { canvas, gl, main, depth, cast, fbo, count } = engine;
   if (canvas.width < w || canvas.height < h) {
     canvas.width = Math.max(canvas.width, w);
