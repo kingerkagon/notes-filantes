@@ -55,6 +55,9 @@ function around(p, k, t) {
   return m;
 }
 const UP = [0, 0, 1];
+// Écartement possible de chaque doigt par rapport à son axe, relevé sur de vraies mains au piano (radians) : [vers le pouce, vers l'extérieur]
+const SPREAD = { 2: [0.5, 0.3], 3: [0.32, 0.32], 4: [0.3, 0.38], 5: [0.3, 0.7] };
+const SIDEWAYS = 0.2; // poids de cette limite dans le choix de la place de la paume
 const MAX_BEND = 0.38; // angle maximal entre la main et l'avant-bras (22°)
 
 // Mesures tirées du modèle au repos. rest : position de chaque os
@@ -240,8 +243,16 @@ export function solvePalm(rig, want, free, bodyX, { other = null, palm = null } 
       // Cible vue depuis la base du doigt, dans le repère de la main
       let dx = want[f][0] - x;
       let dy = want[f][1] - y;
-      const over = Math.max(0, Math.hypot(c * dx + s * dy - local[f][0], -s * dx + c * dy - local[f][1], want[f][2] - wz - local[f][2]) - fg.reach * 0.95);
+      const ax = c * dx + s * dy - local[f][0];
+      const ay = -s * dx + c * dy - local[f][1];
+      const over = Math.max(0, Math.hypot(ax, ay, want[f][2] - wz - local[f][2]) - fg.reach * 0.95);
       e += over * over * 90 * (0.06 + hold[f]);
+      if (f > 1) {
+        // Touche tenue trop sur le côté pour ce doigt : la main se décale ou pivote
+        const side = Math.atan2(ay, ax) - fg.az;
+        const wide = Math.max(0, side - SPREAD[f][1] * 0.95, -side - SPREAD[f][0] * 0.95);
+        e += wide * wide * SIDEWAYS * hold[f];
+      }
       dx = goal[f][0] - x;
       dy = goal[f][1] - y;
       const lx = c * dx + s * dy - local[f][0];
@@ -282,17 +293,17 @@ export function solvePalm(rig, want, free, bodyX, { other = null, palm = null } 
 
 /**
  * Main complète. Mêmes paramètres que solvePalm, et :
- * @param pose place de la paume (solvePalm, éventuellement lissée) ; sinon calculée ici
+ * @param pose place de la paume (solvePalm, éventuellement lissée ; roll > 0 : penchée côté pouce) ; sinon calculée ici
  * @returns { bones : 26 transformations 3x4, wrist, tips : bouts des doigts obtenus }
  */
 export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], other = null, pose = null } = {}) {
   const { fingers, wrist, rest } = rig;
-  const { x, y, yaw, z: wz, armYaw } = pose || solvePalm(rig, want, free, bodyX, { other });
+  const { x, y, yaw, z: wz, armYaw, roll = 0 } = pose || solvePalm(rig, want, free, bodyX, { other });
   const hub = hubOf(rig);
   const cy = Math.cos(yaw);
   const sy = Math.sin(yaw);
   const w = [x - cy * hub[0] + sy * hub[1], y - sy * hub[0] - cy * hub[1], wz];
-  const turn = compose(around([0, 0, 0], UP, yaw), TILT);
+  const turn = compose(around([0, 0, 0], UP, yaw), roll ? compose(around([0, 0, 0], [0, 1, 0], roll), TILT) : TILT);
 
   // Doigts au repos : ils tombent naturellement devant la main
   const tips = [];
@@ -302,9 +313,25 @@ export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], 
     const ideal = fg.reach * 0.68;
     const natural = f === 1 ? sub(fg.t, wrist) : add(sub(fg.a, wrist), [Math.cos(fg.az) * ideal, Math.sin(fg.az) * ideal, 0]);
     const p = add(w, apply(turn, natural));
-    tips[f] = [want[f][0] + (p[0] - want[f][0]) * k, want[f][1] + (p[1] - want[f][1]) * k, want[f][2] + k * 0.005];
+    // Un doigt en l'air ne part pas de travers vers une touche lointaine : il attend que la paume l'en approche
+    const dx = (want[f][0] - p[0]) * (1 - k);
+    const dy = (want[f][1] - p[1]) * (1 - k);
+    const near = Math.min(1, (KEY * (0.5 + 8 * (1 - free[f]) ** 3)) / (Math.hypot(dx, dy) || 1));
+    tips[f] = [p[0] + dx * near, p[1] + dy * near, want[f][2] + k * 0.005];
     // … sans aller sur les touches de l'autre main
     if (other) tips[f][0] -= other.k * free[f] * Math.max(0, tips[f][0] + 0.015 - Math.min(other.edge, other.mid + 0.004));
+  }
+
+  // Aucun doigt ne s'écarte plus que ne le permet une vraie main, quitte à quitter sa touche un instant plus tôt
+  for (let f = 2; f <= 5; f++) {
+    const fg = fingers[f];
+    const root = add(w, apply(turn, sub(fg.a, wrist)));
+    const dx = tips[f][0] - root[0];
+    const dy = tips[f][1] - root[1];
+    const side = Math.atan2(dy, dx) - yaw - fg.az; // > 0 : vers l'extérieur (main gauche)
+    const to = clamp(Math.atan2(Math.sin(side), Math.cos(side)), -SPREAD[f][0], SPREAD[f][1]) + yaw + fg.az;
+    const long = Math.min(Math.hypot(dx, dy), fg.reach);
+    if (Math.abs(to - yaw - fg.az - side) > 1e-9) tips[f] = [root[0] + Math.cos(to) * long, root[1] + Math.sin(to) * long, tips[f][2]];
   }
 
   const bones = new Array(JOINTS);

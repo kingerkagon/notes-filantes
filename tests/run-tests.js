@@ -1961,7 +1961,8 @@ test('Mains : pose complète, en place quand la note arrive', () => {
   assert.strictEqual(handAt(plan.L, 0), null);
   for (const p of plan.R) {
     const s = handAt(plan.R, p.time);
-    for (let f = 1; f <= 5; f++) assert.ok(Number.isFinite(s.tips[f]) && Math.abs(s.tips[f] - p.tips[f]) < 1e-9);
+    assert.ok(s.tips.slice(1).every(Number.isFinite));
+    for (const f of p.playing.keys()) assert.ok(Math.abs(s.tips[f] - p.tips[f]) < 1e-9 && s.press[f] === 1);
     assert.deepStrictEqual([...s.playing.keys()], [...p.playing.keys()]);
   }
   // Accords de plus de cinq notes et notes simultanées en double : pas d'erreur
@@ -2006,10 +2007,36 @@ test('Mains : le poignet glisse sans saccade, même quand la main passe par-dess
   for (const [hand, p] of Object.entries(seen)) {
     for (let i = 2; i < p.length; i++) {
       const jerk = (k) => Math.abs(p[i][k] - 2 * p[i - 1][k] + p[i - 2][k]);
-      assert.ok(Math.hypot(jerk('x'), jerk('y')) < 0.2 * KEY, `${hand} : saut du poignet à ${(i / 60).toFixed(2)} s`);
-      assert.ok(jerk('yaw') < 0.02, `${hand} : pivot brusque à ${(i / 60).toFixed(2)} s`);
+      assert.ok(Math.hypot(jerk('x'), jerk('y')) < 0.12 * KEY, `${hand} : saut du poignet à ${(i / 60).toFixed(2)} s`);
+      assert.ok(jerk('yaw') < 0.01, `${hand} : pivot brusque à ${(i / 60).toFixed(2)} s`);
     }
   }
+  // Aucun doigt tordu de côté ni téléporté, et la touche jouée est bien sous le doigt
+  const before = {};
+  let far = 0;
+  let count = 0;
+  for (let i = 0; i < 360; i++) {
+    const frame = handFrame(plan, i / 60, 6.2 * KEY, rig);
+    for (const [hand, { state, want, pose }] of Object.entries(frame)) {
+      const s = hand === 'R' ? -1 : 1;
+      const { tips, bones } = solveHand(rig, want.map((p) => p && [p[0] * s, p[1], p[2]]), state.free, 0.5 * s, { pose });
+      const m = bones[24]; // poignet
+      for (let f = 2; f <= 5; f++) {
+        const a = rig.fingers[f].a;
+        const d = [0, 1].map((r) => tips[f][r] - (m[r * 4] * a[0] + m[r * 4 + 1] * a[1] + m[r * 4 + 2] * a[2] + m[r * 4 + 3]));
+        const side = Math.atan2(d[1], d[0]) - pose.yaw - rig.fingers[f].az;
+        assert.ok(Math.abs(side) < 1, `${hand} : doigt ${f} tordu à ${(i / 60).toFixed(2)} s`);
+        const old = before[hand + f];
+        if (old) assert.ok(Math.hypot(tips[f][0] - old[0], tips[f][1] - old[1]) < 1.5 * KEY, `${hand} : doigt ${f} téléporté à ${(i / 60).toFixed(2)} s`);
+        before[hand + f] = tips[f];
+      }
+      for (const f of state.playing.keys()) {
+        count++;
+        if (Math.hypot(tips[f][0] - want[f][0] * s, tips[f][1] - want[f][1]) > 0.6 * KEY) far++;
+      }
+    }
+  }
+  assert.ok(far < 0.06 * count, `${far} touches manquées sur ${count}`);
   // Même place en avançant dans le morceau ou en y sautant directement
   const direct = handFrame(planSong(notes), 3.3, 6.2 * KEY, rig).L.pose;
   assert.ok(Math.abs(direct.x - seen.L[198].x) < 1e-9);

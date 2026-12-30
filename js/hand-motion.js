@@ -13,7 +13,7 @@ const REACH_BLACK = [0, 0.58, 0.46, 0.43, 0.45, 0.51];
 export const BODY = (keyPos(63) + 0.5) * KEY; // le pianiste est assis au milieu du piano
 
 const STEP = 1 / 30; // pas de la grille (secondes)
-const BLUR = 0.06; // lissage du poignet (écart type, secondes)
+const BLUR = 0.08; // lissage du poignet (écart type, secondes)
 const SPAN = 2.5 * BLUR;
 
 const xOf = (tip) => (tip + 0.5) * KEY;
@@ -23,17 +23,32 @@ function yOf(f, depth, kb) {
   return kb * (1 - white - (REACH_BLACK[f] - white) * depth[f]);
 }
 
+const STAY = 0.7; // attachement de la paume aux touches tenues (0 : aucun, 1 : total)
+const LINK = 0.7; // part du geste d'un doigt qui entraîne son voisin (tendons communs)
+
 // Bouts des doigts visés, et doigts que la paume cherche à couvrir
 function targets(state, kb) {
-  const { tips, depth, playing, lift, palm } = state;
+  const { tips, depth, free, press, lift, wind, palm } = state;
   const want = [null];
   const under = [null];
+  const loose = [0];
+  // Un doigt libre suit un peu ses voisins ; le pouce est plus indépendant
+  const linked = (list, f) => {
+    let v = 0;
+    for (const g of [f - 1, f + 1]) if (g >= 1 && g <= 5) v = Math.max(v, list[g] * (f === 1 || g === 1 ? LINK * 0.4 : LINK));
+    return list[f] + Math.max(0, v - list[f]) * free[f];
+  };
   for (let f = 1; f <= 5; f++) {
-    // Doigt qui joue : touche enfoncée ; les autres, juste au-dessus de la leur
-    want.push([xOf(tips[f]), yOf(f, depth, kb), 0.0065 + depth[f] * 0.011 + (playing.has(f) ? -0.003 : 0.004) + lift[f] * 0.016]);
-    under.push([xOf(palm.tips[f]), yOf(f, palm.depth, kb), 0.0085 + palm.depth[f] * 0.011]);
+    // Doigt qui joue : touche enfoncée ; les autres, au-dessus des touches
+    const z = 0.0105 + depth[f] * 0.011 - linked(press, f) * 0.007 + linked(lift, f) * 0.016;
+    want.push([xOf(tips[f]), yOf(f, depth, kb) + linked(wind, f) * 0.25 * KEY, z]);
+    // La paume glisse déjà vers la suite, mais reste au-dessus des touches encore tenues
+    const stay = palm.hold[f] * STAY;
+    const ahead = [xOf(palm.tips[f]), yOf(f, palm.depth, kb), 0.0085 + palm.depth[f] * 0.011];
+    under.push(ahead.map((v, i) => v + (want[f][i] - v) * stay));
+    loose.push(Math.min(palm.free[f], 1 - stay));
   }
-  return { state, want, under };
+  return { state, want, under, loose };
 }
 
 // Mains proches : où commence l'autre main (rien si elles sont croisées)
@@ -79,17 +94,36 @@ function gridAt(plan, i, kb, rig) {
   if (!p) {
     p = {};
     const both = instant(plan, i * STEP, kb);
-    for (const [hand, { state, want, under, other }] of Object.entries(both)) {
+    for (const [hand, { state, want, under, loose, other }] of Object.entries(both)) {
       const s = hand === 'R' ? -1 : 1; // calcul en main gauche, la droite dans un miroir
       const flip = (q) => q && [q[0] * s, q[1], q[2]];
       p[hand] = solvePalm(rig, want.map(flip), state.free, BODY * s, {
         other: other && { edge: other.edge * s, mid: other.mid * s, k: other.k },
-        palm: { want: under.map(flip), free: state.palm.free, hold: state.palm.hold },
+        palm: { want: under.map(flip), free: loose, hold: state.palm.hold },
       });
+      // Appui : la main descend un peu et se penche du côté des doigts qui jouent
+      const down = state.press.slice(1);
+      p[hand].load = Math.max(...down);
+      p[hand].side = down.reduce((a, v, k) => a + v * (2 - k), 0) / 2 / Math.max(1, down.reduce((a, v) => a + v, 0));
     }
     g.poses.set(i, p);
   }
   return p;
+}
+
+// Ce qui rend le geste vivant : la main s'allège en se déplaçant, pèse et se penche en jouant, et n'est jamais figée.
+// La dérive ne dépend que de l'instant du morceau : en pause, la main est immobile.
+function alive({ x, y, yaw, z, armYaw, load, side, speed }, t, seed) {
+  const wave = (period, phase) => Math.sin((t / period) * 2 * Math.PI + phase + seed);
+  const arc = 1 - Math.exp(-((speed / 0.25) ** 2));
+  return {
+    x: x + 0.05 * KEY * (wave(3.7, 0) + 0.6 * wave(2.3, 2)),
+    y: y + 0.09 * KEY * (wave(4.9, 1) + 0.6 * wave(2.9, 4)),
+    yaw: yaw + 0.012 * wave(5.3, 3),
+    z: z + arc * 0.009 - load * 0.004 + 0.0008 * wave(3.1, 5),
+    roll: side * 0.13 + 0.012 * wave(4.3, 2),
+    armYaw,
+  };
 }
 
 /**
@@ -108,13 +142,14 @@ export function handFrame(plan, t, kb, rig) {
     total += w;
     const p = gridAt(plan, i, kb, rig);
     for (const hand of Object.keys(both)) {
-      const o = (sum[hand] ||= { x: 0, y: 0, yaw: 0, z: 0, armYaw: 0 });
-      for (const k of Object.keys(o)) o[k] += p[hand][k] * w;
+      const o = (sum[hand] ||= { x: 0, y: 0, yaw: 0, z: 0, armYaw: 0, load: 0, side: 0, speed: 0 });
+      for (const k of Object.keys(o)) if (k !== 'speed') o[k] += p[hand][k] * w;
+      o.speed += (p[hand].x * w * (i * STEP - t)) / BLUR ** 2; // dérivée du lissage
     }
   }
   for (const hand of Object.keys(both)) {
     for (const k of Object.keys(sum[hand])) sum[hand][k] /= total;
-    both[hand].pose = sum[hand];
+    both[hand].pose = alive(sum[hand], t, hand === 'R' ? 1.7 : 0);
   }
   return both;
 }
