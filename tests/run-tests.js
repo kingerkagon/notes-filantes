@@ -43,7 +43,7 @@ import { recognizeChord, ACCOMP_PIECES, buildAccompaniment, voiceChord, parseSym
 import { crowdLight } from '../js/renderer.js';
 import { NoteEditor } from '../js/editor.js';
 import { splitHands, doubtPassages, SPLIT_WEIGHTS } from '../js/hand-split.js';
-import { SkipTaps, skipTarget, clampTime } from '../js/skip-taps.js';
+import { SkipTaps, skipTarget, clampTime, pinchValue, nearest, barSpan } from '../js/skip-taps.js';
 import { simplifySong } from '../js/simplify.js';
 import { PianoEar } from '../js/listen.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
@@ -2152,6 +2152,17 @@ test('Glisser : position bornée au morceau et à la boucle', () => {
   assert.strictEqual(clampTime(70, 0, 60), 60);
   assert.strictEqual(clampTime(3, 0, 60, { a: 8, b: 16 }), 8);
   assert.strictEqual(clampTime(30, 0, 60, { a: 8, b: 16 }), 15.9);
+});
+
+test('Gestes : pincement et choix des mesures à répéter', () => {
+  assert.strictEqual(pinchValue(3, 0.5, 1.5, 6), 1.5);
+  assert.strictEqual(pinchValue(3, 4, 1.5, 6), 6);
+  assert.strictEqual(pinchValue(2, 1.5, 1.5, 6), 3);
+  assert.strictEqual(nearest([0.8, 1, 1.25, 1.5], 1.3), 1.25);
+  assert.strictEqual(nearest([0.8, 1, 1.25, 1.5], 9), 1.5);
+  assert.deepStrictEqual(barSpan(3, 5, 1, 20), { from: 3, to: 5 });
+  assert.deepStrictEqual(barSpan(5, 3, 1, 20), { from: 3, to: 5 }); // en glissant vers l'arrière
+  assert.deepStrictEqual(barSpan(18, 40, 1, 20), { from: 18, to: 20 });
 });
 
 test('Double toucher : saut de 10 s, série, glissement et boucle', () => {

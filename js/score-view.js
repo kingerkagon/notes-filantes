@@ -64,6 +64,7 @@ export function staffReach(score, sp, from = -Infinity, to = Infinity) {
 
 export class ScoreView {
   constructor(canvas) {
+    this.stretch = 1; // espacement des notes choisi en pinçant l'écran
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.score = null;
@@ -151,7 +152,7 @@ export class ScoreView {
     this.cursorX = Math.min(this.w * 0.3, this.headerW + sp * 8);
     // Espacement proportionnel : au moins ~3,4 interlignes entre les notes rapprochées les plus courantes
     const minDur = this.score ? this.score.pxBeat : 0.5;
-    this.pxBeat = Math.max(sp * 5, Math.min(sp * 26, (sp * 3.4) / minDur));
+    this.pxBeat = Math.max(sp * 5, Math.min(sp * 26, (sp * 3.4) / minDur)) * this.stretch;
   }
 
   topOf(clef) {

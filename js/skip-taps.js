@@ -42,6 +42,18 @@ export class SkipTaps {
   }
 }
 
+// Pincement : écarter les doigts (ratio > 1) agrandit, sans sortir des limites
+export const pinchValue = (from, ratio, min, max) => Math.max(min, Math.min(max, from * ratio));
+
+// Valeur proposée la plus proche
+export const nearest = (list, v) => list.reduce((a, b) => (Math.abs(Math.log(b / v)) < Math.abs(Math.log(a / v)) ? b : a));
+
+// Mesures choisies en glissant de l'une à l'autre, dans un sens ou dans l'autre
+export function barSpan(from, to, first, last) {
+  const fit = (n) => Math.max(first, Math.min(last, n));
+  return { from: fit(Math.min(from, to)), to: fit(Math.max(from, to)) };
+}
+
 // Position dans le morceau, sans en sortir ni quitter la boucle A-B
 export function clampTime(t, start, end, loop = null) {
   const lo = loop ? Math.max(start, loop.a) : start;

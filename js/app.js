@@ -49,7 +49,7 @@ import { Synth } from './synth.js';
 import { MidiConnection, ComputerKeyboard } from './inputs.js';
 import { MicInput } from './mic.js';
 import { doubtPassages } from './hand-split.js';
-import { SkipTaps, SKIP_SECONDS, skipTarget, clampTime } from './skip-taps.js';
+import { SkipTaps, SKIP_SECONDS, skipTarget, clampTime, pinchValue, nearest, barSpan } from './skip-taps.js';
 import { native, nativeDebug, keepAwake, saveNative, shareNative, onSharedFiles, onBack } from './native.js';
 import { tr, translatePage, lang, locale, decimal, savedLang, pickLang, LANG_KEY } from './i18n.js';
 
@@ -1459,6 +1459,7 @@ function loadSong(song) {
   stopFreePlay();
   if (ramp.on) stopRamp();
   player.load(song);
+  unfoldChrome();
   if (metro.on) {
     applyLeadIn();
     player.seek(player.startTime);
@@ -1522,11 +1523,13 @@ function togglePlay() {
     $('endCard').hidden = true;
     player.play();
     requestWakeLock();
+    foldChrome();
   }
   updatePlayButton();
 }
 
 function updatePlayButton() {
+  if (!player.playing && player.time >= player.endTime) unfoldChrome();
   updateReviewButtons();
   $('btnPlay').classList.toggle('playing', player.playing);
   $('btnPlay').setAttribute('aria-label', player.playing ? 'Pause' : tr('Lecture'));
@@ -1607,6 +1610,7 @@ function updateLoopUI() {
   $('btnLoopB').classList.toggle('set', hasB);
   $('btnLoop').disabled = !(hasA && hasB);
   $('btnLoop').classList.toggle('active', player.loopActive);
+  $('btnTools').classList.toggle('active', player.loopActive);
   $('btnLoopClear').hidden = !hasA && !hasB;
   $('btnRamp').disabled = !player.song || player.mode === 'listen';
 
@@ -2005,6 +2009,11 @@ $('lookahead').addEventListener('input', (e) => {
   renderer.lookahead = +e.target.value;
   paintRange(e.target);
 });
+$('scoreSpace').addEventListener('input', (e) => {
+  scoreView.stretch = +e.target.value;
+  scoreView.layout();
+  paintRange(e.target);
+});
 
 // Remplissage des curseurs (partie à gauche du bouton en blanc)
 function paintRange(el) {
@@ -2122,7 +2131,10 @@ const skipTaps = new SkipTaps();
 const songLoop = () => (player.loopActive ? player.loop : null);
 let skipHintTimer = 0;
 function canSkip(e) {
-  if (!e.isPrimary || e.button > 0 || !player.song || !$('library').hidden) return false;
+  return e.isPrimary && !(e.button > 0) && inGestureZone(e);
+}
+function inGestureZone(e) {
+  if (!player.song || !$('library').hidden) return false;
   if (editing || fix.on || fingerEdit.on || freePlay.on || improv.on || reading.trainer || drill.trainer) return false;
   if (e.target === canvas) return pointerKey(e) === null; // les touches du clavier restent jouables
   return e.target === $('scoreCanvas') || e.target === $('pageCanvas') || $('sheetLines').contains(e.target);
@@ -2140,10 +2152,20 @@ function skipBy(dir, from) {
 }
 // En capture : le deuxième toucher ne doit pas aussi déplacer la lecture à la mesure touchée
 $('stage').addEventListener('pointerdown', (e) => {
+  if (e.isPrimary) touches.clear();
+  if (e.pointerType === 'touch' && inGestureZone(e) && !$('sheetLines').contains(e.target)) {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size > 1) {
+      e.stopPropagation();
+      if (touches.size === 2) startPinch(e.target);
+      return;
+    }
+  }
   if (!canSkip(e)) return skipTaps.reset();
   const skip = skipTaps.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, window.innerWidth, player.time);
   if (!skip) return startScrub(e);
   e.stopPropagation();
+  undoTapPlay();
   skipBy(skip.dir, skip.from);
 }, true);
 window.addEventListener('pointermove', (e) => skipTaps.move(e.pointerId, e.clientX, e.clientY));
@@ -2151,6 +2173,7 @@ window.addEventListener('pointerup', (e) => skipTaps.up(e.pointerId, e.timeStamp
 window.addEventListener('pointercancel', () => skipTaps.reset());
 
 // --- Glisser sur les notes ou la partition : avancer ou reculer finement ---
+const touches = new Map(); // doigts posés sur les notes ou la partition
 const SCRUB_START = 10; // px : en deçà, c'est un toucher
 const WIDTH_SECONDS = 30; // glissement horizontal hors partition défilante : durée parcourue en traversant l'écran
 let scrub = null; // { id, x, y, t0, from, target, moved, vertical, resume, tap }
@@ -2158,6 +2181,8 @@ let scrub = null; // { id, x, y, t0, from, target, moved, vertical, resume, tap 
 function startScrub(e) {
   if ($('sheetLines').contains(e.target)) return; // les paroles défilent déjà sous le doigt
   scrub = { id: e.pointerId, x: e.clientX, y: e.clientY, t0: player.time, from: player.time, target: e.target, moved: false, resume: false, tap: null };
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(startBarPick, PRESS_MS);
 }
 // Toucher une mesure : on s'y rend au lâcher, si le doigt n'a pas glissé
 function onTap(e, t) {
@@ -2181,6 +2206,7 @@ window.addEventListener('pointermove', (e) => {
     const vertical = scrub.target === canvas && Math.abs(dy) >= Math.abs(dx);
     if (Math.abs(vertical ? dy : dx) < SCRUB_START) return;
     scrub.moved = true;
+    clearTimeout(pressTimer);
     scrub.vertical = vertical;
     // On repart d'ici : pas d'à-coup au moment où le glissement commence
     scrub.x = e.clientX;
@@ -2194,18 +2220,24 @@ window.addEventListener('pointermove', (e) => {
     document.body.classList.add('scrubbing');
   }
   player.seek(clampTime(scrubTime(dx, dy), player.startTime, player.endTime, songLoop()));
-  clearTimeout(skipHintTimer);
-  const hint = $('skipHint');
   const gap = player.time - scrub.from;
-  hint.textContent = `${fmt(player.time)}  (${gap < 0 ? '−' : '+'}${Math.abs(gap).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s)`;
+  centerHint(`${fmt(player.time)}  (${gap < 0 ? '−' : '+'}${Math.abs(gap).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s)`);
+});
+// Message au milieu de l'écran ; ms : durée d'affichage (sans durée, il reste)
+function centerHint(text, ms = 0) {
+  const hint = $('skipHint');
+  hint.textContent = text;
   hint.classList.remove('right');
   hint.classList.add('center');
   hint.hidden = false;
-});
+  clearTimeout(skipHintTimer);
+  if (ms) skipHintTimer = setTimeout(() => (hint.hidden = true), ms);
+}
 function endScrub(e) {
   if (scrub?.id !== e.pointerId) return;
   const s = scrub;
   scrub = null;
+  clearTimeout(pressTimer);
   if (s.moved) {
     document.body.classList.remove('scrubbing');
     skipHintTimer = setTimeout(() => ($('skipHint').hidden = true), 400);
@@ -2215,10 +2247,159 @@ function endScrub(e) {
   } else if (s.tap !== null && e.type === 'pointerup') {
     player.seek(Math.max(player.startTime, s.tap));
     updateStats();
-  }
+  } else if (s.target === canvas && e.type === 'pointerup' && skipTaps.last) tapPlay();
 }
 window.addEventListener('pointerup', endScrub);
 window.addEventListener('pointercancel', endScrub);
+
+// --- Toucher les notes qui tombent : lecture ou pause ---
+// La pause est immédiate. La lecture attend de savoir si un deuxième toucher arrive (saut de 10 s).
+const tapPlayer = { timer: 0, paused: false };
+function tapPlay() {
+  synth.ensure();
+  if (tapPlayer.timer) return cancelTapPlay();
+  tapPlayer.paused = player.playing;
+  if (player.playing) {
+    togglePlay();
+    centerHint(tr('Pause'), 600);
+    return;
+  }
+  tapPlayer.timer = setTimeout(() => {
+    tapPlayer.timer = 0;
+    if (player.playing || !$('library').hidden || document.querySelector('dialog[open]')) return;
+    togglePlay();
+    centerHint(tr('Lecture'), 600);
+  }, 330);
+}
+function cancelTapPlay() {
+  clearTimeout(tapPlayer.timer);
+  tapPlayer.timer = 0;
+}
+// Le toucher était le premier d'un double toucher : la lecture reprend comme avant
+function undoTapPlay() {
+  cancelTapPlay();
+  if (tapPlayer.paused && !player.playing) togglePlay();
+  tapPlayer.paused = false;
+}
+
+// --- Appui long sur une mesure, puis glisser : boucle sur les mesures choisies ---
+const PRESS_MS = 450;
+let pressTimer = 0;
+let barPick = null; // { id, target, x, y, x0, y0, from, to, moved, resume, old, timer }
+
+function barAtPointer(target, x, y) {
+  const r = target.getBoundingClientRect();
+  let t = null;
+  if (target === canvas) t = player.time + (renderer.kbTop - (y - r.top)) / renderer.pps;
+  else if (scoreFor) {
+    const bar = target === $('scoreCanvas') ? scoreView.barAtX(x - r.left, player.time) : pageView.barAtPoint(x - r.left, y - r.top, player.time);
+    if (bar) t = bar.sec + 0.01;
+  }
+  return t === null ? null : songBars().barOf(t);
+}
+function startBarPick() {
+  if (!scrub || scrub.moved || !songBars()) return;
+  const { id, target, x, y } = scrub;
+  const bar = barAtPointer(target, x, y);
+  if (bar === null) return;
+  scrub = null;
+  skipTaps.reset();
+  barPick = { id, target, x, y, x0: x, y0: y, from: bar, to: bar, moved: false, resume: player.playing, old: { ...player.loop }, timer: setInterval(scrollBarPick, 40) };
+  player.pause();
+  target.setPointerCapture?.(id);
+  navigator.vibrate?.(15);
+  showBarPick();
+}
+function showBarPick() {
+  const bars = songBars();
+  const s = barSpan(barPick.from, barPick.to, bars.first, bars.last);
+  const { a, b } = sectionTimes(s, bars.range);
+  player.clearLoop();
+  player.setLoopA(a);
+  player.setLoopB(b);
+  centerHint(tr`Boucle : ${sectionLabel(s)}`);
+}
+function extendBarPick() {
+  const bar = barAtPointer(barPick.target, barPick.x, barPick.y);
+  if (bar === null || bar === barPick.to) return;
+  barPick.to = bar;
+  showBarPick();
+}
+// Doigt au bord : le morceau défile pour atteindre les mesures suivantes ou précédentes
+function scrollBarPick() {
+  const { target, x, y, moved } = barPick;
+  if (!moved || target === $('pageCanvas')) return;
+  const r = target.getBoundingClientRect();
+  let dir = 0;
+  if (target === canvas) dir = y - r.top < renderer.topInset + 40 ? 1 : y - r.top > renderer.kbTop - 30 ? -1 : 0;
+  else dir = x > r.right - 45 ? 1 : x < r.left + scoreView.headerW + 15 ? -1 : 0;
+  if (!dir) return;
+  player.seek(clampTime(player.time + dir * 0.1, player.startTime, player.endTime));
+  extendBarPick();
+}
+window.addEventListener('pointermove', (e) => {
+  if (barPick?.id !== e.pointerId) return;
+  barPick.x = e.clientX;
+  barPick.y = e.clientY;
+  if (Math.hypot(barPick.x - barPick.x0, barPick.y - barPick.y0) > 15) barPick.moved = true;
+  if (barPick.moved) extendBarPick();
+});
+function endBarPick(keep) {
+  const { timer, old, resume } = barPick;
+  clearInterval(timer);
+  barPick = null;
+  if (keep) {
+    player.jumpToLoopStart();
+    skipHintTimer = setTimeout(() => ($('skipHint').hidden = true), 900);
+  } else {
+    player.loop = old;
+    $('skipHint').hidden = true;
+  }
+  if (resume) player.play();
+  updateLoopUI();
+  updatePlayButton();
+  updateStats();
+}
+window.addEventListener('pointerup', (e) => barPick?.id === e.pointerId && endBarPick(true));
+window.addEventListener('pointercancel', (e) => barPick?.id === e.pointerId && endBarPick(false));
+$('stage').addEventListener('contextmenu', (e) => e.target.tagName === 'CANVAS' && e.preventDefault());
+
+// --- Pincer : espacer ou resserrer les notes, agrandir la partition en pages ---
+let pinch = null; // { dist, input, from }
+const pinchDist = () => {
+  const [p, q] = [...touches.values()];
+  return Math.max(20, Math.hypot(p.x - q.x, p.y - q.y));
+};
+function startPinch(target) {
+  if (barPick) endBarPick(false);
+  if (scrub) endScrub({ pointerId: scrub.id, type: 'pointercancel' });
+  skipTaps.reset();
+  cancelTapPlay();
+  const input = $(target === canvas ? 'lookahead' : target === $('scoreCanvas') ? 'scoreSpace' : 'pageZoom');
+  pinch = { dist: pinchDist(), input, from: +input.value };
+}
+window.addEventListener('pointermove', (e) => {
+  const p = touches.get(e.pointerId);
+  if (!p) return;
+  p.x = e.clientX;
+  p.y = e.clientY;
+  if (!pinch) return;
+  const { input, from } = pinch;
+  let ratio = pinchDist() / pinch.dist;
+  if (input.id === 'lookahead') ratio = 1 / ratio; // notes plus espacées = moins de secondes à l'écran
+  const v = input.tagName === 'SELECT'
+    ? nearest([...input.options].map((o) => +o.value), from * ratio)
+    : pinchValue(from, ratio, +input.min, +input.max);
+  if (Math.abs(v - input.value) < 0.02) return;
+  input.value = v;
+  input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input'));
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  window.addEventListener(type, (e) => {
+    touches.delete(e.pointerId);
+    if (touches.size < 2) pinch = null;
+  });
+}
 
 // --- Correction de la partition (partition en pages) ---
 function fixable(e) {
@@ -5308,7 +5489,7 @@ function pedalFeedback(text) {
   pedalFeedback.t = setTimeout(() => (el.hidden = true), 1400);
 }
 
-const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'handSplit', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'handSkin', 'colorR', 'colorL', 'backdrop', 'lightLevel', 'lightDim', 'fxToggle', 'fxLevel', 'volume', 'lookahead', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
+const PREFS = ['pedalLeft', 'pedalLeftLong', 'pedalMiddle', 'pedalMiddleLong', 'pageZoom', 'handSplit', 'pianoSound', 'userInstrument', 'pianoVoice', 'fullKeyboard', 'showNames', 'scoreNames', 'noteNaming', 'showFingers', 'showHands', 'handSkin', 'colorR', 'colorL', 'backdrop', 'lightLevel', 'lightDim', 'fxToggle', 'fxLevel', 'volume', 'lookahead', 'scoreSpace', 'metroVolume', 'metroCountIn', 'rampStart', 'rampStep', 'rampTarget'];
 function loadPrefs() {
   let saved = {};
   try {
@@ -5349,8 +5530,45 @@ loadPrefs();
 // Barre du haut réduite : seuls la lecture et la progression restent visibles,
 // pour voir arriver les notes plus tôt (téléphone en paysage). Réduite par défaut sur les écrans bas.
 const COMPACT_KEY = 'notes-filantes-compact';
+const narrow = matchMedia('(max-width: 860px)');
+// Écran étroit ou barre réduite : les outils du morceau sont rangés dans un menu
+function syncToolsMenu() {
+  document.body.classList.toggle('tools-menu', narrow.matches || document.body.classList.contains('chrome-compact'));
+  openTools(false);
+}
+narrow.addEventListener('change', syncToolsMenu);
+function openTools(on) {
+  document.body.classList.toggle('tools-open', on);
+  $('btnTools').setAttribute('aria-expanded', String(on));
+}
+$('btnTools').onclick = () => openTools(!document.body.classList.contains('tools-open'));
+$('loopControls').addEventListener('click', (e) => {
+  if (['btnSections', 'btnSimple', 'btnFingerPill', 'btnReviewPill'].includes(e.target.closest('button')?.id)) openTools(false);
+});
+// Toucher à côté ferme le menu, sans rien faire d'autre
+window.addEventListener('pointerdown', (e) => {
+  if (!document.body.classList.contains('tools-open') || e.target.closest?.('#loopControls, #btnTools')) return;
+  openTools(false);
+  if ($('stage').contains(e.target)) e.stopPropagation();
+}, true);
+window.addEventListener('keydown', (e) => e.key === 'Escape' && openTools(false));
+
+// Pendant la lecture, la barre se réduit d'elle-même si elle prend beaucoup de place.
+// Elle revient à la fin du morceau, ou quand on la rouvre (elle reste alors ouverte pour ce morceau).
+const fold = { auto: false, off: false };
+function foldChrome() {
+  if (fold.off || document.body.classList.contains('chrome-compact')) return;
+  if ($('chrome').getBoundingClientRect().height < window.innerHeight * 0.25) return;
+  fold.auto = true;
+  setCompactChrome(true, false);
+}
+function unfoldChrome() {
+  if (fold.auto) setCompactChrome(false, false);
+  fold.auto = fold.off = false;
+}
 function setCompactChrome(on, save = true) {
   document.body.classList.toggle('chrome-compact', on);
+  syncToolsMenu();
   const btn = $('btnChromeToggle');
   const label = on ? tr('Afficher toute la barre du haut') : tr('Réduire la barre du haut');
   btn.title = label;
@@ -5374,7 +5592,11 @@ function setCompactChrome(on, save = true) {
   setCompactChrome(saved === null ? matchMedia('(max-height: 520px)').matches : saved === '1', false);
 }
 $('btnChromeToggle').addEventListener('click', () => {
-  setCompactChrome(!document.body.classList.contains('chrome-compact'));
+  const on = !document.body.classList.contains('chrome-compact');
+  const auto = fold.auto;
+  fold.auto = false;
+  fold.off = !on;
+  setCompactChrome(on, !auto);
 });
 applyKeyboardRange();
 
@@ -5584,6 +5806,10 @@ if (native) {
     const dialog = [...document.querySelectorAll('dialog[open]')].pop();
     if (dialog) {
       if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+      return true;
+    }
+    if (document.body.classList.contains('tools-open')) {
+      openTools(false);
       return true;
     }
     // Du plus superficiel au plus profond : le premier bouton de fermeture visible

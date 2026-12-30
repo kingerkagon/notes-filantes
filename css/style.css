@@ -142,9 +142,7 @@ body.chrome-compact:not(.in-library):not(.in-reading) .chrome {
   gap: 14px;
 }
 body.chrome-compact:not(.in-library):not(.in-reading) .topbar,
-body.chrome-compact:not(.in-library):not(.in-reading) .controls > :not(.transport),
-body.chrome-compact:not(.in-library):not(.in-reading) .loop-controls > :not(#btnSections) { display: none; }
-body.chrome-compact:not(.in-library):not(.in-reading) .loop-controls { width: auto; }
+body.chrome-compact:not(.in-library):not(.in-reading) .controls > :not(.transport) { display: none; }
 body.chrome-compact:not(.in-library):not(.in-reading) .controls { flex: none; flex-wrap: nowrap; padding: 5px 0; }
 body.chrome-compact:not(.in-library):not(.in-reading) .transport { gap: 8px; }
 body.chrome-compact:not(.in-library):not(.in-reading) .progress { flex: 1; flex-wrap: nowrap; padding: 0; min-width: 0; }
@@ -362,6 +360,31 @@ input[type="range"]:disabled { opacity: 0.35; cursor: default; }
 }
 .loop-band.off { background: var(--fill-3); box-shadow: 0 0 0 1px var(--label-3) inset; }
 .loop-controls { display: flex; gap: 6px; }
+
+/* Outils du morceau rangés dans un menu (écran étroit ou barre réduite) */
+.tools-btn, .tool-long { display: none; }
+body.tools-menu .tools-btn { display: inline-flex; height: 34px; padding: 0 14px; border-radius: 17px; }
+.tools-btn.active { background: rgba(255, 214, 10, 0.18); color: var(--yellow); }
+body.tools-menu .loop-controls { display: none; }
+body.tools-menu.tools-open .loop-controls {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: min(330px, calc(100vw - 24px));
+  max-height: calc(100vh - 100% - 24px);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 18px;
+  background: #1c1c1e;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), 0 0 0 0.5px var(--hairline);
+}
+body.tools-menu .loop-controls .pill { width: auto; max-width: none; min-width: 0; height: 44px; color: var(--label); justify-content: center; border-radius: 12px; font-size: 14px; }
+body.tools-menu .loop-controls .pill span { display: inline; }
+body.tools-menu .loop-controls .pill:is(.active, .set) { color: var(--yellow); }
 
 .stats {
   margin-left: auto;
@@ -763,6 +786,7 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 
 /* ---------- Notification ---------- */
 .toast {
+  pointer-events: none; /* les touchers passent au travers */
   position: fixed;
   top: calc(var(--chrome-h) + 64px);
   left: 50%;
@@ -1295,7 +1319,7 @@ body.in-library .free-chord, body.in-library .chord-strip, body.in-library .revi
 .lg.miss { border: 1.5px dashed var(--red); }
 .rv-bars { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 body.in-review #modeSeg, body.in-review #handSeg, body.in-review #btnMetro, body.in-review #btnRecord,
-body.in-review #viewSeg, body.in-review .loop-controls, body.in-review .lesson-banner, body.in-review .dyn-hud,
+body.in-review #viewSeg, body.in-review .loop-controls, body.in-review .tools-btn, body.in-review .lesson-banner, body.in-review .dyn-hud,
 body.in-review .combo { display: none !important; }
 .review-pill { color: var(--yellow); }
 
@@ -1463,7 +1487,7 @@ body.finger-edit .combo, body.finger-edit #waitBanner { display: none; }
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
   animation: fadeIn 0.3s var(--ease);
 }
-#pageCanvas { width: 100%; height: 100%; display: block; touch-action: pinch-zoom; }
+#pageCanvas { width: 100%; height: 100%; display: block; touch-action: none; }
 body.in-library .page-wrap, body.in-reading .page-wrap, body.free-play .page-wrap { display: none !important; }
 /* Outils de la partition en pages : carte des erreurs, correction */
 .page-tools { position: absolute; top: 8px; right: 10px; display: flex; gap: 6px; z-index: 3; }

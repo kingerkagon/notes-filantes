@@ -391,6 +391,12 @@ export class Renderer {
     ctx.globalAlpha = 1;
 
     if (s.loop) {
+      const top = Math.max(this.topInset, kbTop - (s.loop.b - s.time) * pps);
+      const low = Math.min(kbTop, kbTop - (s.loop.a - s.time) * pps);
+      if (low > top) {
+        ctx.fillStyle = 'rgba(255,214,10,0.07)';
+        ctx.fillRect(0, top, this.w, low - top);
+      }
       this.drawLoopMarker(s.loop.a, s.time, pps, tr('Début de la boucle'));
       this.drawLoopMarker(s.loop.b, s.time, pps, tr('Fin de la boucle'));
     }

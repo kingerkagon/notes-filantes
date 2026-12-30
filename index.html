@@ -628,10 +628,11 @@
         <input type="range" id="seek" min="0" max="1000" value="0" disabled aria-label="Position dans le morceau">
       </div>
       <span class="time" id="durationLabel">0:00</span>
-      <div class="loop-controls" role="group" aria-label="Boucle">
+      <button class="pill tools-btn" id="btnTools" aria-expanded="false" aria-controls="loopControls">Outils</button>
+      <div class="loop-controls" id="loopControls" role="group" aria-label="Boucle">
         <button class="pill sections-pill" id="btnSections" disabled title="Découper le morceau en sections à apprendre en boucle">Sections</button>
-        <button class="pill" id="btnLoopA" disabled title="Début de la boucle à la position actuelle">A</button>
-        <button class="pill" id="btnLoopB" disabled title="Fin de la boucle à la position actuelle">B</button>
+        <button class="pill" id="btnLoopA" disabled title="Début de la boucle à la position actuelle">A<span class="tool-long">Début</span></button>
+        <button class="pill" id="btnLoopB" disabled title="Fin de la boucle à la position actuelle">B<span class="tool-long">Fin</span></button>
         <button class="pill loop-toggle" id="btnLoop" disabled title="Activer / désactiver la boucle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2.3a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4l-3 3a1 1 0 1 1-1.4-1.4L18.3 7H7a3 3 0 0 0-3 3v1a1 1 0 1 1-2 0v-1a5 5 0 0 1 5-5h11.3L17 3.7a1 1 0 0 1 0-1.4zM21 12a1 1 0 0 1 1 1v1a5 5 0 0 1-5 5H5.7L7 20.3a1 1 0 1 1-1.4 1.4l-3-3a1 1 0 0 1 0-1.4l3-3A1 1 0 1 1 7 15.7L5.7 17H17a3 3 0 0 0 3-3v-1a1 1 0 0 1 1-1z"/></svg>
           <span>Boucle</span>
@@ -880,7 +881,10 @@
           </select>
         </label>
         <label class="field">Vitesse de défilement
-          <input type="range" id="lookahead" min="1.5" max="6" step="0.5" value="3" dir="rtl">
+          <input type="range" id="lookahead" min="1.5" max="6" step="0.05" value="3" dir="rtl">
+        </label>
+        <label class="field">Espacement de la partition défilante
+          <input type="range" id="scoreSpace" min="0.8" max="2" step="0.05" value="1">
         </label>
       </div>
 
@@ -993,7 +997,7 @@
       </div>
 
       <h3>Gestes à l'écran</h3>
-      <div class="group-box"><p class="muted">Dans un morceau, touchez deux fois la moitié gauche de l'écran pour reculer de 10 secondes, la moitié droite pour avancer de 10 secondes. Continuez à toucher pour sauter plus loin.</p><p class="muted">Glissez le doigt ou la souris pour avancer ou reculer finement : vers le bas ou vers la droite sur les notes qui tombent, vers la gauche sur la partition défilante, vers la droite sur la partition en pages. La lecture reprend au lâcher.</p></div>
+      <div class="group-box"><p class="muted">Dans un morceau, touchez deux fois la moitié gauche de l'écran pour reculer de 10 secondes, la moitié droite pour avancer de 10 secondes. Continuez à toucher pour sauter plus loin.</p><p class="muted">Glissez le doigt ou la souris pour avancer ou reculer finement : vers le bas ou vers la droite sur les notes qui tombent, vers la gauche sur la partition défilante, vers la droite sur la partition en pages. La lecture reprend au lâcher.</p><p class="muted">Touchez les notes qui tombent pour lancer la lecture ou la mettre en pause.</p><p class="muted">Appuyez longuement sur une mesure, puis glissez jusqu'à la dernière à répéter : la boucle est prête.</p><p class="muted">Écartez deux doigts pour espacer les notes ou agrandir la partition en pages, rapprochez-les pour en voir plus.</p></div>
 
       <h3>Clavier d'ordinateur</h3>
       <div class="group-box"><p class="muted" id="kbHelpFull"></p></div>
