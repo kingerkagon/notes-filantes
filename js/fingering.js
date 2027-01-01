@@ -396,6 +396,7 @@ function tracksOf(poses) {
 
 const REACH_IN = 0.32; // un doigt quitte le repos pour viser sa touche (secondes avant la note)…
 const REACH_OUT = 0.36; // … et y retourne après l'avoir lâchée
+const LEAVE = 0.18; // durée minimale pour quitter une touche
 const HOLD_FADE = 0.2; // un doigt retient la paume progressivement, avant et après avoir tenu sa touche
 const STRIKE = 0.06; // durée de la frappe
 const RELEASE = 0.1;
@@ -424,7 +425,9 @@ export function handAt(poses, t) {
     }
     const a = own[lo];
     const b = own[lo + 1];
-    const out = a ? smooth(1 - (t - a.end) / a.fade) : 0;
+    // Une touche à quitter vite : le doigt commence à s'en détacher juste avant, plutôt que de bondir ensuite
+    const early = a ? Math.min(Math.max(0, LEAVE - a.fade), (a.end - a.t) * 0.5) : 0;
+    const out = a ? smooth(1 - (t - a.end + early) / (a.fade + early)) : 0;
     const into = b ? smooth(1 - (b.t - 0.02 - t) / REACH_IN) : 0;
     // Touche visée : en chemin de l'une à l'autre quand elles se suivent de près
     const k = !a ? 1 : !b ? 0 : smooth((t - a.end) / Math.max(0.01, b.t - 0.02 - a.end));

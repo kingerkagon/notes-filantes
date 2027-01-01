@@ -5,7 +5,7 @@
 // grave du calcul (keyPos = 0), y depuis le bord avant du clavier.
 
 import { keyPos, handAt } from './fingering.js';
-import { KEY, solvePalm, settleTips } from './hand-pose.js';
+import { KEY, solvePalm, settleTips, solveHand, localTips } from './hand-pose.js';
 
 // Avancée naturelle de chaque doigt sur les touches blanches (fraction de la hauteur du clavier)
 const REACH = [0, 0.93, 0.75, 0.71, 0.74, 0.81];
@@ -15,6 +15,8 @@ export const BODY = (keyPos(63) + 0.5) * KEY; // le pianiste est assis au milieu
 const STEP = 1 / 30; // pas de la grille (secondes)
 const BLUR = 0.08; // lissage du poignet (écart type, secondes)
 const SPAN = 2.5 * BLUR;
+
+const TIP_BLUR = 0.05; // lissage des doigts : aucun ne se plie ni ne se déplie en une image
 
 const xOf = (tip) => (tip + 0.5) * KEY;
 // Pouce sur une noire : toute la main avance, les autres doigts jouent plus loin sur les blanches
@@ -97,7 +99,7 @@ const grids = new WeakMap(); // plan -> { kb, rig, poses : numéro d'instant -> 
 
 function gridAt(plan, i, kb, rig) {
   let g = grids.get(plan);
-  if (!g || g.kb !== kb || g.rig !== rig || g.poses.size > 3000) grids.set(plan, (g = { kb, rig, poses: new Map() }));
+  if (!g || g.kb !== kb || g.rig !== rig || g.poses.size > 3000) grids.set(plan, (g = { kb, rig, poses: new Map(), tips: new Map() }));
   let p = g.poses.get(i);
   if (!p) {
     p = {};
@@ -135,20 +137,16 @@ function alive({ x, y, yaw, z, armYaw, load, side, speed }, t, seed) {
   };
 }
 
-/**
- * Les deux mains à l'instant t : { L, R : { state (handAt), want (doigts), other (autre main), pose (paume lissée) } }.
- * @param plan planSong()
- * @param kb profondeur du clavier affiché (mètres)
- * @param rig makeRig() ; sans lui, pas de pose
- */
-export function handFrame(plan, t, kb, rig) {
+// Mains à l'instant t, paume lissée, doigts pas encore
+function posed(plan, t, kb, rig) {
   const both = instant(plan, t, kb);
-  if (!rig) return both;
   const sum = {};
   let total = 0;
+  let skew = 0; // grille décalée par rapport à t : à retirer de la vitesse
   for (let i = Math.ceil((t - SPAN) / STEP); i * STEP <= t + SPAN; i++) {
     const w = Math.exp(-(((i * STEP - t) / BLUR) ** 2) / 2);
     total += w;
+    skew += w * (i * STEP - t);
     const p = gridAt(plan, i, kb, rig);
     for (const hand of Object.keys(both)) {
       const o = (sum[hand] ||= { x: 0, y: 0, yaw: 0, z: 0, armYaw: 0, load: 0, side: 0, speed: 0 });
@@ -158,10 +156,49 @@ export function handFrame(plan, t, kb, rig) {
   }
   for (const hand of Object.keys(both)) {
     for (const k of Object.keys(sum[hand])) sum[hand][k] /= total;
+    sum[hand].speed -= (sum[hand].x * skew) / total / BLUR ** 2;
     const h = both[hand];
     h.pose = alive(sum[hand], t, hand === 'R' ? 1.7 : 0);
     const flip = (p) => p && (hand === 'R' ? [-p[0], p[1], p[2]] : p);
     h.want = settleTips(rig, h.want.map(flip), h.pose, slackOf(h.state.depth, kb)).map(flip);
   }
+  return both;
+}
+
+// Bouts des doigts vus de la paume, sur la même grille de temps
+function tipsAt(plan, i, kb, rig) {
+  gridAt(plan, i, kb, rig);
+  const { tips } = grids.get(plan);
+  let p = tips.get(i);
+  if (!p) {
+    p = {};
+    for (const [hand, { state, want, other, pose }] of Object.entries(posed(plan, i * STEP, kb, rig))) {
+      const s = hand === 'R' ? -1 : 1;
+      const o = other && { edge: other.edge * s, mid: other.mid * s, k: other.k };
+      p[hand] = localTips(solveHand(rig, want.map((q) => q && [q[0] * s, q[1], q[2]]), state.free, BODY * s, { black: state.depth, other: o, pose }).tips, pose);
+    }
+    tips.set(i, p);
+  }
+  return p;
+}
+
+/**
+ * Les deux mains à l'instant t : { L, R : { state (handAt), want (doigts), other (autre main), pose (paume lissée) } }.
+ * @param plan planSong()
+ * @param kb profondeur du clavier affiché (mètres)
+ * @param rig makeRig() ; sans lui, pas de pose
+ */
+export function handFrame(plan, t, kb, rig) {
+  if (!rig) return instant(plan, t, kb);
+  const both = posed(plan, t, kb, rig);
+  for (const { pose } of Object.values(both)) pose.calm = [null, ...[1, 2, 3, 4, 5].map(() => [0, 0, 0])];
+  let total = 0;
+  for (let i = Math.ceil((t - 2.5 * TIP_BLUR) / STEP); i * STEP <= t + 2.5 * TIP_BLUR; i++) {
+    const w = Math.exp(-(((i * STEP - t) / TIP_BLUR) ** 2) / 2);
+    total += w;
+    const tips = tipsAt(plan, i, kb, rig);
+    for (const [hand, { pose }] of Object.entries(both)) for (let f = 1; f <= 5; f++) for (let c = 0; c < 3; c++) pose.calm[f][c] += tips[hand][f][c] * w;
+  }
+  for (const { pose } of Object.values(both)) for (let f = 1; f <= 5; f++) for (let c = 0; c < 3; c++) pose.calm[f][c] /= total;
   return both;
 }

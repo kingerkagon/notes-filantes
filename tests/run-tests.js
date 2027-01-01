@@ -47,7 +47,7 @@ import { SkipTaps, skipTarget, clampTime, pinchValue, nearest, barSpan } from '.
 import { simplifySong } from '../js/simplify.js';
 import { PianoEar } from '../js/listen.js';
 import { planHand, planSong, handAt } from '../js/fingering.js';
-import { makeRig, solveHand, KEY } from '../js/hand-pose.js';
+import { makeRig, solveHand, localTips, KEY } from '../js/hand-pose.js';
 import { handFrame } from '../js/hand-motion.js';
 
 let failed = 0;
@@ -2066,6 +2066,35 @@ test('Mains : un doigt garde sa longueur, sans se replier ni s’étirer d’une
   assert.ok(at(0.05) > 0.55, `doigts trop repliés : ${at(0.05).toFixed(2)}`);
   assert.ok(at(0.5) > 0.72 && at(0.5) < 0.9, `longueur habituelle : ${at(0.5).toFixed(2)}`);
   assert.ok(at(0.99) < 0.97, `doigts trop étirés : ${at(0.99).toFixed(2)}`);
+});
+
+test('Mains : le pouce se déplie sans se téléporter, et la main ne sursaute pas', () => {
+  const glb = readFileSync(new URL('../models/main.glb', import.meta.url));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  const rig = makeRig(json.skins[0].joints.map((j) => json.nodes[j].translation).map((v) => [-v[2], -v[1], -v[0]]));
+  // Arpèges rapides avec passage du pouce, les deux mains proches l'une de l'autre
+  const up = [45, 49, 52, 57, 61, 64, 69, 64, 61, 57, 52, 49];
+  const notes = [...up, ...up].flatMap((midi, i) => [
+    { midi, hand: 'L', start: i * 0.15, end: i * 0.15 + 0.2 },
+    { midi: midi + 12, hand: 'R', start: i * 0.15, end: i * 0.15 + 0.2 },
+  ]);
+  const plan = planSong(notes);
+  const before = {};
+  for (let i = 0; i < 240; i++) {
+    const frame = handFrame(plan, i / 60, 5.2 * KEY, rig);
+    for (const [hand, { state, want, pose }] of Object.entries(frame)) {
+      const s = hand === 'R' ? -1 : 1;
+      const { tips } = solveHand(rig, want.map((p) => p && [p[0] * s, p[1], p[2]]), state.free, 0.5 * s, { black: state.depth, pose });
+      const tip = [...localTips(tips, pose)[1].slice(0, 2), tips[1][2]];
+      const old = before[hand];
+      if (old) {
+        const move = Math.hypot(...tip.map((v, c) => v - old.tip[c])) / KEY;
+        assert.ok(move < 0.6, `${hand} : pouce téléporté de ${move.toFixed(2)} touche à ${(i / 60).toFixed(2)} s`);
+        assert.ok(Math.abs(pose.z - old.z) < 0.0025, `${hand} : main qui sursaute à ${(i / 60).toFixed(2)} s`);
+      }
+      before[hand] = { tip, z: pose.z };
+    }
+  }
 });
 
 test('Mains : les doigts voisins ne se chevauchent pas', () => {

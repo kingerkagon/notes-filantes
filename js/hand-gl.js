@@ -470,7 +470,7 @@ export function renderHand(hand, { tips, free, black, pose: palm, other, bodyX, 
   const h = Math.max(1, Math.ceil(box.h * scale));
   const layer = (layers[hand] ||= { canvas: document.createElement('canvas'), key: '' });
   // Main immobile : l'image précédente suffit
-  const key = `${w},${h},${skin},${box.x.toFixed(4)},${box.y.toFixed(4)},${[...tips.slice(1).flat(), ...free.slice(1), palm.x, palm.y, palm.yaw, palm.z, palm.armYaw, palm.roll, ...(other ? [other.edge, other.mid, other.k] : [])].map((v) => v.toFixed(4))}`;
+  const key = `${w},${h},${skin},${box.x.toFixed(4)},${box.y.toFixed(4)},${[...tips.slice(1).flat(), ...free.slice(1), palm.x, palm.y, palm.yaw, palm.z, palm.armYaw, palm.roll, ...(palm.calm ? palm.calm.slice(1).flat() : []), ...(other ? [other.edge, other.mid, other.k] : [])].map((v) => v.toFixed(4))}`;
   if (layer.key === key) return layer;
 
   measurePace();

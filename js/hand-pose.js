@@ -63,6 +63,7 @@ const SIDEWAYS = 0.2; // poids de cette limite dans le choix de la place de la p
 export const LENGTH = 0.84;
 const SHORTEST = [0.44, 0.72]; // minimum quand il joue, quand il est au repos
 const LONGEST = 0.95;
+const GIVE = 0.02; // de combien un doigt au repos s'efface devant l'autre main (m)
 const THUMB = 300; // importance de garder le pouce à portée de sa touche
 const MAX_BEND = 0.38; // angle maximal entre la main et l'avant-bras (22°)
 
@@ -79,6 +80,13 @@ export function makeRig(rest) {
   // Dos du pouce : tourné vers le côté libre et un peu vers le haut
   const back = norm(cross(dir, cross(norm([0.75, 0, 0.66]), dir)));
   fingers[1] = { a: m, b: p, c: d, t, axis: norm(cross(back, dir)), back, reach: len(sub(p, m)) + len(sub(d, p)) + len(sub(t, d)) };
+  // Pliure où le doigt est le plus long : en deçà, il se plierait à l'envers
+  for (const f of [1, 2, 3, 4, 5]) {
+    const long = (q) => len(bent(fingers[f], f === 1, q).tip);
+    let best = f === 1 ? -0.4 : 0;
+    for (let q = best; q < 0.8; q += 0.01) if (long(q) > long(best)) best = q;
+    fingers[f].straight = Math.max(best, f === 1 ? -0.4 : 0.1);
+  }
   return { rest, fingers, wrist: rest[WRIST] };
 }
 
@@ -91,7 +99,7 @@ function bent(fg, thumb, q) {
 
 // Pliure qui met le bout à la distance voulue
 function solveBend(fg, thumb, dist) {
-  let lo = thumb ? -0.25 : 0.1;
+  let lo = fg.straight;
   let hi = thumb ? 1.5 : 2;
   for (let i = 0; i < 14; i++) {
     const q = (lo + hi) / 2;
@@ -159,8 +167,6 @@ function spread(rig, bones, tips, free, black, yaw) {
     for (let f = 1; f <= 5; f++) lines.push(outline(f));
     const shift = [0, 0, 0, 0, 0, 0];
     for (let f = 1; f < 5; f++) {
-      // Le pouce qui joue peut passer sous l'index
-      if (f === 1 && free[1] < 0.05) continue;
       const need = HALF[f] + HALF[f + 1];
       let lack = 0;
       for (const p of lines[f]) {
@@ -169,6 +175,8 @@ function spread(rig, bones, tips, free, black, yaw) {
           if (d < need) lack = Math.max(lack, Math.sqrt(need * need - d * d) - (p[0] - q[0]));
         }
       }
+      // Le pouce qui joue peut passer sous l'index
+      if (f === 1) lack *= clamp(free[1] * 2, 0, 1);
       if (lack <= 0) continue;
       const a = 0.12 + free[f];
       const b = 0.12 + free[f + 1];
@@ -327,9 +335,17 @@ export function settleTips(rig, want, pose, slack) {
   });
 }
 
+// Bouts des doigts vus de la paume : ils ne changent pas quand toute la main se déplace
+export function localTips(tips, pose) {
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  return tips.map((p) => p && [c * (p[0] - pose.x) + s * (p[1] - pose.y), -s * (p[0] - pose.x) + c * (p[1] - pose.y), p[2]]);
+}
+
 /**
  * Main complète. Mêmes paramètres que solvePalm, et :
  * @param pose place de la paume (solvePalm, éventuellement lissée ; roll > 0 : penchée côté pouce) ; sinon calculée ici
+ * pose.calm[1..5] = [x, y, z] : bouts déjà calculés et lissés dans le temps, vus de la paume (localTips)
  * @returns { bones : 26 transformations 3x4, wrist, tips : bouts des doigts obtenus }
  */
 export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], other = null, pose = null } = {}) {
@@ -355,7 +371,8 @@ export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], 
     const near = Math.min(1, (KEY * (0.5 + 8 * (1 - free[f]) ** 3)) / (Math.hypot(dx, dy) || 1));
     tips[f] = [p[0] + dx * near, p[1] + dy * near, want[f][2] + k * 0.005];
     // … sans aller sur les touches de l'autre main
-    if (other) tips[f][0] -= other.k * free[f] * Math.max(0, tips[f][0] + 0.015 - Math.min(other.edge, other.mid + 0.004));
+    // (il se range un peu, il ne se replie pas sous la paume)
+    if (other) tips[f][0] -= GIVE * (1 - Math.exp((-other.k * free[f] * Math.max(0, tips[f][0] + 0.015 - Math.min(other.edge, other.mid + 0.004))) / GIVE));
   }
 
   // Aucun doigt ne s'écarte plus que ne le permet une vraie main, quitte à quitter sa touche un instant plus tôt
@@ -374,8 +391,14 @@ export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], 
   const bones = new Array(JOINTS);
   const base = compose([1, 0, 0, w[0], 0, 1, 0, w[1], 0, 0, 1, w[2]], compose(turn, [1, 0, 0, -wrist[0], 0, 1, 0, -wrist[1], 0, 0, 1, -wrist[2]]));
   bones[WRIST] = base;
-  for (let f = 1; f <= 5; f++) poseFinger(rig, bones, f, tips[f]);
-  spread(rig, bones, tips, free, black, yaw);
+  for (let f = 1; f <= 5; f++) {
+    if (pose?.calm) {
+      const [lx, ly, z] = pose.calm[f];
+      tips[f] = [x + cy * lx - sy * ly, y + sy * lx + cy * ly, z];
+    }
+    poseFinger(rig, bones, f, tips[f]);
+  }
+  if (!pose?.calm) spread(rig, bones, tips, free, black, yaw);
   // Avant-bras : pivote au poignet vers le coude
   const pos = apply(base, rest[WRIST]);
   const arm = yaw + clamp(armYaw - yaw, -MAX_BEND, MAX_BEND);
