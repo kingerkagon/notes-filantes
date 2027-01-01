@@ -5,7 +5,7 @@
 // grave du calcul (keyPos = 0), y depuis le bord avant du clavier.
 
 import { keyPos, handAt } from './fingering.js';
-import { KEY, solvePalm } from './hand-pose.js';
+import { KEY, solvePalm, settleTips } from './hand-pose.js';
 
 // Avancée naturelle de chaque doigt sur les touches blanches (fraction de la hauteur du clavier)
 const REACH = [0, 0.93, 0.75, 0.71, 0.74, 0.81];
@@ -22,6 +22,14 @@ function yOf(f, depth, kb) {
   const white = REACH[f] - (f > 1 ? 0.13 * depth[1] : 0);
   return kb * (1 - white - (REACH_BLACK[f] - white) * depth[f]);
 }
+
+// Où le doigt peut jouer autour de ce point, [vers le bord, vers le fond] : sur une blanche, puis sur une noire
+const SLACK = [[0.13, 0.15], [0.09, 0.17]];
+const THUMB = [[0.05, 0.2], [0.04, 0.12]];
+const slackOf = (depth, kb) => depth.map((d, f) => {
+  const [white, black] = f === 1 ? THUMB : SLACK;
+  return white.map((v, i) => kb * (v + (black[i] - v) * d));
+});
 
 const STAY = 0.7; // attachement de la paume aux touches tenues (0 : aucun, 1 : total)
 const LINK = 0.7; // part du geste d'un doigt qui entraîne son voisin (tendons communs)
@@ -99,6 +107,7 @@ function gridAt(plan, i, kb, rig) {
       const flip = (q) => q && [q[0] * s, q[1], q[2]];
       p[hand] = solvePalm(rig, want.map(flip), state.free, BODY * s, {
         other: other && { edge: other.edge * s, mid: other.mid * s, k: other.k },
+        slack: slackOf(state.palm.depth, kb),
         palm: { want: under.map(flip), free: loose, hold: state.palm.hold },
       });
       // Appui : la main descend un peu et se penche du côté des doigts qui jouent
@@ -149,7 +158,10 @@ export function handFrame(plan, t, kb, rig) {
   }
   for (const hand of Object.keys(both)) {
     for (const k of Object.keys(sum[hand])) sum[hand][k] /= total;
-    both[hand].pose = alive(sum[hand], t, hand === 'R' ? 1.7 : 0);
+    const h = both[hand];
+    h.pose = alive(sum[hand], t, hand === 'R' ? 1.7 : 0);
+    const flip = (p) => p && (hand === 'R' ? [-p[0], p[1], p[2]] : p);
+    h.want = settleTips(rig, h.want.map(flip), h.pose, slackOf(h.state.depth, kb)).map(flip);
   }
   return both;
 }

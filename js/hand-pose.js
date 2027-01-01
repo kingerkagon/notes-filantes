@@ -58,6 +58,12 @@ const UP = [0, 0, 1];
 // Écartement possible de chaque doigt par rapport à son axe, relevé sur de vraies mains au piano (radians) : [vers le pouce, vers l'extérieur]
 const SPREAD = { 2: [0.5, 0.3], 3: [0.32, 0.32], 4: [0.3, 0.38], 5: [0.3, 0.7] };
 const SIDEWAYS = 0.2; // poids de cette limite dans le choix de la place de la paume
+// Longueur visible d'un doigt long, vu de dessus (1 = tendu). Un vrai doigt garde presque toujours la même, mesurée sur des
+// pianistes filmés : il joue plus ou moins loin sur la touche au lieu de se replier ou de s'étirer jusqu'à un point fixe.
+export const LENGTH = 0.84;
+const SHORTEST = [0.44, 0.72]; // minimum quand il joue, quand il est au repos
+const LONGEST = 0.95;
+const THUMB = 300; // importance de garder le pouce à portée de sa touche
 const MAX_BEND = 0.38; // angle maximal entre la main et l'avant-bras (22°)
 
 // Mesures tirées du modèle au repos. rest : position de chaque os
@@ -196,10 +202,13 @@ const hubOf = ({ fingers, wrist }) => {
  * @param bodyX place du corps du pianiste (x)
  * @param black black[1..5] : 1 = touche noire (plus étroite)
  * @param other autre main, du côté du pouce : { edge : sa touche la plus proche, mid : milieu entre les deux mains, k : 0 à 1 }
+ * @param slack slack[1..5] = [recul, avance] possibles du bout sur sa touche (m)
  * @param palm place de la paume : { want, free, hold }, lissés dans le temps (hold : 1 = le doigt retient la paume) ; sinon déduite des doigts
  */
-export function solvePalm(rig, want, free, bodyX, { other = null, palm = null } = {}) {
+export function solvePalm(rig, want, free, bodyX, { other = null, palm = null, slack = null } = {}) {
   const { fingers, wrist } = rig;
+  // Avancée du bout vue de la jointure, une fois le meilleur point de la touche choisi
+  const settle = (f, y, ideal) => (!slack ? y : y > ideal ? Math.max(ideal, y - slack[f][0]) : Math.min(ideal, y + slack[f][1]));
   const goal = palm?.want || want; // ce que la paume cherche à couvrir confortablement
   const loose = palm?.free || free;
   const hold = palm?.hold || free.map((k) => 1 - k);
@@ -244,9 +253,9 @@ export function solvePalm(rig, want, free, bodyX, { other = null, palm = null } 
       let dx = want[f][0] - x;
       let dy = want[f][1] - y;
       const ax = c * dx + s * dy - local[f][0];
-      const ay = -s * dx + c * dy - local[f][1];
+      const ay = settle(f, -s * dx + c * dy - local[f][1], f > 1 ? fg.reach * LENGTH : thumbTip[1] - local[1][1]);
       const over = Math.max(0, Math.hypot(ax, ay, want[f][2] - wz - local[f][2]) - fg.reach * 0.95);
-      e += over * over * 90 * (0.06 + hold[f]);
+      e += over * over * (f === 1 ? THUMB : 90) * (0.06 + hold[f]);
       if (f > 1) {
         // Touche tenue trop sur le côté pour ce doigt : la main se décale ou pivote
         const side = Math.atan2(ay, ax) - fg.az;
@@ -260,15 +269,16 @@ export function solvePalm(rig, want, free, bodyX, { other = null, palm = null } 
       const k = 1.06 - loose[f];
       if (f === 1) e += k * 0.25 * ((lx - (thumbTip[0] - local[1][0]) * 0.8) ** 2 + (ly - (thumbTip[1] - local[1][1]) * 0.95) ** 2);
       else {
-        const ideal = fg.reach * 0.74;
-        const near = Math.max(0, fg.reach * 0.42 - ly);
-        e += k * (0.5 * (lx - Math.cos(fg.az) * ideal) ** 2 + 0.8 * (ly - ideal) ** 2 + 12 * near * near);
+        const ideal = fg.reach * LENGTH;
+        const at = settle(f, ly, ideal);
+        const near = Math.max(0, fg.reach * 0.66 - at);
+        e += k * (0.5 * (lx - Math.cos(fg.az) * ideal) ** 2 + 0.15 * (ly - ideal) ** 2 + 0.8 * (at - ideal) ** 2 + 8 * near * near);
       }
     }
     return e;
   };
   let x = mx / sum;
-  let y = my / sum - 0.055;
+  let y = my / sum - 0.065;
   let yaw = yaw0;
   let best = cost(x, y, yaw);
   for (let step = 0.04; step > 0.00004; step *= 0.6) {
@@ -292,6 +302,32 @@ export function solvePalm(rig, want, free, bodyX, { other = null, palm = null } 
 }
 
 /**
+ * Choisit où chaque doigt touche sa touche, dans la profondeur permise, pour garder sa longueur naturelle.
+ * @param pose place de la paume ; slack : voir solvePalm
+ * @returns want, avec les y ajustés
+ */
+export function settleTips(rig, want, pose, slack) {
+  const hub = hubOf(rig);
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  return want.map((p, f) => {
+    if (!p) return p;
+    const fg = rig.fingers[f];
+    const a = apply(TILT, sub(fg.a, rig.wrist));
+    const rx = pose.x + c * (a[0] - hub[0]) - s * (a[1] - hub[1]);
+    const ry = pose.y + s * (a[0] - hub[0]) + c * (a[1] - hub[1]);
+    // Le pouce ne recule vers le bord que s'il est trop court
+    if (f === 1) {
+      const most = Math.sqrt(Math.max(0, (fg.reach * 0.97) ** 2 - (p[0] - rx) ** 2 - (p[2] - pose.z - a[2]) ** 2));
+      return [p[0], clamp(ry + most, p[1] - slack[f][0], p[1]), p[2]];
+    }
+    const long = fg.reach * LENGTH;
+    const y = ry + Math.sqrt(Math.max((long * 0.6) ** 2, long * long - (p[0] - rx) ** 2));
+    return [p[0], clamp(y, p[1] - slack[f][0], p[1] + slack[f][1]), p[2]];
+  });
+}
+
+/**
  * Main complète. Mêmes paramètres que solvePalm, et :
  * @param pose place de la paume (solvePalm, éventuellement lissée ; roll > 0 : penchée côté pouce) ; sinon calculée ici
  * @returns { bones : 26 transformations 3x4, wrist, tips : bouts des doigts obtenus }
@@ -310,7 +346,7 @@ export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], 
   for (let f = 1; f <= 5; f++) {
     const fg = fingers[f];
     const k = free[f] * 0.8;
-    const ideal = fg.reach * 0.68;
+    const ideal = fg.reach * LENGTH;
     const natural = f === 1 ? sub(fg.t, wrist) : add(sub(fg.a, wrist), [Math.cos(fg.az) * ideal, Math.sin(fg.az) * ideal, 0]);
     const p = add(w, apply(turn, natural));
     // Un doigt en l'air ne part pas de travers vers une touche lointaine : il attend que la paume l'en approche
@@ -330,8 +366,9 @@ export function solveHand(rig, want, free, bodyX, { black = [0, 0, 0, 0, 0, 0], 
     const dy = tips[f][1] - root[1];
     const side = Math.atan2(dy, dx) - yaw - fg.az; // > 0 : vers l'extérieur (main gauche)
     const to = clamp(Math.atan2(Math.sin(side), Math.cos(side)), -SPREAD[f][0], SPREAD[f][1]) + yaw + fg.az;
-    const long = Math.min(Math.hypot(dx, dy), fg.reach);
-    if (Math.abs(to - yaw - fg.az - side) > 1e-9) tips[f] = [root[0] + Math.cos(to) * long, root[1] + Math.sin(to) * long, tips[f][2]];
+    const flat = Math.hypot(dx, dy);
+    const long = clamp(flat, fg.reach * (SHORTEST[0] + (SHORTEST[1] - SHORTEST[0]) * free[f]), fg.reach * LONGEST);
+    if (Math.abs(to - yaw - fg.az - side) > 1e-9 || long !== flat) tips[f] = [root[0] + Math.cos(to) * long, root[1] + Math.sin(to) * long, tips[f][2]];
   }
 
   const bones = new Array(JOINTS);

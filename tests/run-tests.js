@@ -2043,6 +2043,31 @@ test('Mains : le poignet glisse sans saccade, même quand la main passe par-dess
   assert.deepStrictEqual(Object.keys(handFrame(plan, 1, 6.2 * KEY)), ['L', 'R']); // modèle 3D pas encore chargé
 });
 
+test('Mains : un doigt garde sa longueur, sans se replier ni s’étirer d’une touche à l’autre', () => {
+  const glb = readFileSync(new URL('../models/main.glb', import.meta.url));
+  const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
+  const rig = makeRig(json.skins[0].joints.map((j) => json.nodes[j].translation).map((v) => [-v[2], -v[1], -v[0]]));
+  // Blanches et noires mêlées, main gauche
+  const notes = [42, 49, 54, 57, 54, 49, 45, 52, 57, 61, 57, 52, 44, 47, 52, 56].map((midi, i) => ({ midi, hand: 'L', start: i * 0.25, end: i * 0.25 + 0.3 }));
+  const plan = planSong(notes);
+  const seen = [];
+  for (let i = 0; i < 240; i++) {
+    const { state, want, pose } = handFrame(plan, i / 60, 5.2 * KEY, rig).L;
+    const { tips, bones } = solveHand(rig, want, state.free, 0.5, { black: state.depth, pose });
+    const m = bones[24];
+    for (let f = 2; f <= 5; f++) {
+      const a = rig.fingers[f].a;
+      const d = [0, 1].map((r) => tips[f][r] - (m[r * 4] * a[0] + m[r * 4 + 1] * a[1] + m[r * 4 + 2] * a[2] + m[r * 4 + 3]));
+      seen.push(Math.hypot(...d) / rig.fingers[f].reach); // longueur vue de dessus
+    }
+  }
+  seen.sort((a, b) => a - b);
+  const at = (p) => seen[Math.floor(seen.length * p)];
+  assert.ok(at(0.05) > 0.55, `doigts trop repliés : ${at(0.05).toFixed(2)}`);
+  assert.ok(at(0.5) > 0.72 && at(0.5) < 0.9, `longueur habituelle : ${at(0.5).toFixed(2)}`);
+  assert.ok(at(0.99) < 0.97, `doigts trop étirés : ${at(0.99).toFixed(2)}`);
+});
+
 test('Mains : les doigts voisins ne se chevauchent pas', () => {
   const glb = readFileSync(new URL('../models/main.glb', import.meta.url));
   const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)));
